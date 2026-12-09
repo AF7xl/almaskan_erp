@@ -74,7 +74,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     Text(title,style:Theme.of(context).textTheme.titleLarge),Text(detail,style:Theme.of(context).textTheme.bodySmall),
   ]));
   Widget trends(List<ReportRow> rows){
-    final maximum=rows.fold<int>(1,(m,r)=>max(m,monthMetrics.keys.fold<int>(0,(s,k)=>max(s,reportFils(r[k])))));
+    final maximum=rows.fold<int>(1,(m,r)=>max(m,monthMetrics.keys.fold<int>(0,(s,k)=>max(s,reportFils(r[k]).abs()))));
     const colors=[Color(0xFF853749),Color(0xFF287D72),Color(0xFFB88B50)];
     return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(spacing:12,runSpacing:6,children:[for(var i=0;i<monthMetrics.length;i++)Row(mainAxisSize:MainAxisSize.min,children:[
@@ -84,7 +84,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
       for(final r in rows)...[
         Text(r['month'].toString().substring(0,7),style:const TextStyle(fontWeight:FontWeight.bold)),
         for(var i=0;i<monthMetrics.length;i++)Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(children:[
-          Expanded(child:LinearProgressIndicator(value:(reportFils(r[monthMetrics.keys.elementAt(i)])/maximum).clamp(0.0,1.0).toDouble(),color:colors[i],backgroundColor:Colors.black12,minHeight:9)),
+          Expanded(child:LinearProgressIndicator(value:(reportFils(r[monthMetrics.keys.elementAt(i)]).abs()/maximum).clamp(0.0,1.0).toDouble(),color:colors[i],backgroundColor:Colors.black12,minHeight:9)),
           const SizedBox(width:10),SizedBox(width:120,child:Text(_money(r[monthMetrics.keys.elementAt(i)]),textAlign:TextAlign.right,style:Theme.of(context).textTheme.bodySmall)),
         ])),
         const SizedBox(height:8),
@@ -142,7 +142,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
         ]),
         heading('Selected period','Issued invoice dates, receipt dates and expense dates. Not cash flow or statutory profit.'),
         metrics(period,periodMetrics),
-        heading('Monthly movements','Billed net, receipts and recorded cost are distinct measurements.'),
+        heading('Monthly movements','Billed net, receipts and recorded cost are distinct measurements. Bar length shows magnitude; negative labels indicate net credits or reversals.'),
         trends(reportRows(r,'months')),
       ]else if(tab=='Project analysis')...[
         heading('Project financial analysis','Current lifetime totals; variation values included in approved contract.'),

@@ -114,7 +114,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
     try{
       final bytes=await client.storage.from(bucket).download(assets?name:'$folder/$name');
       if(!mounted)return;
-      final file=assets?name.split('/')[1]+'.png':displayName(name);
+      final file=assets?'${name.split('/')[1]}.png':displayName(name);
       final dot=file.lastIndexOf('.');
       final ext=file.substring(dot+1);
       await FileSaver.instance.saveFile(name:file.substring(0,dot),bytes:bytes,fileExtension:ext,mimeType:MimeType.custom,customMimeType:_types[ext]??'application/octet-stream');

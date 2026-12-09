@@ -90,7 +90,7 @@ Future<void> saveStatementPdf(Map company,Map customer,String? projectName,Strin
     build:(_)=>[
       pw.Text('Customer: ${_s(customer,'name')}'),if(projectName!=null)pw.Text('Project: $projectName'),
       pw.Text(projectName==null?'All customer receipts are included, including unallocated credits.':'Only payments allocated to this project are included.'),
-      pw.SizedBox(height:12),_table(['Date','Reference / description','Invoice AED','Received AED','Balance AED'],rows,{2:pw.Alignment.centerRight,3:pw.Alignment.centerRight,4:pw.Alignment.centerRight}),
+      pw.SizedBox(height:12),_table(['Date','Reference / description','Debit AED','Credit AED','Balance AED'],rows,{2:pw.Alignment.centerRight,3:pw.Alignment.centerRight,4:pw.Alignment.centerRight}),
       pw.SizedBox(height:12),pw.Text('Closing balance: AED ${_m(statement['closing_fils'])}',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),
       pw.Text('Negative balance represents customer credit.'),
     ],

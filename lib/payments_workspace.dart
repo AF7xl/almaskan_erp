@@ -341,8 +341,8 @@ class _StatementPanelState extends State<StatementPanel>{
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Opening balance AED ${_m(balance)}'),
       for(final r in entries)
-        Card(child:ListTile(title:Text('${r['reference']} · ${r['entry_date']}'),subtitle:Text('${r['description']}\nInvoice AED ${_m(r['debit_fils'])} · Received AED ${_m(r['credit_fils'])}'),trailing:Text('AED ${_m(r['running_fils'])}'))),
-      Text('Period billed AED ${_m(data['debit_fils'])} · Period received AED ${_m(data['credit_fils'])}'),
+        Card(child:ListTile(title:Text('${r['reference']} · ${r['entry_date']}'),subtitle:Text('${r['description']}\nDebit AED ${_m(r['debit_fils'])} · Credit AED ${_m(r['credit_fils'])}'),trailing:Text('AED ${_m(r['running_fils'])}'))),
+      Text('Period debits AED ${_m(data['debit_fils'])} · Period credits AED ${_m(data['credit_fils'])}'),
       Text('Closing balance AED ${_m(data['closing_fils'])}',style:Theme.of(context).textTheme.titleLarge),
       OutlinedButton.icon(onPressed:busy?null:pdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Download statement PDF')),
     ]);

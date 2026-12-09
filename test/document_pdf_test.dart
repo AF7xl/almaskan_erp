@@ -42,4 +42,22 @@ void main(){
     expect(isPdfBytes(bytes),isTrue);
     expect(bytes.length,greaterThan(1000));
   });
+  test('full tax credit note renders real PDF bytes',() async{
+    final bytes=await buildInvoiceCreditPdf({
+      'credit_number':'INV-26-01-CN1','credit_date':'2026-12-09','reason':'Synthetic full cancellation',
+      'net_fils':10000,'vat_fils':500,'total_fils':10500,
+      'invoice_snapshot':{...snapshot,'kind':'tax_invoice','invoice_number':'INV-26-01','quote_number':'QT-26-01','supply_date':'2026-12-09'},
+    });
+    expect(isPdfBytes(bytes),isTrue);
+    expect(bytes.length,greaterThan(1000));
+  });
+  test('receipt correction renders signed allocation adjustment',() async{
+    final bytes=await buildReceiptCorrectionPdf(
+      {...snapshot,'receipt_number':'RV-26-01','amount_fils':10500},
+      {'correction_number':'RV-26-01-C1','correction_date':'2026-12-09','kind':'unallocate','delta_fils':0,'reason':'Synthetic correction',
+        'lines':[{'invoice_number':'INV-26-01','amount_fils':-10000}]},
+    );
+    expect(isPdfBytes(bytes),isTrue);
+  });
+
 }
