@@ -13,18 +13,6 @@ DateTime _today()=>DateTime.now().toUtc().add(const Duration(hours:4));
 String _date(DateTime d)=>'${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
 String _money(Object? v)=>'AED ${quoteMoney(reportFils(v))}';
 
-// Latest issued version per family. Draft revisions do not erase an outstanding
-// issued quotation; an approved/rejected newer issued version supersedes it.
-List<ReportRow> pendingQuotationFamilies(List<ReportRow> rows){
-  final latest=<String,ReportRow>{};
-  for(final q in rows.where((q)=>q['status']!='draft')){
-    final id=q['family_id'] as String;
-    if(!latest.containsKey(id)||reportFils(q['revision'])>reportFils(latest[id]!['revision'])){
-      latest[id]=q;
-    }
-  }
-  return latest.values.where((q)=>q['status']=='issued').toList();
-}
 Future<ReportRow> loadDashboardReport(int companyId,String start,String end) async{
   final client=Supabase.instance.client;
   Future<List<ReportRow>> all(String table,String columns) async{
@@ -38,7 +26,6 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
   }
   final report=await loadFinancialReport(companyId,start,end);
   final lists=await Future.wait([
-    all('erp_quotes','id,family_id,revision,status,kind'),
     all('erp_invoice_balances','id,outstanding_fils'),
     all('erp_expenses','id,kind,unallocated_net_fils'),
     client.from('erp_quotes').select('id,quote_number,subject,issued_at').eq('company_id',companyId).not('issued_at','is',null).order('issued_at',ascending:false).limit(5),
@@ -46,18 +33,15 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
     client.from('erp_receipts').select('id,receipt_number,amount_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(5),
     client.from('erp_expenses').select('id,kind,description,supplier,gross_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(5),
   ]);
-  final pending=pendingQuotationFamilies(lists[0]);
   final activity=<ReportRow>[
-    for(final q in lists[3]){'title':'Quotation issued','detail':'${q['quote_number']} · ${q['subject']}','at':q['issued_at']},
-    for(final i in lists[4]){'title':i['kind']=='tax_invoice'?'Tax invoice issued':'Invoice issued','detail':'${i['invoice_number']} · ${i['subject']}','at':i['issued_at']},
-    for(final r in lists[5]){'title':'Receipt recorded','detail':'${r['receipt_number']} · ${_money(r['amount_fils'])}','at':r['created_at']},
-    for(final e in lists[6]){'title':e['kind']=='material'?'Material expense added':'Admin expense added','detail':'${e['kind']=='material'?e['supplier']:e['description']} · ${_money(e['gross_fils'])}','at':e['created_at']},
+    for(final q in lists[2]){'title':'Quotation issued','detail':'${q['quote_number']} · ${q['subject']}','at':q['issued_at']},
+    for(final i in lists[3]){'title':i['kind']=='tax_invoice'?'Tax invoice issued':'Invoice issued','detail':'${i['invoice_number']} · ${i['subject']}','at':i['issued_at']},
+    for(final r in lists[4]){'title':'Receipt recorded','detail':'${r['receipt_number']} · ${_money(r['amount_fils'])}','at':r['created_at']},
+    for(final e in lists[5]){'title':e['kind']=='material'?'Material expense added':'Admin expense added','detail':'${e['kind']=='material'?e['supplier']:e['description']} · ${_money(e['gross_fils'])}','at':e['created_at']},
   ]..sort((a,b)=>b['at'].toString().compareTo(a['at'].toString()));
   return {...report,'attention':{
-    'pending_quotes':pending.where((q)=>q['kind']=='quotation').length,
-    'pending_variations':pending.where((q)=>q['kind']=='variation').length,
-    'unpaid_invoices':lists[1].where((i)=>reportFils(i['outstanding_fils'])>0).length,
-    'unallocated_expenses':lists[2].where((e)=>e['kind']=='material'&&reportFils(e['unallocated_net_fils'])>0).length,
+    'unpaid_invoices':lists[0].where((i)=>reportFils(i['outstanding_fils'])>0).length,
+    'unallocated_expenses':lists[1].where((e)=>e['kind']=='material'&&reportFils(e['unallocated_net_fils'])>0).length,
   },'activity':activity.take(5).toList()};
 }
 
@@ -84,10 +68,6 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
   Future<void> load() async{
     if(!mounted)return;
     final run=++generation;
-    if(!widget.reportMode){
-      final now=_today();
-      start=_date(DateTime(now.year,now.month,1));end=_date(now);
-    }
     setState((){loading=true;error=null;data=null;});
     try{
       final r=await widget.loader(widget.companyId,start,end);
@@ -102,6 +82,32 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
       setState(()=>error='Select a valid date range of at most 731 days.');return;
     }
     setState((){start=a;end=b;});
+    await load();
+  }
+  Future<void> selectDashboardRange(String preset) async{
+    final now=_today();
+    final today=DateTime(now.year,now.month,now.day);
+    DateTime from,to;
+    if(preset=='custom'){
+      final range=await showDateRangePicker(
+        context:context,firstDate:DateTime(2000),lastDate:today,
+        initialDateRange:DateTimeRange(start:DateTime.parse(start),end:DateTime.parse(end)),
+      );
+      if(range==null||!mounted)return;
+      from=range.start;to=range.end;
+    }else if(preset=='last_month'){
+      from=DateTime(today.year,today.month-1,1);
+      to=DateTime(today.year,today.month,0);
+    }else if(preset=='this_year'){
+      from=DateTime(today.year,1,1);to=today;
+    }else{
+      from=DateTime(today.year,today.month,1);to=today;
+    }
+    if(!mounted)return;
+    if(to.difference(from).inDays>731){
+      setState(()=>error='Select a date range of at most 731 days.');return;
+    }
+    setState((){start=_date(from);end=_date(to);});
     await load();
   }
   Future<void> export() async{
@@ -153,29 +159,38 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
   );
   Widget dashboard(ReportRow r,ReportRow current,ReportRow period){
     final attention=reportSection(r,'attention');
-    final pending=reportFils(attention['pending_quotes'])+reportFils(attention['pending_variations']);
     final activity=reportRows(r,'activity');
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(children:[Expanded(child:Text('Business at a glance',style:Theme.of(context).textTheme.titleLarge)),IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'Refresh dashboard')]),
-      Text('${current['project_count']??0} total projects · $start to $end'),
-      const SizedBox(height:12),
+      Text('${current['project_count']??0} total projects'),
+      heading('Current position','Live project and unpaid invoice balances, across all dates.'),
       summaryCards([
         ('Ongoing projects','${current['ongoing_count']??0}',Icons.folder_open_outlined),
-        ('Pending quotations / variations','$pending',Icons.pending_actions_outlined),
         ('Outstanding payments',_money(current['outstanding_fils']),Icons.account_balance_wallet_outlined),
-        ('Received this month',_money(period['received_fils']),Icons.payments_outlined),
-        ('Expenses this month',_money(period['expense_gross_fils']),Icons.receipt_long_outlined),
-        ('Billed less costs this month',_money(period['recorded_result_fils']),Icons.insights_outlined),
       ]),
-      const Padding(padding:EdgeInsets.only(top:8),child:Text('Outstanding is the current unpaid invoice balance. Monthly expenses include VAT; billed less costs is not final profit.')),
-      heading('Need attention','Items you may need to follow up.'),
+      heading('Period summary','Choose the dates for receipts, expenses and billed less costs.'),
+      Wrap(spacing:8,runSpacing:8,children:[
+        OutlinedButton(onPressed:()=>selectDashboardRange('this_month'),child:const Text('This month')),
+        OutlinedButton(onPressed:()=>selectDashboardRange('last_month'),child:const Text('Last month')),
+        OutlinedButton(onPressed:()=>selectDashboardRange('this_year'),child:const Text('This year')),
+        OutlinedButton.icon(onPressed:()=>selectDashboardRange('custom'),icon:const Icon(Icons.date_range),label:const Text('Custom dates')),
+      ]),
+      const SizedBox(height:8),
+      Text('$start to $end',key:const ValueKey('dashboard-period')),
+      if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
+      const SizedBox(height:10),
+      summaryCards([
+        ('Payments received',_money(period['received_fils']),Icons.payments_outlined),
+        ('Total expenses',_money(period['expense_gross_fils']),Icons.receipt_long_outlined),
+        ('Billed less costs',_money(period['recorded_result_fils']),Icons.insights_outlined),
+      ]),
+      const Padding(padding:EdgeInsets.only(top:8),child:Text('Expenses include VAT. Billed less costs is not final profit.')),
+      heading('Need attention','Current items to follow up, across all dates.'),
       Card(color:Theme.of(context).colorScheme.surface,elevation:0,child:Column(children:[
-        attentionLine('Quotations awaiting approval',reportFils(attention['pending_quotes']),'projects'),
-        attentionLine('Variations awaiting approval',reportFils(attention['pending_variations']),'projects'),
         attentionLine('Unpaid invoices',reportFils(attention['unpaid_invoices']),'finance'),
         attentionLine('Material purchases not fully allocated',reportFils(attention['unallocated_expenses']),'expenses'),
       ])),
-      heading('Recent activity','Latest recorded documents and expenses.'),
+      heading('Recent activity','Latest recorded documents and expenses, across all dates.'),
       Card(color:Theme.of(context).colorScheme.surface,elevation:0,child:Column(children:[
         if(activity.isEmpty)const Padding(padding:EdgeInsets.all(20),child:Text('No activity yet. Add a project to get started.')),
         for(final a in activity)ListTile(leading:const Icon(Icons.history),title:Text(a['title'].toString()),subtitle:Text(a['detail'].toString()),

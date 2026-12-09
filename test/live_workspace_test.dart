@@ -32,7 +32,9 @@ void main() {
     expect(find.text('Tax invoices'),findsNothing);
     expect(find.text('Projects'),findsOneWidget);
     expect(find.text('Ongoing projects'),findsOneWidget);
-    expect(find.text('Pending quotations / variations'),findsOneWidget);
+    expect(find.text('Pending quotations / variations'),findsNothing);
+    expect(find.text('Quotations awaiting approval'),findsNothing);
+    expect(find.text('Custom dates'),findsOneWidget);
     expect(find.text('Need attention'),findsOneWidget);
     expect(find.text('Approved contract gross'),findsNothing);
     await tester.tap(find.byKey(const ValueKey('company-switcher')));
