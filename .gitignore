@@ -1,0 +1,13 @@
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub/
+build/
+.idea/
+*.iml
+.env
+.env.*
+*.jks
+*.keystore
+**/key.properties
+/company_data/
