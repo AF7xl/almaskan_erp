@@ -22,8 +22,7 @@ class _AuthGateState extends State<AuthGate> {
     super.initState();
     subscription = client.auth.onAuthStateChange.listen((state) {
       // Token refresh does not change the authenticated identity. Avoid destroying open forms.
-      if (state.event == AuthChangeEvent.tokenRefreshed && member != null) return;
-      refresh();
+      refresh(preserve: state.event == AuthChangeEvent.tokenRefreshed && member != null);
     },
       onError: (Object e) {
         if (!mounted) return;
@@ -32,11 +31,13 @@ class _AuthGateState extends State<AuthGate> {
       });
     refresh();
   }
-  Future<void> refresh() async {
+  Future<void> refresh({bool preserve = false}) async {
     final generation = ++request;
     final user = client.auth.currentUser;
     if (!mounted) return;
-    setState(() { member = null; companies = []; error = null; loading = user != null; });
+    if (!preserve || user == null) {
+      setState(() { member = null; companies = []; error = null; loading = user != null; });
+    }
     if (user == null) return;
     try {
       final profile = await client.from('erp_members').select('display_name,role,active')
@@ -46,6 +47,10 @@ class _AuthGateState extends State<AuthGate> {
       final companyProfiles = valid ? await client.from('erp_company')
           .select('id,short_name,legal_name').order('id') : <Map<String, dynamic>>[];
       if (!mounted || generation != request) return;
+      final unchanged = preserve && valid && companyProfiles.isNotEmpty &&
+          companies.length == companyProfiles.length &&
+          companies.every((c) => companyProfiles.any((p) => p['id'] == c['id']));
+      if (unchanged) return;
       setState(() {
         member = valid && companyProfiles.isNotEmpty ? profile : null;
         companies = companyProfiles;
@@ -53,7 +58,7 @@ class _AuthGateState extends State<AuthGate> {
       });
     } catch (_) {
       if (!mounted || generation != request) return;
-      setState(() { error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
+      setState(() { member = null; companies = []; error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
     }
   }
   Future<void> signOut() async {
@@ -85,11 +90,11 @@ class _AuthGateState extends State<AuthGate> {
       ))));
     }
     return LiveWorkspace(
-      key: ValueKey(client.auth.currentUser?.id),
+      key: ValueKey('${client.auth.currentUser?.id}:${companies.map((c) => c['id']).join(',')}'),
       displayName: profile['display_name'] as String,
       companies: companies,
       onSignOut: signOut,
-      onRefreshAccess: refresh,
+      onRefreshAccess: () => refresh(),
     );
   }
 }

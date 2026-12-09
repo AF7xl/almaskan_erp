@@ -70,6 +70,9 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
               },
             ),
         ])),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: Colors.white70),
+          onPressed: widget.onRefreshAccess, icon: const Icon(Icons.verified_user_outlined), label: const Text('Verify access'))),
         Padding(padding: const EdgeInsets.all(16), child: TextButton.icon(
           style: TextButton.styleFrom(foregroundColor: Colors.white),
           onPressed: widget.onSignOut, icon: const Icon(Icons.logout),
