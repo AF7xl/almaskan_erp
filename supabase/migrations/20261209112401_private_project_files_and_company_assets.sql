@@ -1,0 +1,10 @@
+begin;
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values
+('erp-project-files','erp-project-files',false,6291456,array['application/pdf','image/png','image/jpeg']),
+('erp-company-assets','erp-company-assets',false,2097152,array['image/png']);
+create policy erp_project_files_read on storage.objects for select to authenticated using (bucket_id='erp-project-files' and name ~ '^[12]/[0-9a-f-]{36}/[0-9a-f-]{36}_[A-Za-z0-9_.-]{1,120}\.(pdf|png|jpg|jpeg)$' and exists(select 1 from public.erp_projects p where p.company_id::text=split_part(name,'/',1) and p.id::text=split_part(name,'/',2)));
+create policy erp_project_files_create on storage.objects for insert to authenticated with check (bucket_id='erp-project-files' and name ~ '^[12]/[0-9a-f-]{36}/[0-9a-f-]{36}_[A-Za-z0-9_.-]{1,120}\.(pdf|png|jpg|jpeg)$' and exists(select 1 from public.erp_projects p where p.company_id::text=split_part(name,'/',1) and p.id::text=split_part(name,'/',2)));
+create policy erp_company_assets_read on storage.objects for select to authenticated using (bucket_id='erp-company-assets' and name ~ '^[12]/(logo|stamp|signature)\.png$' and exists(select 1 from public.erp_company_access a where a.company_id::text=split_part(name,'/',1) and a.user_id=(select auth.uid())));
+create policy erp_company_assets_create on storage.objects for insert to authenticated with check (bucket_id='erp-company-assets' and name ~ '^[12]/(logo|stamp|signature)\.png$' and exists(select 1 from public.erp_company_access a where a.company_id::text=split_part(name,'/',1) and a.user_id=(select auth.uid())));
+create policy erp_company_assets_update on storage.objects for update to authenticated using (bucket_id='erp-company-assets' and name ~ '^[12]/(logo|stamp|signature)\.png$' and exists(select 1 from public.erp_company_access a where a.company_id::text=split_part(name,'/',1) and a.user_id=(select auth.uid()))) with check (bucket_id='erp-company-assets' and name ~ '^[12]/(logo|stamp|signature)\.png$' and exists(select 1 from public.erp_company_access a where a.company_id::text=split_part(name,'/',1) and a.user_id=(select auth.uid())));
+commit;
