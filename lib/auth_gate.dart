@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'live_workspace.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -12,6 +13,7 @@ class _AuthGateState extends State<AuthGate> {
   final client = Supabase.instance.client;
   late final StreamSubscription<AuthState> subscription;
   Map<String, dynamic>? member;
+  Map<String, dynamic>? company;
   bool loading = true;
   String? error;
   int request = 0;
@@ -22,7 +24,7 @@ class _AuthGateState extends State<AuthGate> {
       onError: (Object e) {
         if (!mounted) return;
         request++;
-        setState(() { member = null; loading = false; error = 'Session unavailable. Retry or sign out.'; });
+        setState(() { member = null; company = null; loading = false; error = 'Session unavailable. Retry or sign out.'; });
       });
     refresh();
   }
@@ -30,13 +32,21 @@ class _AuthGateState extends State<AuthGate> {
     final generation = ++request;
     final user = client.auth.currentUser;
     if (!mounted) return;
-    setState(() { member = null; error = null; loading = user != null; });
+    setState(() { member = null; company = null; error = null; loading = user != null; });
     if (user == null) return;
     try {
       final profile = await client.from('erp_members').select('display_name,role,active')
-        .eq('user_id',user.id).maybeSingle();
+        .eq('user_id', user.id).maybeSingle();
+      final valid = profile != null && profile['active'] == true &&
+          ErpRole.parse(profile['role']) != null;
+      final companyProfile = valid ? await client.from('erp_company')
+          .select('legal_name,currency,timezone').eq('id', 1).maybeSingle() : null;
       if (!mounted || generation != request) return;
-      setState(() { member = profile; loading = false; });
+      setState(() {
+        member = valid && companyProfile != null ? profile : null;
+        company = companyProfile;
+        loading = false;
+      });
     } catch (_) {
       if (!mounted || generation != request) return;
       setState(() { error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
@@ -47,7 +57,7 @@ class _AuthGateState extends State<AuthGate> {
       await client.auth.signOut();
     } catch (_) {
       if (!mounted) return;
-      setState(() { member = null; error = 'Sign-out failed. Try again.'; });
+      setState(() { member = null; company = null; error = 'Sign-out failed. Try again.'; });
     }
   }
   @override
@@ -70,22 +80,13 @@ class _AuthGateState extends State<AuthGate> {
         ],
       ))));
     }
-    return Scaffold(
-      appBar: AppBar(title: const Text('Al Maskan ERP'), actions: [
-        TextButton(onPressed: signOut, child: const Text('Sign out')),
-      ]),
-      body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: Column(
-        mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.verified_user_outlined, size: 48),
-          const SizedBox(height: 16),
-          Text('Welcome, ${profile['display_name']}', style: Theme.of(context).textTheme.headlineSmall),
-          Text('Company role: ${profile['role']}'),
-          const SizedBox(height: 16),
-          const Text('Secure login foundation. Live business modules are not connected yet.', textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          OutlinedButton(onPressed: refresh, child: const Text('Verify access again')),
-        ],
-      ))),
+    return LiveWorkspace(
+      key: ValueKey(client.auth.currentUser?.id),
+      displayName: profile['display_name'] as String,
+      role: ErpRole.parse(profile['role'])!,
+      companyName: company!['legal_name'] as String,
+      onSignOut: signOut,
+      onRefreshAccess: refresh,
     );
   }
 }
