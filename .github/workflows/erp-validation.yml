@@ -21,10 +21,8 @@ jobs:
       - name: Resolve packages
         run: |
           flutter --version
-          flutter pub get
-          echo 'ERP_LOCKFILE_BEGIN'
-          cat pubspec.lock
-          echo 'ERP_LOCKFILE_END'
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
       - name: Analyze
         run: flutter analyze
       - name: Test
