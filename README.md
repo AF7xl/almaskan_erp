@@ -1,9 +1,9 @@
 # Al Maskan ERP
 
-Private internal Flutter workspace for Al Maskan. Milestone 1: project-centered UI design preview, NOT a production system. All data is fictional and read-only. Do not enter real company data.
+Private internal Flutter workspace for Al Maskan. Milestone 1: project-centered UI design preview, NOT a production system. All data is fictional; editable demo operations are temporary and reset on restart. Do not enter real company data.
 
 ## Run locally (Windows or Chrome)
-Install Flutter compatible with Dart 3.7.2 or newer. From the repository root:
+Install Flutter 3.35 or newer (Dart 3.7.2 minimum project constraint). From the repository root:
 ```powershell
 flutter pub get
 flutter analyze
@@ -13,7 +13,7 @@ flutter run -d chrome
 Use `flutter run -d windows` on a Windows machine with the Flutter desktop toolchain. If a platform runner is absent, generate it with `flutter create --platforms=windows,web --project-name almaskan_erp .` (do not use --overwrite).
 
 ## Scope
-Dashboard, searchable projects, project detail and document tabs, customer history, finance, searchable documents, reports and settings. Read-only mock data; financial values are integer fils. Draft creation controls explain that production storage is not yet connected. No authentication, persistence, PDF issuance, live financial data or tax compliance claims yet.
+Dashboard, searchable projects, project detail and document tabs, customer history, finance, searchable documents, reports and settings. Mock data and temporary demo edits; financial values are integer fils. Draft creation controls explain that production storage is not yet connected. No authentication, persistence, PDF issuance, live financial data or tax compliance claims yet.
 
 ## Relationship to LedgerPro
 The existing Flutter architecture and platform scaffolding inform this version. LedgerPro's legacy local storage and invoice workflows are intentionally not active; its PDF and print logic can be adapted once the new document model is ready. Original repository remains unchanged.

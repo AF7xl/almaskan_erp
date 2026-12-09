@@ -190,7 +190,7 @@ class _WorkspaceState extends State<Workspace> {
     final balance = result(job);
     final max = revenue > cost ? revenue : cost;
     return panel(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Provisional profit / loss', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: _ink)),
+      Text('Provisional ${balance < 0 ? 'loss' : 'profit'}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: _ink)),
       const SizedBox(height: 8),
       Text(aed(balance), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: balance < 0 ? Colors.red.shade800 : Colors.green.shade800)),
       const Text('Billed revenue excluding VAT minus recorded costs. Not final accounting profit.', style: TextStyle(color: _muted, fontSize: 12)),
@@ -263,6 +263,7 @@ class _WorkspaceState extends State<Workspace> {
     Text(data.clientName(job.clientId), style: const TextStyle(color: _muted)),
     const SizedBox(height: 12),
     Text('Contract: ${aed(data.contract(job.id))}'),
+    Text('Provisional ${result(job.id) < 0 ? 'loss' : 'profit'}: ${aed(result(job.id))}', style: TextStyle(color: result(job.id) < 0 ? Colors.red.shade800 : Colors.green.shade800)),
     Text('Outstanding: ${aed(data.outstanding(job.id))}'),
     Text(operations.lpo(job) == null ? 'LPO pending' : 'LPO received', style: TextStyle(color: operations.lpo(job) == null ? Colors.orange.shade900 : Colors.green.shade800)),
     const SizedBox(height: 12),
@@ -308,9 +309,9 @@ class _WorkspaceState extends State<Workspace> {
       rows(data.payments(job.id).map(paymentRow)),
     ] else if (tab == 'Expenses') ...[
       action('Add expense', Icons.add, () => addExpense(job.id)),
-      rows(data.expenses(job.id).map(costRow)),
+      rows(data.expenses(job.id).where((c) => c.category != 'Labour').map(costRow)),
     ] else if (tab == 'Workforce') ...[
-      caption('Allocated attendance labour: ${aed(operations.labour(job.id))}'),
+      caption('Total labour cost: ${aed(data.expenses(job.id).where((c) => c.category == 'Labour').fold<int>(0,(s,c) => s+c.amount) + operations.labour(job.id))}'),
       rows(operations.shifts.where((s) => s.jobId == job.id).map((s) => record(operations.workers.firstWhere((e) => e.id == s.workerId).name, s.day, aed(s.cost)))),
     ] else if (tab == 'Files') ...[
       panel(const Text('No attachments in the sample project. Secure file storage is planned.')),
@@ -373,6 +374,8 @@ class _WorkspaceState extends State<Workspace> {
       ('Collected', aed(data.received()), Icons.payments),
       ('Outstanding', aed(data.outstanding()), Icons.schedule),
       ('Billed incl. VAT', aed(data.billed()), Icons.receipt_long_outlined),
+      ('Billed excl. VAT', aed(data.billedNet()), Icons.receipt_long_outlined),
+      ('Purchase bills incl. VAT', aed(data.costs.where((c) => c.category != 'Labour').fold<int>(0, (s,c) => s+c.gross)), Icons.receipt_long_outlined),
       ('Recorded costs', aed(costTotal()), Icons.wallet_outlined),
       ('Admin costs', aed(data.categoryCost('Admin')), Icons.business),
       ('Material costs', aed(data.categoryCost('Material')), Icons.construction),
@@ -442,7 +445,7 @@ class _WorkspaceState extends State<Workspace> {
     rows(data.costs.where((c) => c.category != 'Labour' && (expenseFilter == 'All' || c.category == expenseFilter)).map(costRow)),
   ]);
   Future<void> exportPeriod() async {
-    final now = DateTime.now();
+    final now = uaeToday();
     final range = await showDateRangePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime(now.year+2),
       initialDateRange: DateTimeRange(start: DateTime(now.year,now.month), end: DateTime(now.year,now.month+1,0)));
     if (range != null && mounted) {
@@ -453,18 +456,18 @@ class _WorkspaceState extends State<Workspace> {
     final form = GlobalKey<FormState>();
     final title = TextEditingController(), net = TextEditingController(), vat = TextEditingController(text:'0');
     final supplier = TextEditingController(), reference = TextEditingController(), trn = TextEditingController();
-    String category = 'Material', jobId = project ?? '', date = dayKey(DateTime.now());
+    String category = 'Material', jobId = project ?? '', date = dayKey(uaeToday());
     bool recoverable = false;
     final expense = await showDialog<Cost>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
       title: const Text('Add demo expense'),
       content: SizedBox(width: 460, child: SingleChildScrollView(child: Form(key: form, child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text('Sample data only. Do not enter company records.'), const SizedBox(height: 12),
-          DropdownButtonFormField<String>(value: category, decoration: const InputDecoration(labelText: 'Expense category'),
+          DropdownButtonFormField<String>(initialValue: category, decoration: const InputDecoration(labelText: 'Expense category'),
             items: ['Admin','Material'].map((s) => DropdownMenuItem(value:s,child:Text(s))).toList(),
             onChanged: (s) => refresh(() => category=s!)),
           const SizedBox(height: 10),
-          DropdownButtonFormField<String>(value: jobId, isExpanded:true, decoration: const InputDecoration(labelText:'Allocate to'),
+          DropdownButtonFormField<String>(initialValue: jobId, isExpanded:true, decoration: const InputDecoration(labelText:'Allocate to'),
             items: [const DropdownMenuItem(value:'',child:Text('Company overhead')), ...data.jobs.map((j) => DropdownMenuItem(value:j.id,child:Text(j.name)))],
             onChanged: (s) => refresh(() => jobId=s!)),
           const SizedBox(height:10),
@@ -487,31 +490,8 @@ class _WorkspaceState extends State<Workspace> {
       actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child:const Text('Cancel')),
         FilledButton(onPressed: () {
           if (!(form.currentState?.validate() ?? false)) return;
-          if (recoverable && (reference.text.trim().isEmpty || !RegExp(r'^\d{15}
-    heading('Documents', 'Find any quotation, variation or invoice across projects.'),
-    searchBox('Search number, description or project'),
-    choices(['All', ...DocKind.values.map((d) => d.label)], docFilter, (v) => setState(() => docFilter = v)),
-    rows(data.docs.where((d) => (docFilter == 'All' || d.kind.label == docFilter) &&
-      '${d.id} ${d.title} ${data.jobName(d.jobId)}'.toLowerCase().contains(search)).map(docRow)),
-  ]);
-  Widget reports() => section([
-    heading('Reports', 'Project financial summaries — sample operational figures.'),
-    rows(data.jobs.map((j) => record(j.name,
-      'Contract ${aed(data.contract(j.id))} · Costs ${aed(data.spent(j.id))}',
-      aed(data.outstanding(j.id)), tap: () => openJob(j)))),
-    panel(const Text('Amounts are illustrative. This is not a VAT return, profit and loss statement, or complete accounting ledger.')),
-  ]);
-  Widget settings() => section([
-    heading('Settings', 'Company identity and workspace configuration.'),
-    panel(const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('AL MASKAN PLASTER & TILES CONT L.L.C.SP', style: TextStyle(fontWeight: FontWeight.w700)),
-      SizedBox(height: 8), Text('Sharjah, United Arab Emirates'), Text('Currency: AED'),
-      SizedBox(height: 12), Text('Design preview. Authentication, company logo, document templates and backups are not connected yet.'),
-    ])),
-  ]);
-}
-).hasMatch(trn.text.trim()))) {
-            ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content:Text('Enter a supplier invoice reference and 15-digit TRN before marking VAT recoverable.'))); return;
+          if (recoverable && (reference.text.trim().isEmpty || !RegExp(r'^\d{15}$').hasMatch(trn.text.trim()))) {
+            ScaffoldMessenger.of(dialogContext).showSnackBar(const SnackBar(content:Text('Enter a supplier invoice reference and 15-digit TRN before marking VAT recoverable.'))); return;
           }
           Navigator.pop(dialogContext, Cost(title.text.trim(),jobId,parseFils(net.text)!,category:category,date:date,
             supplier:supplier.text.trim(),reference:reference.text.trim(),trn:trn.text.trim(),vat:parseFils(vat.text)!,recoverable:recoverable));
@@ -521,8 +501,8 @@ class _WorkspaceState extends State<Workspace> {
     if(expense != null && mounted) setState(() => data.costs.add(expense));
   }
   Widget workforce() {
-    final today = dayKey(DateTime.now());
-    final tomorrow = dayKey(DateTime.now().add(const Duration(days:1)));
+    final today = dayKey(uaeToday());
+    final tomorrow = dayKey(uaeToday().add(const Duration(days:1)));
     return section([
       heading('Workforce', 'Supervisor attendance and tomorrow\'s site allocations.'),
       metrics([
@@ -566,7 +546,7 @@ class _WorkspaceState extends State<Workspace> {
       title:Text('Attendance · ${employee.name}'),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         SwitchListTile(title:const Text('Present'),value:present,onChanged:(v)=>refresh(()=>present=v)),
-        if(present) DropdownButtonFormField<String>(value:job,isExpanded:true,
+        if(present) DropdownButtonFormField<String>(initialValue:job,isExpanded:true,
           decoration:const InputDecoration(labelText:'Project'),
           items:data.jobs.map((j)=>DropdownMenuItem(value:j.id,child:Text(j.name))).toList(),
           onChanged:(v)=>refresh(()=>job=v!)),
@@ -581,7 +561,7 @@ class _WorkspaceState extends State<Workspace> {
     String job=operations.assignment(employee.id,day);
     final save=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(context,refresh)=>AlertDialog(
       title:Text('Assign site · ${employee.name}'),
-      content:DropdownButtonFormField<String>(value:job,isExpanded:true,
+      content:DropdownButtonFormField<String>(initialValue:job,isExpanded:true,
         decoration:const InputDecoration(labelText:'Tomorrow’s project'),
         items:[const DropdownMenuItem(value:'',child:Text('Not assigned')), ...data.jobs.map((j)=>DropdownMenuItem(value:j.id,child:Text(j.name)))],
         onChanged:(v)=>refresh(()=>job=v!)),
@@ -600,7 +580,7 @@ class _WorkspaceState extends State<Workspace> {
   Widget reports() => section([
     heading('Reports', 'Project financial summaries — sample operational figures.'),
     rows(data.jobs.map((j) => record(j.name,
-      'Contract ${aed(data.contract(j.id))} · Costs ${aed(data.spent(j.id))}',
+      'Contract ${aed(data.contract(j.id))} · Costs ${aed(costTotal(j.id))}',
       aed(data.outstanding(j.id)), tap: () => openJob(j)))),
     panel(const Text('Amounts are illustrative. This is not a VAT return, profit and loss statement, or complete accounting ledger.')),
   ]);

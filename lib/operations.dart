@@ -1,5 +1,7 @@
 import 'demo_data.dart';
 
+DateTime uaeToday() => DateTime.now().toUtc().add(const Duration(hours: 4));
+
 String dayKey(DateTime date) => '${date.year}-${date.month.toString().padLeft(2,'0')}-${date.day.toString().padLeft(2,'0')}';
 
 int? parseFils(String value) {
