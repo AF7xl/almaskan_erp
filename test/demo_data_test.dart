@@ -13,7 +13,7 @@ void main() {
   test('pending quote excluded; overhead stays outside project costs', () {
     final data = DemoData();
     expect(data.contract('PRJ-003'), 0);
-    expect(data.spent('PRJ-001'), 4300000);
+    expect(data.spent('PRJ-001'), 2800000);
     expect(data.spent(), 5545000);
     expect(aed(123456789), 'AED 1,234,567.89');
   });

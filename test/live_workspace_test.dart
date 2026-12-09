@@ -1,30 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/live_workspace.dart';
+import 'package:almaskan_erp/company_settings.dart';
 
 void main() {
-  test('only approved roles receive a workspace', () {
-    expect(ErpRole.parse('unknown'), isNull);
-    expect(ErpRole.parse('admin'), ErpRole.admin);
-    for (final role in ErpRole.values) {
-      final modules = modulesFor(role);
-      expect(modules.contains(ErpModule.attendance), role != ErpRole.employee);
-      expect(modules.contains(ErpModule.finance), role == ErpRole.admin);
-      expect(modules.contains(ErpModule.assignments), role == ErpRole.admin || role == ErpRole.supervisor);
-    }
+  test('document numbers retain expected padding and shared invoice format',(){
+    expect(numberPreview('invoice',2026,1),'INV-26-01');
+    expect(numberPreview('invoice',2026,123),'INV-26-123');
+    expect(numberPreview('project',2026,1),'PRJ-26-001');
   });
-  testWidgets('employee workspace shows only personal navigation', (tester) async {
+  testWidgets('admin switches companies and workforce is removed', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(MaterialApp(home: LiveWorkspace(
-      displayName: 'Sample employee', role: ErpRole.employee, companyName: 'Al Maskan',
-      onSignOut: () async {}, onRefreshAccess: () async {},
+      displayName: 'Sample admin', companies: const [
+        {'id':1,'short_name':'Al Maskan','legal_name':'Al Maskan company'},
+        {'id':2,'short_name':'Reyah Al Maskan','legal_name':'Reyah company'},
+      ], onSignOut: () async {}, onRefreshAccess: () async {},
     )));
-    expect(find.text('My schedule'), findsWidgets);
-    expect(find.text('Finance'), findsNothing);
-    expect(find.text('Attendance'), findsNothing);
-    expect(find.text('My attendance'), findsOneWidget);
+    expect(find.text('Al Maskan company'),findsOneWidget);
+    expect(find.text('Workforce'),findsNothing);
+    expect(find.text('Attendance'),findsNothing);
+    await tester.tap(find.byKey(const ValueKey('company-switcher')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reyah Al Maskan').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Reyah company'),findsOneWidget);
+    expect(find.text('Al Maskan company'),findsNothing);
   });
 }

@@ -105,7 +105,7 @@ class DemoData {
   ];
   final costs = <Cost>[
     const Cost('Gypsum boards and channels', 'PRJ-001', 2800000, vat: 140000, recoverable: true, supplier: 'Sample supplier', reference: 'DEMO-001'),
-    const Cost('Earlier recorded labour', 'PRJ-001', 1500000, category: 'Labour'),
+    const Cost('Sample salaries', '', 1500000, category: 'Admin'),
     const Cost('Materials', 'PRJ-002', 1200000, vat: 60000, recoverable: true, supplier: 'Sample supplier', reference: 'DEMO-002'),
     const Cost('Office utilities', '', 45000, category: 'Admin', supplier: 'Sample utility', reference: 'DEMO-004'),
   ];

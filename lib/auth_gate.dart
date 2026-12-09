@@ -13,7 +13,7 @@ class _AuthGateState extends State<AuthGate> {
   final client = Supabase.instance.client;
   late final StreamSubscription<AuthState> subscription;
   Map<String, dynamic>? member;
-  Map<String, dynamic>? company;
+  List<Map<String, dynamic>> companies = [];
   bool loading = true;
   String? error;
   int request = 0;
@@ -24,7 +24,7 @@ class _AuthGateState extends State<AuthGate> {
       onError: (Object e) {
         if (!mounted) return;
         request++;
-        setState(() { member = null; company = null; loading = false; error = 'Session unavailable. Retry or sign out.'; });
+        setState(() { member = null; companies = []; loading = false; error = 'Session unavailable. Retry or sign out.'; });
       });
     refresh();
   }
@@ -32,19 +32,19 @@ class _AuthGateState extends State<AuthGate> {
     final generation = ++request;
     final user = client.auth.currentUser;
     if (!mounted) return;
-    setState(() { member = null; company = null; error = null; loading = user != null; });
+    setState(() { member = null; companies = []; error = null; loading = user != null; });
     if (user == null) return;
     try {
       final profile = await client.from('erp_members').select('display_name,role,active')
         .eq('user_id', user.id).maybeSingle();
       final valid = profile != null && profile['active'] == true &&
-          ErpRole.parse(profile['role']) != null;
-      final companyProfile = valid ? await client.from('erp_company')
-          .select('legal_name,currency,timezone').eq('id', 1).maybeSingle() : null;
+          profile['role'] == 'admin';
+      final companyProfiles = valid ? await client.from('erp_company')
+          .select('id,short_name,legal_name').order('id') : <Map<String, dynamic>>[];
       if (!mounted || generation != request) return;
       setState(() {
-        member = valid && companyProfile != null ? profile : null;
-        company = companyProfile;
+        member = valid && companyProfiles.isNotEmpty ? profile : null;
+        companies = companyProfiles;
         loading = false;
       });
     } catch (_) {
@@ -57,7 +57,7 @@ class _AuthGateState extends State<AuthGate> {
       await client.auth.signOut();
     } catch (_) {
       if (!mounted) return;
-      setState(() { member = null; company = null; error = 'Sign-out failed. Try again.'; });
+      setState(() { member = null; companies = []; error = 'Sign-out failed. Try again.'; });
     }
   }
   @override
@@ -83,8 +83,7 @@ class _AuthGateState extends State<AuthGate> {
     return LiveWorkspace(
       key: ValueKey(client.auth.currentUser?.id),
       displayName: profile['display_name'] as String,
-      role: ErpRole.parse(profile['role'])!,
-      companyName: company!['legal_name'] as String,
+      companies: companies,
       onSignOut: signOut,
       onRefreshAccess: refresh,
     );
