@@ -1,12 +1,15 @@
 name: almaskan_erp
 description: Private Al Maskan project management workspace.
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 environment:
   sdk: ^3.7.2
 dependencies:
   flutter:
     sdk: flutter
+  excel: ^4.0.6
+  file_saver: ^0.3.1
+  pdf: ^3.11.3
 dev_dependencies:
   flutter_test:
     sdk: flutter

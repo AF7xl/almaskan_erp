@@ -28,8 +28,9 @@ class Job {
   final String id, name, clientId, location, scope;
   final ProjectStatus status;
   final int progress;
+  final String? lpo;
   const Job(this.id, this.name, this.clientId, this.location, this.scope,
-      this.status, this.progress);
+      this.status, this.progress, {this.lpo});
 }
 
 class JobDoc {
@@ -50,9 +51,16 @@ class Receipt {
 }
 
 class Cost {
-  final String title, jobId;
-  final int amount;
-  const Cost(this.title, this.jobId, this.amount);
+  final String title, jobId, category, date, supplier, reference, trn;
+  final int net, vat;
+  final bool recoverable;
+  const Cost(this.title, this.jobId, this.net, {
+    this.category = 'Material', this.date = '2026-12-01',
+    this.supplier = '', this.reference = '', this.trn = '',
+    this.vat = 0, this.recoverable = false,
+  });
+  int get amount => net + (recoverable ? 0 : vat);
+  int get gross => net + vat;
 }
 
 String aed(int fils) {
@@ -73,7 +81,7 @@ class DemoData {
   ];
   final jobs = <Job>[
     const Job('PRJ-001', 'Villa ceiling works', 'C-001', 'Sharjah',
-        'Gypsum ceiling and partition works', ProjectStatus.ongoing, 65),
+        'Gypsum ceiling and partition works', ProjectStatus.ongoing, 65, lpo: 'LPO-DEMO-001'),
     const Job('PRJ-002', 'Office fit-out', 'C-001', 'Dubai',
         'Ceiling, bulkhead and finishing', ProjectStatus.ongoing, 30),
     const Job('PRJ-003', 'Residential extension', 'C-002', 'Ajman',
@@ -96,10 +104,10 @@ class DemoData {
     const Receipt('REC-003', 'PRJ-002', 'TI-003', 'Cash', 1000000),
   ];
   final costs = <Cost>[
-    const Cost('Gypsum boards and channels', 'PRJ-001', 2800000),
-    const Cost('Labour', 'PRJ-001', 1500000),
-    const Cost('Materials', 'PRJ-002', 1200000),
-    const Cost('Office utilities', '', 45000),
+    const Cost('Gypsum boards and channels', 'PRJ-001', 2800000, vat: 140000, recoverable: true, supplier: 'Sample supplier', reference: 'DEMO-001'),
+    const Cost('Earlier recorded labour', 'PRJ-001', 1500000, category: 'Labour'),
+    const Cost('Materials', 'PRJ-002', 1200000, vat: 60000, recoverable: true, supplier: 'Sample supplier', reference: 'DEMO-002'),
+    const Cost('Office utilities', '', 45000, category: 'Admin', supplier: 'Sample utility', reference: 'DEMO-004'),
   ];
 
   Iterable<JobDoc> documents([String? jobId]) =>
@@ -121,6 +129,13 @@ class DemoData {
       .fold(0, (s, d) => s + d.total);
   int received([String? jobId]) => payments(jobId).fold(0, (s, p) => s + p.amount);
   int spent([String? jobId]) => expenses(jobId).fold(0, (s, c) => s + c.amount);
+  int billedNet([String? jobId]) => documents(jobId)
+      .where((d) => d.kind == DocKind.taxInvoice && d.status == 'Issued')
+      .fold(0, (s, d) => s + d.net);
+  int outputVat([String? jobId]) => billed(jobId) - billedNet(jobId);
+  int categoryCost(String category) => costs.where((c) => c.category == category)
+      .fold(0, (s, c) => s + c.amount);
+  int get inputVat => costs.where((c) => c.recoverable).fold(0, (s,c) => s + c.vat);
   int outstanding([String? jobId]) => billed(jobId) - received(jobId);
   int unbilled([String? jobId]) => contract(jobId) - billed(jobId);
 }

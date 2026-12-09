@@ -8,15 +8,15 @@ class AlMaskanApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const ink = Color(0xFF183A36);
+    const ink = Color(0xFF651E30);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Al Maskan ERP',
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: ink),
-        scaffoldBackgroundColor: const Color(0xFFF5F6F3),
-        dividerColor: const Color(0xFFE2E7E1),
+        scaffoldBackgroundColor: const Color(0xFFFAF6F6),
+        dividerColor: const Color(0xFFEADDE0),
         inputDecorationTheme: const InputDecorationTheme(
           border: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(12)),
