@@ -465,11 +465,11 @@ class _WorkspaceState extends State<Workspace> {
       content: SizedBox(width: 460, child: SingleChildScrollView(child: Form(key: form, child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text('Sample data only. Do not enter company records.'), const SizedBox(height: 12),
-          DropdownButtonFormField<String>(initialValue: category, decoration: const InputDecoration(labelText: 'Expense category'),
+          DropdownButtonFormField<String>(value: category, decoration: const InputDecoration(labelText: 'Expense category'),
             items: ['Admin','Material'].map((s) => DropdownMenuItem(value:s,child:Text(s))).toList(),
             onChanged: (s) => refresh(() => category=s!)),
           const SizedBox(height: 10),
-          DropdownButtonFormField<String>(initialValue: jobId, isExpanded:true, decoration: const InputDecoration(labelText:'Allocate to'),
+          DropdownButtonFormField<String>(value: jobId, isExpanded:true, decoration: const InputDecoration(labelText:'Allocate to'),
             items: [const DropdownMenuItem(value:'',child:Text('Company overhead')), ...data.jobs.map((j) => DropdownMenuItem(value:j.id,child:Text(j.name)))],
             onChanged: (s) => refresh(() => jobId=s!)),
           const SizedBox(height:10),
@@ -576,7 +576,7 @@ class _WorkspaceState extends State<Workspace> {
       title:Text('Attendance · ${employee.name}'),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         SwitchListTile(title:const Text('Present'),value:present,onChanged:(v)=>refresh(()=>present=v)),
-        if(present) DropdownButtonFormField<String>(initialValue:job,isExpanded:true,
+        if(present) DropdownButtonFormField<String>(value:job,isExpanded:true,
           decoration:const InputDecoration(labelText:'Project'),
           items:data.jobs.map((j)=>DropdownMenuItem(value:j.id,child:Text(j.name))).toList(),
           onChanged:(v)=>refresh(()=>job=v!)),
@@ -591,7 +591,7 @@ class _WorkspaceState extends State<Workspace> {
     String job=operations.assignment(employee.id,day);
     final save=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(context,refresh)=>AlertDialog(
       title:Text('Assign site · ${employee.name}'),
-      content:DropdownButtonFormField<String>(initialValue:job,isExpanded:true,
+      content:DropdownButtonFormField<String>(value:job,isExpanded:true,
         decoration:const InputDecoration(labelText:'Assigned project'),
         items:[const DropdownMenuItem(value:'',child:Text('Not assigned')), ...data.jobs.map((j)=>DropdownMenuItem(value:j.id,child:Text(j.name)))],
         onChanged:(v)=>refresh(()=>job=v!)),
