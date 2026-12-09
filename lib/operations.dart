@@ -67,7 +67,9 @@ class Operations {
   bool markByDriver(String driverId, String workerId, String day, bool present) {
     final job = assignment(workerId, day);
     if (job.isEmpty || assignedDriver(workerId, day) != driverId ||
-        !drivers.any((d) => d.id == driverId)) return false;
+        !drivers.any((d) => d.id == driverId)) {
+      return false;
+    }
     final worker = workers.firstWhere((w) => w.id == workerId);
     final previous = attendance(workerId, day);
     if (previous != null && previous.driverId != driverId) return false;
