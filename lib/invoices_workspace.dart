@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'invoice_pdf.dart';
+import 'payment_pdf.dart';
+import 'correction_editor.dart';
 
 typedef InvoiceRow=Map<String,dynamic>;
 int _fils(Object? v)=>(v as num?)?.toInt()??0;
@@ -39,10 +41,12 @@ Future<List<InvoiceRow>> _projectRows(String table,int companyId,String projectI
 }
 Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,required String projectId,required String kind,required InvoiceRow quote,InvoiceRow? draft}) async {
   final history=await _projectRows('erp_invoices',companyId,projectId);
+  final credits=await _projectRows('erp_invoice_credits',companyId,projectId);
+  final credited=credits.map((r)=>r['invoice_id']).toSet();
   if(!context.mounted)return false;
   return await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>InvoiceEditor(
     companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,
-    history:history.where((r)=>r['quote_id']==quote['id']&&r['status']=='issued').toList(),
+    history:history.where((r)=>r['quote_id']==quote['id']&&r['status']=='issued'&&!credited.contains(r['id'])).toList(),
   ))??false;
 }
 
@@ -55,7 +59,7 @@ class InvoicesWorkspace extends StatefulWidget {
 }
 class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
   final client=Supabase.instance.client;
-  List<InvoiceRow> rows=[],quotes=[];
+  List<InvoiceRow> rows=[],quotes=[],credits=[];
   bool loading=true,busy=false;
   String? message;
   bool failed=false;
@@ -65,9 +69,9 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     if(!mounted)return;
     setState(()=>loading=true);
     try{
-      final data=await Future.wait([_projectRows('erp_invoices',widget.companyId,widget.projectId),_projectRows('erp_quotes',widget.companyId,widget.projectId)]);
+      final data=await Future.wait([_projectRows('erp_invoices',widget.companyId,widget.projectId),_projectRows('erp_quotes',widget.companyId,widget.projectId),_projectRows('erp_invoice_credits',widget.companyId,widget.projectId)]);
       if(!mounted)return;
-      setState((){rows=data[0];quotes=data[1];loading=false;});
+      setState((){rows=data[0];quotes=data[1];credits=data[2];loading=false;});
     }catch(_){if(mounted)setState((){loading=false;failed=true;message='Could not load invoice records.';});}
   }
   Future<void> edit({InvoiceRow? row}) async{
@@ -79,7 +83,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
         for(final q in quotes){if(q['id']==row['quote_id'])quote=q;}
       }else{
         final candidates=effectiveQuotes(quotes).where((q){
-          final billed=rows.where((r)=>r['family_id']==q['family_id']&&r['status']=='issued').fold<int>(0,(s,r)=>s+_fils(r['net_fils']));
+          final billed=rows.where((r)=>r['family_id']==q['family_id']&&r['status']=='issued'&&!credits.any((c)=>c['invoice_id']==r['id'])).fold<int>(0,(s,r)=>s+_fils(r['net_fils']));
           return billed<_fils(q['net_fils']);
         }).toList();
         if(candidates.isEmpty){setState((){failed=true;message='No approved quotation with remaining billable value.';});return;}
@@ -116,13 +120,30 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     catch(_){if(mounted)setState((){failed=true;message='PDF export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> correctInvoice(InvoiceRow row) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      final saved=await openCorrectionEditor(context,companyId:widget.companyId,kind:'credit',original:row);
+      if(saved&&mounted){await load();if(mounted)setState((){failed=false;message='Full credit recorded.';});}
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> creditPdf(InvoiceRow row) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{await saveInvoiceCreditPdf(row);}
+    catch(_){if(mounted)setState((){failed=true;message='Credit PDF export failed.';});}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
   Widget invoiceCard(InvoiceRow row){
     final draft=row['status']=='draft';
+    final credit=credits.where((c)=>c['invoice_id']==row['id']).firstOrNull;
     return Card(child:ExpansionTile(
       title:Text('${row['invoice_number']??'Draft'} · ${row['subject']}'),
-      subtitle:Text('${row['quote_number']} · ${row['status']} · AED ${quoteMoney(_fils(row['total_fils']))}'),
+      subtitle:Text('${row['quote_number']} · ${credit!=null?'fully credited':row['status']} · AED ${quoteMoney(_fils(row['total_fils']))}'),
       childrenPadding:const EdgeInsets.all(16),
       children:[
+        if(credit!=null)Text('Full credit: ${credit['credit_number']} · ${credit['reason']}'),
         for(final item in row['lines'] as List)
           ListTile(contentPadding:EdgeInsets.zero,title:Text(item['description'].toString()),subtitle:Text(
             '${item['quantity']} ${item['unit']} × AED ${item['rate']}\n'
@@ -136,7 +157,11 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
           if(draft)...[
             OutlinedButton(onPressed:busy?null:()=>edit(row:row),child:const Text('Edit / refresh calculation')),
             FilledButton(onPressed:busy?null:()=>issue(row),child:const Text('Issue')),
-          ]else OutlinedButton.icon(onPressed:busy?null:()=>pdf(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('PDF')),
+          ]else ...[
+            OutlinedButton.icon(onPressed:busy?null:()=>pdf(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Original PDF')),
+            if(credit==null)OutlinedButton(onPressed:busy?null:()=>correctInvoice(row),child:const Text('Full credit'))
+            else OutlinedButton.icon(onPressed:busy?null:()=>creditPdf(credit),icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(credit['credit_number'].toString())),
+          ],
         ]),
       ],
     ));

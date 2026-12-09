@@ -97,3 +97,60 @@ Future<void> saveStatementPdf(Map company,Map customer,String? projectName,Strin
   ));
   await _save(pdf,'SOA-${_s(customer,'id')}-${start}_$end');
 }
+
+Future<void> saveInvoiceCreditPdf(Map<String,dynamic> credit)=>exportArchivedPdf(credit,'credit',_s(credit,'credit_number'),() async{
+  final original=credit['invoice_snapshot'] as Map;
+  final assets=await DocumentAssets.fromSnapshot(original['company_snapshot'] as Map);
+  return buildInvoiceCreditPdf(credit,assets:assets);
+});
+Future<Uint8List> buildInvoiceCreditPdf(Map<String,dynamic> credit,{DocumentAssets assets=const DocumentAssets()}) async{
+  final original=credit['invoice_snapshot'] as Map,company=original['company_snapshot'] as Map,customer=original['customer_snapshot'] as Map,project=original['project_snapshot'] as Map;
+  final pdf=await _document();
+  final title=original['kind']=='tax_invoice'?'TAX CREDIT NOTE':'INVOICE CREDIT NOTE';
+  pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.all(30),
+    header:(_)=>_header(company,title,_s(credit,'credit_number'),assets:assets),
+    footer:(c)=>pw.Text('Page ${c.pageNumber} of ${c.pagesCount}'),
+    build:(_)=>[
+      pw.Text('Date: ${_s(credit,'credit_date')}'),pw.Text('Customer: ${_s(customer,'name')}'),
+      if(_s(customer,'address').isNotEmpty)pw.Text(_s(customer,'address')),
+      if(_s(customer,'trn').isNotEmpty)pw.Text('TRN: ${_s(customer,'trn')}'),
+      pw.Text('Original invoice: ${_s(original,'invoice_number')}'),pw.Text('Original issue: ${_s(original,'issued_at')}'),
+      pw.Text('Supply date: ${_s(original,'supply_date')}'),pw.Text('Project: ${_s(project,'name')}'),
+      pw.Text('Quotation: ${_s(original,'quote_number')}'),pw.Text('Supply: ${_s(original,'subject')}'),
+      pw.SizedBox(height:12),
+      _table(['Original supply value','Corrected value','Reduction AED','VAT reduction AED'],[[_m(credit['net_fils']),'0.00',_m(credit['net_fils']),_m(credit['vat_fils'])]],{0:pw.Alignment.centerRight,1:pw.Alignment.centerRight,2:pw.Alignment.centerRight,3:pw.Alignment.centerRight}),
+      pw.SizedBox(height:12),pw.Text('Total credit AED ${_m(credit['total_fils'])}',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),
+      pw.Text(amountWords(_f(credit['total_fils']))),
+      pw.SizedBox(height:12),pw.Text('Reason: ${_s(credit,'reason')}'),
+      pw.SizedBox(height:12),pw.Text('Full credit. The original invoice is retained in the ledger.'),
+      assets.signatureBlock(),pw.Text('Authorized signature'),
+    ],
+  ));
+  return pdf.save();
+}
+Future<void> saveReceiptCorrectionPdf(Map<String,dynamic> receipt,Map<String,dynamic> correction)=>exportArchivedPdf(correction,'receipt-correction',_s(correction,'correction_number'),() async{
+  final assets=await DocumentAssets.fromSnapshot(receipt['company_snapshot'] as Map);
+  return buildReceiptCorrectionPdf(receipt,correction,assets:assets);
+});
+Future<Uint8List> buildReceiptCorrectionPdf(Map<String,dynamic> receipt,Map<String,dynamic> correction,{DocumentAssets assets=const DocumentAssets()}) async{
+  final pdf=await _document(),company=receipt['company_snapshot'] as Map,customer=receipt['customer_snapshot'] as Map;
+  final isVoid=correction['kind']=='void';
+  final lines=correction['lines'] as List;
+  pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.all(30),
+    header:(_)=>_header(company,isVoid?'RECEIPT REVERSAL':'ALLOCATION CORRECTION',_s(correction,'correction_number'),assets:assets),
+    footer:(c)=>pw.Text('Page ${c.pageNumber} of ${c.pagesCount}'),
+    build:(_)=>[
+      pw.Text('Date: ${_s(correction,'correction_date')}'),
+      pw.Text('Customer: ${_s(customer,'name')}'),
+      pw.Text('Original voucher: ${_s(receipt,'receipt_number')}'),
+      pw.Text('Original received AED ${_m(receipt['amount_fils'])}'),
+      pw.Text('Receipt adjustment AED ${_m(correction['delta_fils'])}'),
+      pw.SizedBox(height:12),
+      if(lines.isNotEmpty)_table(['Invoice reference','Allocation adjustment AED'],[for(final l in lines)[_s(l,'invoice_number'),_m(l['amount_fils'])]],{1:pw.Alignment.centerRight}),
+      pw.SizedBox(height:12),pw.Text('Reason: ${_s(correction,'reason')}'),
+      pw.Text(isVoid?'Original receipt reversed; not a refund instruction.':'Payment retained. Released allocations become customer credit.'),
+      assets.signatureBlock(),pw.Text('Authorized signature'),
+    ],
+  ));
+  return pdf.save();
+}

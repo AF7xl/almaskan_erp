@@ -6,15 +6,15 @@ typedef ReportRow=Map<String,dynamic>;
 int reportFils(Object? v)=>(v as num?)?.toInt()??0;
 const currentMetrics=<String,String>{
   'contract_net_fils':'Approved contract net','contract_gross_fils':'Approved contract gross',
-  'billed_net_fils':'Issued billing net','billed_gross_fils':'Issued billing gross',
-  'received_fils':'All receipts','allocated_fils':'Allocated receipts',
+  'billed_net_fils':'Issued billing net after credits','billed_gross_fils':'Issued billing gross after credits',
+  'received_fils':'Receipts after reversals','allocated_fils':'Allocated receipts',
   'outstanding_fils':'Invoice outstanding','credit_fils':'Unallocated customer credit',
   'unbilled_net_fils':'Remaining contract net','material_cost_fils':'Allocated material cost',
   'unallocated_material_cost_fils':'Unallocated material purchase cost',
 };
 const periodMetrics=<String,String>{
-  'billed_net_fils':'Issued billing net','billed_gross_fils':'Issued billing gross',
-  'received_fils':'Receipts','admin_cost_fils':'Recorded administrative cost',
+  'billed_net_fils':'Issued billing net after credits','billed_gross_fils':'Issued billing gross after credits',
+  'received_fils':'Receipts after reversals','admin_cost_fils':'Recorded administrative cost',
   'material_purchase_cost_fils':'Recorded material purchase cost','expense_gross_fils':'Gross expense invoices',
   'recorded_result_fils':'Billed net less recorded costs (not net profit)',
 };
@@ -24,16 +24,16 @@ const vatMetrics=<String,String>{
 };
 const projectMetrics=<String,String>{
   'contract_net_fils':'Contract net','variation_net_fils':'Approved variation net (included in contract)',
-  'billed_net_fils':'Billed net','billed_gross_fils':'Billed gross','allocated_fils':'Allocated receipts',
+  'billed_net_fils':'Billed net after credits','billed_gross_fils':'Billed gross after credits','allocated_fils':'Allocated receipts',
   'outstanding_fils':'Invoice outstanding','unbilled_net_fils':'Unbilled net','material_cost_fils':'Recorded material cost',
   'billed_material_margin_fils':'Billed net less material cost',
 };
 const customerMetrics=<String,String>{
-  'billed_gross_fils':'Billed gross','received_fils':'Receipts','allocated_fils':'Allocated receipts',
+  'billed_gross_fils':'Billed gross after credits','received_fils':'Receipts after reversals','allocated_fils':'Allocated receipts',
   'invoice_outstanding_fils':'Invoice outstanding','credit_fils':'Unallocated credit','account_balance_fils':'Account balance',
 };
 const monthMetrics=<String,String>{
-  'billed_net_fils':'Billed net','received_fils':'Receipts','expense_cost_fils':'Recorded expense cost',
+  'billed_net_fils':'Billed net after credits','received_fils':'Receipts after reversals','expense_cost_fils':'Recorded expense cost',
 };
 List<ReportRow> reportRows(ReportRow report,String key)=>(report[key] as List? ?? []).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
 ReportRow reportSection(ReportRow report,String key)=>Map<String,dynamic>.from(report[key] as Map? ?? {});

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'payment_pdf.dart';
+import 'correction_editor.dart';
 
 typedef PaymentRow=Map<String,dynamic>;
 int _f(Object? v)=>(v as num?)?.toInt()??0;
@@ -43,7 +44,7 @@ class PaymentsWorkspace extends StatefulWidget{
 }
 class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
   final client=Supabase.instance.client;
-  List<PaymentRow> customers=[],projects=[],invoices=[],receipts=[],allocations=[],batches=[];
+  List<PaymentRow> customers=[],projects=[],invoices=[],receipts=[],allocations=[],batches=[],corrections=[];
   bool loading=true,busy=false,failed=false;
   String? message,filter;
   String tab='Invoices';
@@ -53,16 +54,21 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     if(!mounted)return;
     setState(()=>loading=true);
     try{
-      final data=await Future.wait([for(final t in ['erp_customers','erp_projects','erp_invoice_balances','erp_receipt_balances','erp_receipt_batches'])_rows(t,widget.companyId)]);
+      final data=await Future.wait([for(final t in ['erp_customers','erp_projects','erp_invoice_balances','erp_receipt_balances','erp_receipt_batches','erp_receipt_corrections'])_rows(t,widget.companyId)]);
       final alloc=<PaymentRow>[];
       for(final b in data[4]){
         for(final line in b['lines'] as List){
-          alloc.add({...Map<String,dynamic>.from(line as Map),'receipt_id':b['receipt_id'],'batch_id':b['id']});
+          alloc.add({...Map<String,dynamic>.from(line as Map),'receipt_id':b['receipt_id'],'batch_id':b['id'],'event_kind':'allocation'});
+        }
+      }
+      for(final c in data[5]){
+        for(final line in c['lines'] as List){
+          alloc.add({...Map<String,dynamic>.from(line as Map),'receipt_id':c['receipt_id'],'batch_id':c['id'],'event_kind':c['kind'],'effective_date':c['correction_date']});
         }
       }
       if(!mounted)return;
       setState((){
-        customers=data[0];projects=data[1];invoices=data[2];receipts=data[3];batches=data[4];allocations=alloc;
+        customers=data[0];projects=data[1];invoices=data[2];receipts=data[3];batches=data[4];corrections=data[5];allocations=alloc;
         invoices.sort((a,b)=>b['issued_at'].toString().compareTo(a['issued_at'].toString()));
         receipts.sort((a,b)=>b['received_date'].toString().compareTo(a['received_date'].toString()));
         loading=false;
@@ -94,16 +100,31 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     if(busy)return;
     setState(()=>busy=true);
     try{
-      final initial=allocations.where((a)=>a['receipt_id']==receipt['id']&&a['batch_id']==receipt['id']).toList();
+      final initial=allocations.where((a)=>a['receipt_id']==receipt['id']&&a['batch_id']==receipt['id']&&a['event_kind']=='allocation').toList();
       await saveReceiptVoucher(receipt,initial);
     }catch(_){if(mounted)setState((){failed=true;message='Could not export voucher.';});}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> correctReceipt(PaymentRow r,String kind) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      final saved=await openCorrectionEditor(context,companyId:widget.companyId,kind:kind,original:r,allocations:activeReceiptAllocations(allocations,r['id'] as String));
+      if(saved&&mounted){await load();if(mounted)setState((){failed=false;message='Correction recorded.';});}
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> correctionPdf(PaymentRow receipt,PaymentRow correction) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{await saveReceiptCorrectionPdf(receipt,correction);}
+    catch(_){if(mounted)setState((){failed=true;message='Correction PDF export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget summary(String label,int value)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(label),Text('AED ${_m(value)}',style:Theme.of(context).textTheme.titleLarge)])));
   Widget invoiceCard(PaymentRow r)=>Card(child:ListTile(
     title:Text('${r['invoice_number']} · ${r['subject']}'),
     subtitle:Text('${name(r['customer_id'] as String)} · ${projectName(r['project_id'])}\nTotal AED ${_m(r['total_fils'])} · Received AED ${_m(r['paid_fils'])}'),
-    trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[Text(_f(r['outstanding_fils'])==0?'Paid':'Outstanding'),Text('AED ${_m(r['outstanding_fils'])}',style:const TextStyle(fontWeight:FontWeight.bold))]),
+    trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[Text(_f(r['credited_fils'])>0?'Credited':_f(r['outstanding_fils'])==0?'Paid':'Outstanding'),Text('AED ${_m(r['outstanding_fils'])}',style:const TextStyle(fontWeight:FontWeight.bold))]),
   ));
   Widget receiptCard(PaymentRow r)=>Card(child:ExpansionTile(
     title:Text('${r['receipt_number']} · AED ${_m(r['amount_fils'])}'),
@@ -111,11 +132,17 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     childrenPadding:const EdgeInsets.all(16),
     children:[
       Text('Allocated AED ${_m(r['allocated_fils'])} · Available credit AED ${_m(r['credit_fils'])}'),
+      if(r['is_void']==true)const Text('Reversed — original receipt retained.'),
       for(final a in allocations.where((a)=>a['receipt_id']==r['id']))
-        ListTile(contentPadding:EdgeInsets.zero,title:Text('${a['invoice_number']} · ${projectName(a['project_id'])}'),subtitle:Text(a['effective_date'].toString()),trailing:Text('AED ${_m(a['amount_fils'])}')),
+        ListTile(contentPadding:EdgeInsets.zero,title:Text('${a['invoice_number']} · ${projectName(a['project_id'])}'),subtitle:Text('${a['effective_date']} · ${a['event_kind']}'),trailing:Text('AED ${_m(a['amount_fils'])}')),
+      for(final c in corrections.where((c)=>c['receipt_id']==r['id']))ListTile(contentPadding:EdgeInsets.zero,title:Text('${c['correction_number']} · ${c['kind']}'),subtitle:Text(c['reason'].toString()),trailing:IconButton(tooltip:'Correction PDF',onPressed:busy?null:()=>correctionPdf(r,c),icon:const Icon(Icons.picture_as_pdf_outlined))),
       Wrap(spacing:8,runSpacing:8,children:[
         OutlinedButton.icon(onPressed:busy?null:()=>voucher(r),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Receipt voucher')),
-        if(_f(r['credit_fils'])>0)FilledButton(onPressed:busy?null:()=>edit(receipt:r),child:const Text('Allocate credit')),
+        if(r['is_void']!=true)...[
+          if(_f(r['credit_fils'])>0)FilledButton(onPressed:busy?null:()=>edit(receipt:r),child:const Text('Allocate credit')),
+          if(_f(r['allocated_fils'])>0)OutlinedButton(onPressed:busy?null:()=>correctReceipt(r,'unallocate'),child:const Text('Release allocation')),
+          OutlinedButton(onPressed:busy?null:()=>correctReceipt(r,'void'),child:const Text('Reverse receipt')),
+        ],
       ]),
     ],
   ));
@@ -137,7 +164,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
         ]),
         const SizedBox(height:12),
         Wrap(spacing:8,runSpacing:8,children:[
-          summary('Billed',inv.fold(0,(s,r)=>s+_f(r['total_fils']))),
+          summary('Billed after credits',inv.fold(0,(s,r)=>s+_f(r['effective_total_fils']))),
           summary('Allocated payments',inv.fold(0,(s,r)=>s+_f(r['paid_fils']))),
           summary('Invoice outstanding',inv.fold(0,(s,r)=>s+_f(r['outstanding_fils']))),
           if(widget.projectId==null)summary('Unallocated customer credit',rec.fold(0,(s,r)=>s+_f(r['credit_fils']))),
