@@ -1,10 +1,24 @@
 import 'package:flutter/material.dart';
 import 'workspace.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'auth_gate.dart';
 
-void main() => runApp(const AlMaskanApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const demo = bool.fromEnvironment('ERP_DEMO');
+  if (!demo) {
+    await Supabase.initialize(
+      url: 'https://njzotqunubczpvhzmysb.supabase.co',
+      anonKey: 'sb_publishable_PuX0EuK7AVbq--UVlnLi6w_8XbceJnA',
+      debug: false,
+    );
+  }
+  runApp(const AlMaskanApp(demo: demo));
+}
 
 class AlMaskanApp extends StatelessWidget {
-  const AlMaskanApp({super.key});
+  const AlMaskanApp({super.key, this.demo = true});
+  final bool demo;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +50,7 @@ class AlMaskanApp extends StatelessWidget {
           fillColor: Colors.white,
         ),
       ),
-      home: const Workspace(),
+      home: demo ? const Workspace() : const AuthGate(),
     );
   }
 }

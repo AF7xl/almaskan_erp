@@ -28,3 +28,6 @@ Drivers mark attendance for workers assigned to them by the supervisor. The supe
 
 ## Typography
 Lato is bundled locally from Google Fonts (https://github.com/google/fonts/tree/main/ofl/lato), licensed under SIL OFL 1.1; see assets/fonts/OFL.txt. No runtime font download. This changes application typography, not document PDF fonts.
+
+## Milestone 2 — authentication foundation
+Default run is the live login gate. Demo UI remains available with `flutter run -d chrome --dart-define=ERP_DEMO=true` and contains fictional records only. Live login reads an active membership from `erp_members`; users without membership cannot access company data. Business modules are not yet connected. No self-registration or role changes in the app. First administrator must be provisioned through the Supabase dashboard and a trusted database operation. The public project key is client-safe; never commit service keys. Dependency lockfile and local Flutter verification are pending.
