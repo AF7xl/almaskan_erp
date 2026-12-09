@@ -11,3 +11,7 @@ build/
 *.keystore
 **/key.properties
 /company_data/
+
+# Local Supabase runtime metadata
+supabase/.temp/
+supabase/.branches/

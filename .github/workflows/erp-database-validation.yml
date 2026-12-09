@@ -1,0 +1,26 @@
+name: ERP local database validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/**'
+      - 'scripts/local_erp_test.py'
+      - '.github/workflows/erp-database-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay migrations in disposable local Supabase
+        run: npx --yes supabase@2.118.0 start
+      - name: Authenticated HTTP and concurrency smoke tests
+        run: npx --yes supabase@2.118.0 status -o json | python3 scripts/local_erp_test.py
+      - name: Stop local test stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop

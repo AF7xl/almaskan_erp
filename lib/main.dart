@@ -6,26 +6,38 @@ import 'auth_gate.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   const demo = bool.fromEnvironment('ERP_DEMO');
+  const testMode = bool.fromEnvironment('ERP_TEST');
+  const testUrl = String.fromEnvironment('ERP_TEST_URL');
+  const testKey = String.fromEnvironment('ERP_TEST_KEY');
+  if (testMode && !demo) {
+    final uri = Uri.tryParse(testUrl);
+    if (uri == null || uri.scheme != 'http' ||
+        !{'127.0.0.1', 'localhost'}.contains(uri.host) ||
+        uri.port != 54321 || testKey.isEmpty) {
+      runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Test configuration invalid. A local Supabase URL and public key are required.')))));
+      return;
+    }
+  }
   if (!demo) {
     await Supabase.initialize(
-      url: 'https://njzotqunubczpvhzmysb.supabase.co',
-      anonKey: 'sb_publishable_PuX0EuK7AVbq--UVlnLi6w_8XbceJnA',
+      url: testMode ? testUrl : 'https://njzotqunubczpvhzmysb.supabase.co',
+      anonKey: testMode ? testKey : 'sb_publishable_PuX0EuK7AVbq--UVlnLi6w_8XbceJnA',
       debug: false,
     );
   }
-  runApp(const AlMaskanApp(demo: demo));
+  runApp(const AlMaskanApp(demo: demo, testMode: testMode));
 }
 
 class AlMaskanApp extends StatelessWidget {
-  const AlMaskanApp({super.key, this.demo = false});
-  final bool demo;
+  const AlMaskanApp({super.key, this.demo = false, this.testMode = false});
+  final bool demo, testMode;
 
   @override
   Widget build(BuildContext context) {
     const ink = Color(0xFF651E30);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Al Maskan ERP',
+      title: testMode ? 'Al Maskan ERP — TEST' : 'Al Maskan ERP',
       theme: ThemeData(
         useMaterial3: true,
         fontFamily: 'Lato',
@@ -51,6 +63,12 @@ class AlMaskanApp extends StatelessWidget {
         ),
       ),
       home: demo ? const Workspace() : const AuthGate(),
+      builder: testMode ? (context, child) => Column(children: [
+        Container(color: const Color(0xFF651E30), width: double.infinity,
+          padding: const EdgeInsets.all(6), child: const Text('LOCAL TEST DATABASE — synthetic data only',
+            textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+        Expanded(child: child ?? const SizedBox.shrink()),
+      ]) : null,
     );
   }
 }
