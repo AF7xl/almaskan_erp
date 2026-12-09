@@ -18,6 +18,18 @@ void main() {
     expect(o.assignment(worker.id,'2026-12-10'),'PRJ-002');
     expect(o.labour(),0);
   });
+  test('employee check-in is pending until supervisor approval', () {
+    final o = Operations();
+    final worker = o.workers.first;
+    expect(o.requestCheckIn(worker,'2026-12-09'),isFalse);
+    o.assign(worker.id,'2026-12-09','PRJ-002');
+    expect(o.requestCheckIn(worker,'2026-12-09'),isTrue);
+    expect(o.requestCheckIn(worker,'2026-12-09'),isFalse);
+    expect(o.labour(),0);
+    o.approveCheckIn(o.checkIns.single);
+    expect(o.labour('PRJ-002'),worker.dailyRate);
+    expect(o.checkIns,isEmpty);
+  });
   test('expense allocation and VAT cost', () {
     final d=DemoData();
     expect(d.spent('PRJ-001'),4300000);

@@ -26,6 +26,8 @@ class _WorkspaceState extends State<Workspace> {
   String financeTab = 'Payments';
   String expenseFilter = 'All', workforceTab = 'Attendance';
   final operations = Operations();
+  int previewWorker = 0;
+  bool rosterTomorrow = true;
   void navigate(int index) => setState(() {
     page = index; selectedJob = null; selectedClient = null;
     search = ''; status = 'All'; docFilter = 'All'; financeTab = 'Payments';
@@ -403,9 +405,9 @@ class _WorkspaceState extends State<Workspace> {
     final controller = TextEditingController(text: operations.lpo(job) ?? '');
     final value = await showDialog<String>(context: context, builder: (context) => AlertDialog(
       title: const Text('Record LPO reference'),
-      content: TextField(controller: controller, decoration: const InputDecoration(labelText: 'LPO number')),
+      content: TextField(controller: controller, decoration: const InputDecoration(labelText: 'LPO number (blank = not received)')),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: () { if (controller.text.trim().isNotEmpty) Navigator.pop(context, controller.text.trim()); }, child: const Text('Record'))],
+        FilledButton(onPressed: () { Navigator.pop(context, controller.text.trim()); }, child: const Text('Record'))],
     ));
     controller.dispose();
     if (value != null && mounted) setState(() => operations.lpoOverrides[job.id] = value);
@@ -503,6 +505,12 @@ class _WorkspaceState extends State<Workspace> {
   Widget workforce() {
     final today = dayKey(uaeToday());
     final tomorrow = dayKey(uaeToday().add(const Duration(days:1)));
+    final rosterDay = rosterTomorrow ? tomorrow : today;
+    final employee = operations.workers[previewWorker];
+    final currentSite = operations.assignment(employee.id,today);
+    final nextSite = operations.assignment(employee.id,tomorrow);
+    final marked = operations.shifts.any((s) => s.workerId == employee.id && s.day == today);
+    final pending = operations.checkIns.any((s) => s.workerId == employee.id && s.day == today);
     return section([
       heading('Workforce', 'Supervisor attendance and tomorrow\'s site allocations.'),
       metrics([
@@ -511,28 +519,49 @@ class _WorkspaceState extends State<Workspace> {
         ('Allocated labour cost', aed(operations.labour()), Icons.payments_outlined),
       ]),
       panel(const Text('Supervisor preview only. Employee login and shared attendance records require secure Supabase authentication. Daily labour rates are illustrative.')),
-      choices(['Attendance','Tomorrow assignments','Employee preview'], workforceTab, (v) => setState(() => workforceTab=v)),
+      choices(['Attendance','Site assignments','Employee preview'], workforceTab, (v) => setState(() => workforceTab=v)),
       if(workforceTab == 'Attendance') ...[
         caption('Attendance · $today'),
+        if (operations.checkIns.isNotEmpty) ...[
+          caption('Employee check-ins awaiting approval'),
+          rows(operations.checkIns.map((s) => ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(operations.workers.firstWhere((e) => e.id == s.workerId).name),
+            subtitle: Text('${s.day} · ${data.jobName(s.jobId)}'),
+            trailing: TextButton(onPressed: () => setState(() => operations.approveCheckIn(s)), child: const Text('Approve')),
+          ))),
+        ],
         rows(operations.workers.map((e) {
           final marks = operations.shifts.where((s) => s.workerId == e.id && s.day == today);
           final shift = marks.isEmpty ? null : marks.first;
           return record(e.name, '${e.trade} · ${shift == null ? "Not marked" : shift.present ? data.jobName(shift.jobId) : "Absent"}',
             shift == null ? 'Mark' : aed(shift.cost), tap: () => markWorker(e,today));
         })),
-      ] else if (workforceTab == 'Tomorrow assignments') ...[
-        caption('Site roster · $tomorrow'),
+      ] else if (workforceTab == 'Site assignments') ...[
+        choices(['Today','Tomorrow'], rosterTomorrow ? 'Tomorrow' : 'Today',
+          (v) => setState(() => rosterTomorrow = v == 'Tomorrow')),
+        caption('Site roster · $rosterDay'),
         rows(operations.workers.map((e) {
-          final site=operations.assignment(e.id,tomorrow);
-          return record(e.name, site.isEmpty ? 'Not assigned' : data.jobName(site), 'Assign', tap: () => assignWorker(e,tomorrow));
+          final site=operations.assignment(e.id,rosterDay);
+          return record(e.name, site.isEmpty ? 'Not assigned' : data.jobName(site), 'Assign', tap: () => assignWorker(e,rosterDay));
         })),
       ] else ...[
-        caption('Employee portal preview · $tomorrow'),
-        for(final e in operations.workers) panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(e.name,style:const TextStyle(fontWeight:FontWeight.w700)), Text(e.trade),
-          const SizedBox(height:8), const Text('Tomorrow’s site'),
-          Text(operations.assignment(e.id,tomorrow).isEmpty ? 'Awaiting supervisor assignment' :
-            data.jobName(operations.assignment(e.id,tomorrow))),
+        caption('Employee portal preview — no real login'),
+        panel(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          DropdownButton<int>(value: previewWorker, isExpanded: true,
+            items: [for (var i=0;i<operations.workers.length;i++) DropdownMenuItem(value:i,child:Text(operations.workers[i].name))],
+            onChanged: (v) => setState(() => previewWorker=v!)),
+          const SizedBox(height:12), Text(employee.trade),
+          const SizedBox(height:16), const Text('Today’s site'),
+          Text(currentSite.isEmpty ? 'Awaiting supervisor assignment' : data.jobName(currentSite)),
+          const SizedBox(height:12),
+          FilledButton(onPressed: currentSite.isEmpty || marked || pending ? null :
+            () => setState(() { operations.requestCheckIn(employee,today); }),
+            child: Text(marked ? 'Attendance recorded' : pending ? 'Awaiting supervisor approval' : 'Request demo check-in')),
+          const SizedBox(height:16), const Text('Tomorrow’s site'),
+          Text(nextSite.isEmpty ? 'Awaiting supervisor assignment' : data.jobName(nextSite)),
+          if(nextSite.isNotEmpty) Text(data.jobs.firstWhere((j) => j.id == nextSite).location),
+          const SizedBox(height:6), Text(tomorrow, style: const TextStyle(color: _muted)),
         ])),
       ],
     ]);
@@ -540,7 +569,8 @@ class _WorkspaceState extends State<Workspace> {
   Future<void> markWorker(Worker employee,String day) async {
     final previous=operations.shifts.where((s) => s.workerId==employee.id && s.day==day);
     final shift=previous.isEmpty ? null : previous.first;
-    String job=shift?.jobId ?? data.jobs.first.id;
+    final assigned = operations.assignment(employee.id,day);
+    String job=shift?.jobId ?? (assigned.isEmpty ? data.jobs.first.id : assigned);
     bool present=shift?.present ?? true;
     final save=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(context,refresh)=>AlertDialog(
       title:Text('Attendance · ${employee.name}'),
@@ -562,7 +592,7 @@ class _WorkspaceState extends State<Workspace> {
     final save=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(context,refresh)=>AlertDialog(
       title:Text('Assign site · ${employee.name}'),
       content:DropdownButtonFormField<String>(initialValue:job,isExpanded:true,
-        decoration:const InputDecoration(labelText:'Tomorrow’s project'),
+        decoration:const InputDecoration(labelText:'Assigned project'),
         items:[const DropdownMenuItem(value:'',child:Text('Not assigned')), ...data.jobs.map((j)=>DropdownMenuItem(value:j.id,child:Text(j.name)))],
         onChanged:(v)=>refresh(()=>job=v!)),
       actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Cancel')),

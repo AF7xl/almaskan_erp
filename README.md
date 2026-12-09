@@ -23,3 +23,5 @@ Run analyzer and tests, then manually check narrow and wide layouts, project tab
 
 ## 0.2 design revision
 Dark red theme, responsive project and customer grids, provisional billed-revenue/cost result, pending variations, LPO tracking, company finance, in-memory admin/material expense entry and date-filtered XLSX, sample statement PDF, attendance and tomorrow assignment previews. All edits disappear on restart; no employee authentication or shared records yet. Do not use exports for actual VAT submissions. Labour attendance is allocated separately from purchases. Cost excludes VAT marked recoverable; eligibility must be reviewed. Production financial rules, dates, receipt allocations and access control still require verification.
+
+Employee preview supports today's assigned site, temporary check-in request, supervisor approval and tomorrow's roster using UAE dates. It is not an authenticated employee portal; pending check-ins do not count as labour costs.
