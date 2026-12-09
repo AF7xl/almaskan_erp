@@ -5,6 +5,7 @@ import 'private_files.dart';
 import 'quotations_workspace.dart';
 import 'invoices_workspace.dart';
 import 'payments_workspace.dart';
+import 'expenses_workspace.dart';
 
 typedef Record = Map<String, dynamic>;
 const projectStatuses = <String,String>{
@@ -117,6 +118,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
         else if(activeTab=='Quotations'||activeTab=='Variations') QuotationsWorkspace(key:ValueKey('$id-$activeTab'),companyId:companyId,projectId:id,kind:activeTab=='Quotations'?'quotation':'variation')
         else if(activeTab=='Invoices'||activeTab=='Tax invoices') InvoicesWorkspace(key:ValueKey('$id-$activeTab'),companyId:companyId,projectId:id,kind:activeTab=='Invoices'?'invoice':'tax_invoice')
         else if(activeTab=='Payments') PaymentsWorkspace(key:ValueKey('$id-payments'),companyId:companyId,projectId:id,customerId:row['customer_id'] as String)
+        else if(activeTab=='Material expenses') ExpensesWorkspace(key:ValueKey('$id-material'),companyId:companyId,projectId:id)
         else Card(child:Padding(padding:const EdgeInsets.all(20),child:activeTab=='Overview'?Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('Status: ${projectStatuses[row['status']]}'),
           const SizedBox(height:8),Text('LPO: ${(row['lpo_number'] as String).isEmpty?'Not received / not required':row['lpo_number']}'),
