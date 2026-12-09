@@ -37,7 +37,8 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     for(var offset=0;;offset+=200){
       var q=client.from(table).select().eq('company_id',widget.companyId);
       if(dated)q=q.gte('expense_date',start).lte('expense_date',end);
-      final page=await q.order(table=='erp_project_material_costs'?'expense_id':'id').range(offset,offset+199);
+      final ordered=table=='erp_project_material_costs'?q.order('expense_id').order('project_id'):q.order('id');
+      final page=await ordered.range(offset,offset+199);
       out.addAll(page);if(page.length<200)break;
     }
     return out;
@@ -176,7 +177,7 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
   final reason=TextEditingController();
   final allocations=<String,TextEditingController>{};
   bool busy=false;
-  String? error,newProject;
+  String? error;
   bool get material=>widget.kind=='material';
   int? get n=>decimalScaled(net.text,2);
   int? get v=>decimalScaled(vat.text,2);
@@ -272,9 +273,9 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
             field(e.value,'Allocated net AED',numeric:true),
             if(allocations.length==1)TextButton(onPressed:busy||a==null?null:()=>setState(()=>e.value.text=_decimal(a)),child:const Text('Allocate full invoice amount')),
           ]))),
-          DropdownButtonFormField<String>(value:newProject,isExpanded:true,decoration:const InputDecoration(labelText:'Add project'),items:[
+          DropdownButton<String>(value:null,isExpanded:true,hint:const Text('Add project'),items:[
             for(final p in widget.projects.where((p)=>!allocations.containsKey(p['id'])))DropdownMenuItem(value:p['id'] as String,child:Text(projectName(p['id'] as String),overflow:TextOverflow.ellipsis)),
-          ],onChanged:busy?null:(v){if(v!=null)setState((){allocations[v]=TextEditingController(text:'0.00');newProject=null;});}),
+          ],onChanged:busy?null:(v){if(v!=null)setState((){allocations[v]=TextEditingController(text:'0.00');});}),
           Text('Allocated net AED ${d==null?'Invalid':_m(d)}'),
           Text('Unallocated net AED ${a==null||d==null?'Invalid':_m(a-d)}'),
         ],
