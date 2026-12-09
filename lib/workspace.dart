@@ -259,18 +259,18 @@ class _WorkspaceState extends State<Workspace> {
       rows(data.expenses(job.id).map(costRow)),
     ] else if (tab == 'Files') ...[
       panel(const Text('No attachments in the sample project. Secure file storage is planned.')),
-    ] else rows(data.documents(job.id).where((d) => d.kind == switch (tab) {
+    ] else rows(data.documents(job.id).where((d) => d.kind == (switch (tab) {
       'Quotations' => DocKind.quotation, 'Variations' => DocKind.variation,
       'Invoices' => DocKind.invoice, _ => DocKind.taxInvoice,
-    }).map(docRow)),
+    })).map(docRow)),
   ]);
 
   void documentMenu(Job job) => showDialog<void>(context: context, builder: (context) =>
     SimpleDialog(title: Text('Create document · ${job.id}'), children: [
       for (final label in [...DocKind.values.map((d) => d.label), 'Tax credit note', 'Payment receipt', 'Statement of account'])
-        SimpleDialogOption(child: Text(label), onPressed: () {
+        SimpleDialogOption(onPressed: () {
           Navigator.pop(context); coming(label);
-        }),
+        }, child: Text(label)),
     ]));
 
   Widget docRow(JobDoc d) => record('${d.id} · ${d.title}',
