@@ -1,0 +1,12 @@
+{
+  "name": "Al Maskan ERP",
+  "short_name": "Al Maskan ERP",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#183A36",
+  "theme_color": "#183A36",
+  "description": "Al Maskan project workspace",
+  "orientation": "any",
+  "prefer_related_applications": false,
+  "icons": []
+}
