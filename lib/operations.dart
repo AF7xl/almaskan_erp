@@ -16,11 +16,15 @@ class Worker {
   final int dailyRate;
   const Worker(this.id, this.name, this.trade, this.dailyRate);
 }
+class Driver {
+  final String id, name;
+  const Driver(this.id, this.name);
+}
 class Shift {
-  final String workerId, jobId, day;
+  final String workerId, jobId, day, driverId;
   final bool present;
   final int rate;
-  const Shift(this.workerId, this.jobId, this.day, this.present, this.rate);
+  const Shift(this.workerId, this.jobId, this.day, this.present, this.rate, this.driverId);
   int get cost => present ? rate : 0;
 }
 class Operations {
@@ -30,7 +34,8 @@ class Operations {
     Worker('EMP-003', 'Sample worker 3', 'Helper', 6500),
   ];
   final shifts = <Shift>[];
-  final checkIns = <Shift>[];
+  final drivers = const [Driver('DRV-001', 'Sample driver 1'), Driver('DRV-002', 'Sample driver 2')];
+  final driverAssignments = <String, String>{};
   final assignments = <String, String>{};
   final lpoOverrides = <String, String>{};
   String? lpo(Job job) {
@@ -38,25 +43,37 @@ class Operations {
     return value == null || value.isEmpty ? null : value;
   }
   String assignment(String worker, String day) => assignments['$worker|$day'] ?? '';
-  void assign(String worker, String day, String job) => assignments['$worker|$day'] = job;
-  void mark(Worker worker, String day, String job, bool present) {
-    checkIns.removeWhere((s) => s.workerId == worker.id && s.day == day);
-    shifts.removeWhere((s) => s.workerId == worker.id && s.day == day);
-    shifts.add(Shift(worker.id, job, day, present, worker.dailyRate));
-  }
-  bool requestCheckIn(Worker worker, String day) {
-    final job = assignment(worker.id, day);
-    if (job.isEmpty || shifts.any((s) => s.workerId == worker.id && s.day == day) ||
-        checkIns.any((s) => s.workerId == worker.id && s.day == day)) {
-      return false;
+  String assignedDriver(String worker, String day) => driverAssignments['$worker|$day'] ?? '';
+  Shift? attendance(String worker, String day) {
+    for (final shift in shifts) {
+      if (shift.workerId == worker && shift.day == day) return shift;
     }
-    checkIns.add(Shift(worker.id, job, day, true, worker.dailyRate));
+    return null;
+  }
+  String driverName(String id) {
+    for (final driver in drivers) {
+      if (driver.id == id) return driver.name;
+    }
+    return 'Not assigned';
+  }
+  // A marked roster is locked in the preview. Production corrections need an audit trail.
+  bool assign(String worker, String day, String job, String driverId) {
+    if (!workers.any((w) => w.id == worker) || attendance(worker, day) != null) return false;
+    if (job.isNotEmpty && !drivers.any((d) => d.id == driverId)) return false;
+    assignments['$worker|$day'] = job;
+    driverAssignments['$worker|$day'] = job.isEmpty ? '' : driverId;
     return true;
   }
-  void approveCheckIn(Shift request) {
-    if (!checkIns.contains(request)) return;
-    final worker = workers.firstWhere((w) => w.id == request.workerId);
-    mark(worker, request.day, request.jobId, true);
+  bool markByDriver(String driverId, String workerId, String day, bool present) {
+    final job = assignment(workerId, day);
+    if (job.isEmpty || assignedDriver(workerId, day) != driverId ||
+        !drivers.any((d) => d.id == driverId)) return false;
+    final worker = workers.firstWhere((w) => w.id == workerId);
+    final previous = attendance(workerId, day);
+    if (previous != null && previous.driverId != driverId) return false;
+    shifts.removeWhere((s) => s.workerId == workerId && s.day == day);
+    shifts.add(Shift(workerId, job, day, present, previous?.rate ?? worker.dailyRate, driverId));
+    return true;
   }
   int labour([String? job]) => shifts.where((s) => job == null || s.jobId == job)
       .fold(0, (sum,s) => sum + s.cost);

@@ -27,6 +27,7 @@ class _WorkspaceState extends State<Workspace> {
   String expenseFilter = 'All', workforceTab = 'Attendance';
   final operations = Operations();
   int previewWorker = 0;
+  int previewDriver = 0;
   bool rosterTomorrow = true;
   void navigate(int index) => setState(() {
     page = index; selectedJob = null; selectedClient = null;
@@ -314,7 +315,7 @@ class _WorkspaceState extends State<Workspace> {
       rows(data.expenses(job.id).where((c) => c.category != 'Labour').map(costRow)),
     ] else if (tab == 'Workforce') ...[
       caption('Total labour cost: ${aed(data.expenses(job.id).where((c) => c.category == 'Labour').fold<int>(0,(s,c) => s+c.amount) + operations.labour(job.id))}'),
-      rows(operations.shifts.where((s) => s.jobId == job.id).map((s) => record(operations.workers.firstWhere((e) => e.id == s.workerId).name, s.day, aed(s.cost)))),
+      rows(operations.shifts.where((s) => s.jobId == job.id).map((s) => record(operations.workers.firstWhere((e) => e.id == s.workerId).name, '${s.day} · ${operations.driverName(s.driverId)}', aed(s.cost)))),
     ] else if (tab == 'Files') ...[
       panel(const Text('No attachments in the sample project. Secure file storage is planned.')),
     ] else rows(data.documents(job.id).where((d) => d.kind == (switch (tab) {
@@ -504,101 +505,107 @@ class _WorkspaceState extends State<Workspace> {
   }
   Widget workforce() {
     final today = dayKey(uaeToday());
-    final tomorrow = dayKey(uaeToday().add(const Duration(days:1)));
+    final tomorrow = dayKey(uaeToday().add(const Duration(days: 1)));
     final rosterDay = rosterTomorrow ? tomorrow : today;
     final employee = operations.workers[previewWorker];
-    final currentSite = operations.assignment(employee.id,today);
-    final nextSite = operations.assignment(employee.id,tomorrow);
-    final marked = operations.shifts.any((s) => s.workerId == employee.id && s.day == today);
-    final pending = operations.checkIns.any((s) => s.workerId == employee.id && s.day == today);
+    final driver = operations.drivers[previewDriver];
+    final currentSite = operations.assignment(employee.id, today);
+    final nextSite = operations.assignment(employee.id, tomorrow);
+    final attendance = operations.attendance(employee.id, today);
+    final crew = operations.workers.where((w) => operations.assignedDriver(w.id, today) == driver.id).toList();
     return section([
-      heading('Workforce', 'Supervisor attendance and tomorrow\'s site allocations.'),
+      heading('Workforce', 'Drivers record attendance; supervisors arrange site and driver allocations.'),
       metrics([
         ('Sample employees', '${operations.workers.length}', Icons.groups),
         ('Present today', '${operations.shifts.where((s) => s.day == today && s.present).length}', Icons.check_circle_outline),
         ('Allocated labour cost', aed(operations.labour()), Icons.payments_outlined),
       ]),
-      panel(const Text('Supervisor preview only. Employee login and shared attendance records require secure Supabase authentication. Daily labour rates are illustrative.')),
-      choices(['Attendance','Site assignments','Employee preview'], workforceTab, (v) => setState(() => workforceTab=v)),
-      if(workforceTab == 'Attendance') ...[
-        caption('Attendance · $today'),
-        if (operations.checkIns.isNotEmpty) ...[
-          caption('Employee check-ins awaiting approval'),
-          rows(operations.checkIns.map((s) => ListTile(
+      panel(const Text('Demo role previews only. Driver, supervisor and employee permissions will be enforced by secure login in the backend. Changes reset on restart.')),
+      choices(['Attendance','Site assignments','Employee preview'], workforceTab, (v) => setState(() => workforceTab = v)),
+      if (workforceTab == 'Attendance') ...[
+        caption('Driver attendance · $today'),
+        panel(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Select demo driver'),
+          DropdownButton<int>(value: previewDriver, isExpanded: true,
+            items: [for (var i = 0; i < operations.drivers.length; i++)
+              DropdownMenuItem(value: i, child: Text(operations.drivers[i].name))],
+            onChanged: (v) => setState(() => previewDriver = v!)),
+          Text('${crew.length} workers assigned to this driver'),
+        ])),
+        rows(crew.map((e) {
+          final shift = operations.attendance(e.id, today);
+          final site = operations.assignment(e.id, today);
+          return ListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(operations.workers.firstWhere((e) => e.id == s.workerId).name),
-            subtitle: Text('${s.day} · ${data.jobName(s.jobId)}'),
-            trailing: TextButton(onPressed: () => setState(() => operations.approveCheckIn(s)), child: const Text('Approve')),
-          ))),
-        ],
-        rows(operations.workers.map((e) {
-          final marks = operations.shifts.where((s) => s.workerId == e.id && s.day == today);
-          final shift = marks.isEmpty ? null : marks.first;
-          return record(e.name, '${e.trade} · ${shift == null ? "Not marked" : shift.present ? data.jobName(shift.jobId) : "Absent"}',
-            shift == null ? 'Mark' : aed(shift.cost), tap: () => markWorker(e,today));
-        })),
+            title: Text(e.name),
+            subtitle: Text('${data.jobName(site)} · ${shift == null ? "Not marked" : shift.present ? "Present" : "Absent"}'),
+            trailing: Wrap(spacing: 4, children: [
+              TextButton(onPressed: () => setState(() { operations.markByDriver(driver.id,e.id,today,true); }), child: const Text('Present')),
+              TextButton(onPressed: () => setState(() { operations.markByDriver(driver.id,e.id,today,false); }), child: const Text('Absent')),
+            ]),
+          );
+        }), empty: 'No workers assigned. In Site assignments, select Today and allocate a project and driver.'),
       ] else if (workforceTab == 'Site assignments') ...[
         choices(['Today','Tomorrow'], rosterTomorrow ? 'Tomorrow' : 'Today',
           (v) => setState(() => rosterTomorrow = v == 'Tomorrow')),
-        caption('Site roster · $rosterDay'),
+        caption('Supervisor site roster · $rosterDay'),
         rows(operations.workers.map((e) {
-          final site=operations.assignment(e.id,rosterDay);
-          return record(e.name, site.isEmpty ? 'Not assigned' : data.jobName(site), 'Assign', tap: () => assignWorker(e,rosterDay));
+          final site = operations.assignment(e.id, rosterDay);
+          final locked = operations.attendance(e.id, rosterDay) != null;
+          return record(e.name, site.isEmpty ? 'Not assigned' :
+            '${data.jobName(site)} · ${operations.driverName(operations.assignedDriver(e.id, rosterDay))}',
+            locked ? 'Attendance marked' : 'Assign', tap: locked ? null : () => assignWorker(e, rosterDay));
         })),
       ] else ...[
-        caption('Employee portal preview — no real login'),
+        caption('Employee portal preview — read only'),
         panel(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           DropdownButton<int>(value: previewWorker, isExpanded: true,
-            items: [for (var i=0;i<operations.workers.length;i++) DropdownMenuItem(value:i,child:Text(operations.workers[i].name))],
-            onChanged: (v) => setState(() => previewWorker=v!)),
-          const SizedBox(height:12), Text(employee.trade),
-          const SizedBox(height:16), const Text('Today’s site'),
+            items: [for (var i = 0; i < operations.workers.length; i++)
+              DropdownMenuItem(value: i, child: Text(operations.workers[i].name))],
+            onChanged: (v) => setState(() => previewWorker = v!)),
+          const SizedBox(height: 12), Text(employee.trade),
+          const SizedBox(height: 16), const Text('Today’s site'),
           Text(currentSite.isEmpty ? 'Awaiting supervisor assignment' : data.jobName(currentSite)),
-          const SizedBox(height:12),
-          FilledButton(onPressed: currentSite.isEmpty || marked || pending ? null :
-            () => setState(() { operations.requestCheckIn(employee,today); }),
-            child: Text(marked ? 'Attendance recorded' : pending ? 'Awaiting supervisor approval' : 'Request demo check-in')),
-          const SizedBox(height:16), const Text('Tomorrow’s site'),
+          if (currentSite.isNotEmpty) Text('Driver: ${operations.driverName(operations.assignedDriver(employee.id,today))}'),
+          const SizedBox(height: 12),
+          Text(attendance == null ? 'Attendance not marked' : attendance.present ? 'Present · marked by driver' : 'Absent · marked by driver'),
+          const SizedBox(height: 16), const Text('Tomorrow’s site'),
           Text(nextSite.isEmpty ? 'Awaiting supervisor assignment' : data.jobName(nextSite)),
-          if(nextSite.isNotEmpty) Text(data.jobs.firstWhere((j) => j.id == nextSite).location),
-          const SizedBox(height:6), Text(tomorrow, style: const TextStyle(color: _muted)),
+          if (nextSite.isNotEmpty) ...[
+            Text(data.jobs.firstWhere((j) => j.id == nextSite).location),
+            Text('Driver: ${operations.driverName(operations.assignedDriver(employee.id,tomorrow))}'),
+          ],
+          const SizedBox(height: 6), Text(tomorrow, style: const TextStyle(color: _muted)),
         ])),
       ],
     ]);
   }
-  Future<void> markWorker(Worker employee,String day) async {
-    final previous=operations.shifts.where((s) => s.workerId==employee.id && s.day==day);
-    final shift=previous.isEmpty ? null : previous.first;
-    final assigned = operations.assignment(employee.id,day);
-    String job=shift?.jobId ?? (assigned.isEmpty ? data.jobs.first.id : assigned);
-    bool present=shift?.present ?? true;
-    final save=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(context,refresh)=>AlertDialog(
-      title:Text('Attendance · ${employee.name}'),
-      content:Column(mainAxisSize:MainAxisSize.min,children:[
-        SwitchListTile(title:const Text('Present'),value:present,onChanged:(v)=>refresh(()=>present=v)),
-        if(present) DropdownButtonFormField<String>(value:job,isExpanded:true,
-          decoration:const InputDecoration(labelText:'Project'),
-          items:data.jobs.map((j)=>DropdownMenuItem(value:j.id,child:Text(j.name))).toList(),
-          onChanged:(v)=>refresh(()=>job=v!)),
-        const SizedBox(height:8), Text('Allocated cost: ${aed(present ? employee.dailyRate : 0)}'),
-      ]),
-      actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Cancel')),
-        FilledButton(onPressed:()=>Navigator.pop(dialogContext,true),child:const Text('Save demo attendance'))],
-    )));
-    if(save==true && mounted) setState(()=>operations.mark(employee,day,job,present));
-  }
-  Future<void> assignWorker(Worker employee,String day) async {
-    String job=operations.assignment(employee.id,day);
-    final save=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(context,refresh)=>AlertDialog(
-      title:Text('Assign site · ${employee.name}'),
-      content:DropdownButtonFormField<String>(value:job,isExpanded:true,
-        decoration:const InputDecoration(labelText:'Assigned project'),
-        items:[const DropdownMenuItem(value:'',child:Text('Not assigned')), ...data.jobs.map((j)=>DropdownMenuItem(value:j.id,child:Text(j.name)))],
-        onChanged:(v)=>refresh(()=>job=v!)),
-      actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Cancel')),
-        FilledButton(onPressed:()=>Navigator.pop(dialogContext,true),child:const Text('Save assignment'))],
-    )));
-    if(save==true && mounted) setState(()=>operations.assign(employee.id,day,job));
+  Future<void> assignWorker(Worker employee, String day) async {
+    String job = operations.assignment(employee.id, day);
+    String driver = operations.assignedDriver(employee.id, day);
+    final save = await showDialog<bool>(context: context, builder: (dialogContext) =>
+      StatefulBuilder(builder: (context, refresh) => AlertDialog(
+        title: Text('Assign site · ${employee.name}'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(value: job, isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Assigned project'),
+            items: [const DropdownMenuItem(value: '', child: Text('Not assigned')),
+              ...data.jobs.map((j) => DropdownMenuItem(value: j.id, child: Text(j.name)))],
+            onChanged: (v) => refresh(() => job = v!)),
+          const SizedBox(height: 12),
+          if (job.isNotEmpty) DropdownButtonFormField<String>(value: driver, isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Attendance driver'),
+            items: [const DropdownMenuItem(value: '', child: Text('Select driver')),
+              ...operations.drivers.map((d) => DropdownMenuItem(value: d.id, child: Text(d.name)))],
+            onChanged: (v) => refresh(() => driver = v!)),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(onPressed: job.isNotEmpty && driver.isEmpty ? null : () => Navigator.pop(dialogContext, true),
+            child: const Text('Save assignment'))],
+      )));
+    if (save == true && mounted) {
+      setState(() { operations.assign(employee.id, day, job, driver); });
+    }
   }
   Widget documents() => section([
     heading('Documents', 'Find any quotation, variation or invoice across projects.'),
