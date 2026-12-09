@@ -23,6 +23,7 @@ class QuotationsWorkspace extends StatefulWidget{
 class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
   final client=Supabase.instance.client;
   List<QuoteRow> rows=[];
+  Map<String,String> lpos={};
   bool loading=true,busy=false,failed=false;
   String? message;
   String get label=>widget.kind=='variation'?'Variation':'Quotation';
@@ -37,7 +38,15 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
         final page=await client.from('erp_quotes').select().eq('company_id',widget.companyId).eq('project_id',widget.projectId).eq('kind',widget.kind).order('created_at',ascending:false).order('id').range(offset,offset+199);
         out.addAll(page);if(page.length<200)break;
       }
-      if(mounted)setState((){rows=out;loading=false;});
+      final orders=<String,String>{};
+      if(widget.kind=='variation'){
+        for(var offset=0;offset<out.length;offset+=100){
+          final ids=out.skip(offset).take(100).map((r)=>r['id'] as String).toList();
+          final records=await client.from('erp_variation_lpos').select('quote_id,lpo_number').eq('company_id',widget.companyId).inFilter('quote_id',ids);
+          for(final r in records){orders[r['quote_id'] as String]=r['lpo_number'] as String;}
+        }
+      }
+      if(mounted)setState((){rows=out;lpos=orders;loading=false;});
     }catch(_){if(mounted)setState((){loading=false;failed=true;message='Unable to load quotations.';});}
   }
   Future<void> editor({QuoteRow? source,bool revise=false}) async {
@@ -85,6 +94,22 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     }catch(_){if(mounted)setState((){failed=true;message='Could not open invoice conversion.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> editLpo(QuoteRow row) async{
+    if(busy)return;
+    final id=row['id'] as String;
+    final number=await showDialog<String>(context:context,builder:(_)=>VariationLpoEditor(initialValue:lpos[id]??''));
+    if(number==null||!mounted)return;
+    setState((){busy=true;message=null;});
+    try{
+      if(lpos.containsKey(id)){
+        await client.from('erp_variation_lpos').update({'lpo_number':number}).eq('company_id',widget.companyId).eq('quote_id',id).select('quote_id').single();
+      }else{
+        await client.from('erp_variation_lpos').insert({'company_id':widget.companyId,'quote_id':id,'lpo_number':number}).select('quote_id').single();
+      }
+      if(mounted){setState((){failed=false;message='Variation LPO updated.';});await load();}
+    }catch(_){if(mounted){setState((){failed=true;message='LPO save not confirmed. Refresh and retry.';});await load();}}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
   bool latest(QuoteRow row)=>!rows.any((r)=>r['family_id']==row['family_id']&&(r['revision'] as num)>(row['revision'] as num));
   bool effective(QuoteRow row)=>row['status']=='approved'&&!rows.any((r)=>r['family_id']==row['family_id']&&r['status']=='approved'&&(r['revision'] as num)>(row['revision'] as num));
   Widget card(QuoteRow row){
@@ -94,6 +119,8 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       subtitle:Text('${row['status']}${effective(row)?' · Current accepted version':''} · AED ${quoteMoney((row['total_fils'] as num).toInt())}'),
       childrenPadding:const EdgeInsets.all(16),
       children:[
+        if(widget.kind=='variation'&&(row['status']=='issued'||row['status']=='approved'))
+          ListTile(contentPadding:EdgeInsets.zero,title:Text((lpos[row['id']]??'').trim().isEmpty?'LPO not received':'LPO: ${lpos[row['id']]}'),trailing:OutlinedButton(onPressed:busy?null:()=>editLpo(row),child:const Text('Record LPO'))),
         if(row['revision']!=0)Align(alignment:Alignment.centerLeft,child:Text('Revision ${row['revision']}')),
         for(final item in row['lines'] as List)
           ListTile(contentPadding:EdgeInsets.zero,title:Text(item['description'].toString()),subtitle:Text('${item['quantity']} ${item['unit']} × AED ${item['rate']}'),trailing:Text(quoteMoney((item['gross_fils'] as num).toInt()))),
@@ -221,4 +248,22 @@ class _QuoteEditorState extends State<QuoteEditor>{
       actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:busy?null:save,child:Text(busy?'Saving…':'Save draft'))],
     ));
   }
+}
+
+class VariationLpoEditor extends StatefulWidget{
+  const VariationLpoEditor({super.key,required this.initialValue});
+  final String initialValue;
+  @override
+  State<VariationLpoEditor> createState()=>_VariationLpoEditorState();
+}
+class _VariationLpoEditorState extends State<VariationLpoEditor>{
+  late final controller=TextEditingController(text:widget.initialValue);
+  @override
+  void dispose(){controller.dispose();super.dispose();}
+  @override
+  Widget build(BuildContext context)=>AlertDialog(
+    title:const Text('Variation LPO'),
+    content:TextField(controller:controller,maxLength:200,decoration:const InputDecoration(labelText:'LPO number',helperText:'Leave blank if not received.')),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,controller.text.trim()),child:const Text('Save'))],
+  );
 }

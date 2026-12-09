@@ -32,6 +32,7 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
     client.from('erp_invoices').select('id,invoice_number,subject,issued_at,kind').eq('company_id',companyId).eq('status','issued').order('issued_at',ascending:false).limit(5),
     client.from('erp_receipts').select('id,receipt_number,amount_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(5),
     client.from('erp_expenses').select('id,kind,description,supplier,gross_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(5),
+    all('erp_variations_without_lpo','id,project_name,quote_number,subject,total_fils'),
   ]);
   final activity=<ReportRow>[
     for(final q in lists[2]){'title':'Quotation issued','detail':'${q['quote_number']} · ${q['subject']}','at':q['issued_at']},
@@ -39,7 +40,7 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
     for(final r in lists[4]){'title':'Receipt recorded','detail':'${r['receipt_number']} · ${_money(r['amount_fils'])}','at':r['created_at']},
     for(final e in lists[5]){'title':e['kind']=='material'?'Material expense added':'Admin expense added','detail':'${e['kind']=='material'?e['supplier']:e['description']} · ${_money(e['gross_fils'])}','at':e['created_at']},
   ]..sort((a,b)=>b['at'].toString().compareTo(a['at'].toString()));
-  return {...report,'attention':{
+  return {...report,'missing_variation_lpos':lists[6],'attention':{
     'unpaid_invoices':lists[0].where((i)=>reportFils(i['outstanding_fils'])>0).length,
     'unallocated_expenses':lists[1].where((e)=>e['kind']=='material'&&reportFils(e['unallocated_net_fils'])>0).length,
   },'activity':activity.take(5).toList()};
@@ -157,9 +158,22 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     trailing:Text('$count',style:const TextStyle(fontWeight:FontWeight.bold)),
     onTap:widget.onNavigate==null?null:()=>widget.onNavigate!(destination),
   );
+  Future<void> showMissingLpos(List<ReportRow> rows) async{
+    final open=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
+      title:const Text('Variations without LPO'),
+      content:SizedBox(width:620,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        if(rows.isEmpty)const Text('No outstanding variation LPOs.'),
+        for(final r in rows)ListTile(contentPadding:EdgeInsets.zero,title:Text('${r['quote_number']} · ${r['subject']}'),subtitle:Text(r['project_name'].toString()),trailing:Text(_money(r['total_fils']))),
+      ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Close')),
+        if(widget.onNavigate!=null)FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Open projects'))],
+    ));
+    if(open==true&&mounted)widget.onNavigate?.call('projects');
+  }
   Widget dashboard(ReportRow r,ReportRow current,ReportRow period){
     final attention=reportSection(r,'attention');
     final activity=reportRows(r,'activity');
+    final missingLpos=reportRows(r,'missing_variation_lpos');
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(children:[Expanded(child:Text('Business at a glance',style:Theme.of(context).textTheme.titleLarge)),IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'Refresh dashboard')]),
       Text('${current['project_count']??0} total projects'),
@@ -168,7 +182,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
         ('Ongoing projects','${current['ongoing_count']??0}',Icons.folder_open_outlined),
         ('Outstanding payments',_money(current['outstanding_fils']),Icons.account_balance_wallet_outlined),
       ]),
-      heading('Period summary','Choose the dates for receipts, expenses and billed less costs.'),
+      heading('Period summary','Choose the dates for invoices, receipts and expenses.'),
       Wrap(spacing:8,runSpacing:8,children:[
         OutlinedButton(onPressed:()=>selectDashboardRange('this_month'),child:const Text('This month')),
         OutlinedButton(onPressed:()=>selectDashboardRange('last_month'),child:const Text('Last month')),
@@ -182,11 +196,12 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
       summaryCards([
         ('Payments received',_money(period['received_fils']),Icons.payments_outlined),
         ('Total expenses',_money(period['expense_gross_fils']),Icons.receipt_long_outlined),
-        ('Billed less costs',_money(period['recorded_result_fils']),Icons.insights_outlined),
+        ('Total invoiced',_money(period['billed_gross_fils']),Icons.description_outlined),
       ]),
-      const Padding(padding:EdgeInsets.only(top:8),child:Text('Expenses include VAT. Billed less costs is not final profit.')),
+      const Padding(padding:EdgeInsets.only(top:8),child:Text('Invoice and expense amounts include VAT.')),
       heading('Need attention','Current items to follow up, across all dates.'),
       Card(color:Theme.of(context).colorScheme.surface,elevation:0,child:Column(children:[
+        ListTile(dense:true,title:const Text('Variations without LPO'),leading:Icon(missingLpos.isEmpty?Icons.check_circle_outline:Icons.info_outline,color:missingLpos.isEmpty?Colors.teal:const Color(0xFF853749)),trailing:Text('${missingLpos.length}',style:const TextStyle(fontWeight:FontWeight.bold)),onTap:()=>showMissingLpos(missingLpos)),
         attentionLine('Unpaid invoices',reportFils(attention['unpaid_invoices']),'finance'),
         attentionLine('Material purchases not fully allocated',reportFils(attention['unallocated_expenses']),'expenses'),
       ])),
@@ -261,9 +276,8 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
           ('Total invoiced (incl. VAT)',_money(period['billed_gross_fils'])),
           ('Payments received',_money(period['received_fils'])),
           ('Total expense invoices (incl. VAT)',_money(period['expense_gross_fils'])),
-          ('Billed less recorded costs',_money(period['recorded_result_fils'])),
-        ]),
-        const Text('Amounts include applicable credits and reversals. Billed less recorded costs is not final profit.'),
+                  ]),
+        const Text('Amounts include applicable credits and reversals.'),
       ]else if(tab=='Projects')...[
         heading('Project report','Approved contract includes variations. Material costs exclude company overhead.'),
         detailTable(projects,[

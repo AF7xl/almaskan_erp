@@ -20,6 +20,9 @@ void main(){
     expect(find.text('AED 100.00'),findsOneWidget);
     expect(find.text('Pending quotations / variations'),findsNothing);
     expect(find.text('Quotations awaiting approval'),findsNothing);
+    expect(find.text('Billed less costs'),findsNothing);
+    expect(find.text('Total invoiced'),findsOneWidget);
+    expect(find.text('Variations without LPO'),findsOneWidget);
     await tester.tap(find.text('Last month'));
     await tester.pumpAndSettle();
     final now=DateTime.now().toUtc().add(const Duration(hours:4));
