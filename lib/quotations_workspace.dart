@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'quotation_pdf.dart';
 import 'invoices_workspace.dart';
+import 'service_catalog.dart';
 
 typedef QuoteRow=Map<String,dynamic>;
 String _quoteId(){
@@ -54,10 +55,11 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     setState(()=>busy=true);
     try{
       final settings=await client.from('erp_company').select('quotation_terms').eq('id',widget.companyId).single();
+      final services=await loadServices(widget.companyId,activeOnly:true);
       if(!mounted)return;
       final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>QuoteEditor(
         companyId:widget.companyId,projectId:widget.projectId,kind:widget.kind,
-        source:source,revise:revise,defaultTerms:settings['quotation_terms'] as String? ?? '',
+        source:source,revise:revise,defaultTerms:settings['quotation_terms'] as String? ?? '',services:services,
       ));
       if(saved==true&&mounted)await load();
     }catch(_){if(mounted)setState((){failed=true;message='Could not open quotation editor.';});}
@@ -168,11 +170,12 @@ class _Line{
   QuoteRow get payload=>{'description':desc.text.trim(),'quantity':qty.text.trim(),'rate':rate.text.trim(),'unit':unit};
 }
 class QuoteEditor extends StatefulWidget{
-  const QuoteEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.defaultTerms,this.source,required this.revise});
+  const QuoteEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.defaultTerms,this.source,required this.revise,this.services=const []});
   final int companyId;
   final String projectId,kind,defaultTerms;
   final QuoteRow? source;
   final bool revise;
+  final List<ServiceRow> services;
   @override
   State<QuoteEditor> createState()=>_QuoteEditorState();
 }
@@ -206,6 +209,16 @@ class _QuoteEditorState extends State<QuoteEditor>{
     }catch(_){if(mounted)setState(()=>error='Save not confirmed. Retry or close and refresh; a newer version may exist.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> pickService(_Line line) async{
+    final service=await showDialog<ServiceRow>(context:context,builder:(_)=>ServicePicker(services:widget.services));
+    if(service==null||!mounted)return;
+    setState((){
+      line.desc.text=service['description'].toString();
+      line.unit=service['unit'] as String;
+      line.rate.text=serviceRateText(service);
+      if((line.unit=='NOS'||line.unit=='L/S')&&(decimalScaled(line.qty.text,3)??0)%1000!=0){line.qty.text='1';}
+    });
+  }
   Widget field(TextEditingController c,String label,{bool numeric=false,int maxLines=1})=>Padding(padding:const EdgeInsets.only(top:10),child:TextField(controller:c,enabled:!busy,maxLines:maxLines,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState((){})));
   @override
   Widget build(BuildContext context){
@@ -220,10 +233,11 @@ class _QuoteEditorState extends State<QuoteEditor>{
         const SizedBox(height:16),
         for(var i=0;i<lines.length;i++)Card(key:ObjectKey(lines[i]),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Row(children:[Expanded(child:Text('Item ${i+1}')),IconButton(onPressed:busy||lines.length==1?null:(){setState((){lines.removeAt(i).dispose();});},icon:const Icon(Icons.delete_outline))]),
+          if(widget.services.isNotEmpty)Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:busy?null:()=>pickService(lines[i]),icon:const Icon(Icons.list_alt),label:const Text('Choose saved service'))),
           field(lines[i].desc,'Description',maxLines:3),
           Wrap(spacing:12,runSpacing:8,children:[
             SizedBox(width:116,child:field(lines[i].qty,'Quantity',numeric:true)),
-            SizedBox(width:90,child:DropdownButtonFormField<String>(value:lines[i].unit,items:const ['SQM','RM','NOS','L/S'].map((u)=>DropdownMenuItem(value:u,child:Text(u))).toList(),onChanged:busy?null:(v)=>setState(()=>lines[i].unit=v!),decoration:const InputDecoration(labelText:'Unit'))),
+            SizedBox(width:110,child:DropdownButton<String>(isExpanded:true,value:lines[i].unit,items:const ['SQM','RM','NOS','L/S'].map((u)=>DropdownMenuItem(value:u,child:Text(u))).toList(),onChanged:busy?null:(v)=>setState(()=>lines[i].unit=v!))),
             SizedBox(width:130,child:field(lines[i].rate,'Rate AED',numeric:true)),
           ]),
           Text('Amount: ${lines[i].amount==null?'Invalid':'AED ${quoteMoney(lines[i].amount!)}'}'),

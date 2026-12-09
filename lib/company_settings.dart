@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'private_files.dart';
+import 'service_catalog.dart';
 
 const profileFields = <String,String>{
   'short_name':'Company display name', 'legal_name':'Legal company name',
@@ -141,6 +142,7 @@ class _CompanySettingsState extends State<CompanySettings> {
           Align(alignment:Alignment.centerRight,child:OutlinedButton(onPressed:busy?null:()=>saveNumber(e.key),child:const Text('Save sequence'))),
         ],
       ])),
+      const SizedBox(height:12),ServicesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId),
       const SizedBox(height:12),PrivateFilesPanel(companyId:widget.companyId),
     ]);
   }
