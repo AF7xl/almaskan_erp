@@ -21,10 +21,10 @@ enum ErpModule {
 class LiveWorkspace extends StatefulWidget {
   const LiveWorkspace({
     super.key, required this.displayName, required this.companies,
-    required this.onSignOut, required this.onRefreshAccess, this.reportLoader=loadFinancialReport,
+    required this.onSignOut, required this.onRefreshAccess, this.reportLoader=loadFinancialReport, this.dashboardLoader=loadDashboardReport,
   });
   final String displayName;
-  final ReportLoader reportLoader;
+  final ReportLoader reportLoader, dashboardLoader;
   final List<Map<String, dynamic>> companies;
   final Future<void> Function() onSignOut, onRefreshAccess;
   @override
@@ -123,7 +123,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
                 else FinancialWorkspace(
                   key:ValueKey('$companyId-${selected.name}'),
                   companyId:companyId,companyName:company['legal_name'] as String,
-                  reportMode:selected==ErpModule.reports,loader:widget.reportLoader,
+                  reportMode:selected==ErpModule.reports,loader:selected==ErpModule.dashboard?widget.dashboardLoader:widget.reportLoader,
                   onNavigate:(name)=>setState(()=>selected=ErpModule.values.firstWhere((m)=>m.name==name)),
                 ),
               ]),

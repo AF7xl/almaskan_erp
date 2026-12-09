@@ -19,6 +19,7 @@ void main() {
         {'id':1,'short_name':'Al Maskan','legal_name':'Al Maskan company'},
         {'id':2,'short_name':'Reyah Al Maskan','legal_name':'Reyah company'},
       ], onSignOut: () async {}, onRefreshAccess: () async {},
+      dashboardLoader: (id,start,end) async => {'company_id':id,'current':<String,dynamic>{},'period':<String,dynamic>{},'attention':<String,dynamic>{},'activity':[]},
       reportLoader: (id,start,end) async => {'company_id':id,'current':<String,dynamic>{},'period':<String,dynamic>{},'projects':[],'customers':[],'months':[]},
     )));
     await tester.pumpAndSettle();
@@ -30,6 +31,10 @@ void main() {
     expect(find.text('Invoices'),findsNothing);
     expect(find.text('Tax invoices'),findsNothing);
     expect(find.text('Projects'),findsOneWidget);
+    expect(find.text('Ongoing projects'),findsOneWidget);
+    expect(find.text('Pending quotations / variations'),findsOneWidget);
+    expect(find.text('Need attention'),findsOneWidget);
+    expect(find.text('Approved contract gross'),findsNothing);
     await tester.tap(find.byKey(const ValueKey('company-switcher')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reyah Al Maskan').last);

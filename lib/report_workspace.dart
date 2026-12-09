@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
@@ -14,6 +13,54 @@ DateTime _today()=>DateTime.now().toUtc().add(const Duration(hours:4));
 String _date(DateTime d)=>'${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
 String _money(Object? v)=>'AED ${quoteMoney(reportFils(v))}';
 
+// Latest issued version per family. Draft revisions do not erase an outstanding
+// issued quotation; an approved/rejected newer issued version supersedes it.
+List<ReportRow> pendingQuotationFamilies(List<ReportRow> rows){
+  final latest=<String,ReportRow>{};
+  for(final q in rows.where((q)=>q['status']!='draft')){
+    final id=q['family_id'] as String;
+    if(!latest.containsKey(id)||reportFils(q['revision'])>reportFils(latest[id]!['revision'])){
+      latest[id]=q;
+    }
+  }
+  return latest.values.where((q)=>q['status']=='issued').toList();
+}
+Future<ReportRow> loadDashboardReport(int companyId,String start,String end) async{
+  final client=Supabase.instance.client;
+  Future<List<ReportRow>> all(String table,String columns) async{
+    final result=<ReportRow>[];
+    for(var offset=0;;offset+=200){
+      final page=await client.from(table).select(columns).eq('company_id',companyId).order('id').range(offset,offset+199);
+      result.addAll(page);
+      if(page.length<200)break;
+    }
+    return result;
+  }
+  final report=await loadFinancialReport(companyId,start,end);
+  final lists=await Future.wait([
+    all('erp_quotes','id,family_id,revision,status,kind'),
+    all('erp_invoice_balances','id,outstanding_fils'),
+    all('erp_expenses','id,kind,unallocated_net_fils'),
+    client.from('erp_quotes').select('id,quote_number,subject,issued_at').eq('company_id',companyId).not('issued_at','is',null).order('issued_at',ascending:false).limit(5),
+    client.from('erp_invoices').select('id,invoice_number,subject,issued_at,kind').eq('company_id',companyId).eq('status','issued').order('issued_at',ascending:false).limit(5),
+    client.from('erp_receipts').select('id,receipt_number,amount_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(5),
+    client.from('erp_expenses').select('id,kind,description,supplier,gross_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(5),
+  ]);
+  final pending=pendingQuotationFamilies(lists[0]);
+  final activity=<ReportRow>[
+    for(final q in lists[3]){'title':'Quotation issued','detail':'${q['quote_number']} · ${q['subject']}','at':q['issued_at']},
+    for(final i in lists[4]){'title':i['kind']=='tax_invoice'?'Tax invoice issued':'Invoice issued','detail':'${i['invoice_number']} · ${i['subject']}','at':i['issued_at']},
+    for(final r in lists[5]){'title':'Receipt recorded','detail':'${r['receipt_number']} · ${_money(r['amount_fils'])}','at':r['created_at']},
+    for(final e in lists[6]){'title':e['kind']=='material'?'Material expense added':'Admin expense added','detail':'${e['kind']=='material'?e['supplier']:e['description']} · ${_money(e['gross_fils'])}','at':e['created_at']},
+  ]..sort((a,b)=>b['at'].toString().compareTo(a['at'].toString()));
+  return {...report,'attention':{
+    'pending_quotes':pending.where((q)=>q['kind']=='quotation').length,
+    'pending_variations':pending.where((q)=>q['kind']=='variation').length,
+    'unpaid_invoices':lists[1].where((i)=>reportFils(i['outstanding_fils'])>0).length,
+    'unallocated_expenses':lists[2].where((e)=>e['kind']=='material'&&reportFils(e['unallocated_net_fils'])>0).length,
+  },'activity':activity.take(5).toList()};
+}
+
 class FinancialWorkspace extends StatefulWidget{
   const FinancialWorkspace({super.key,required this.companyId,required this.companyName,this.reportMode=false,this.projectId,this.loader=loadFinancialReport,this.onNavigate});
   final int companyId;
@@ -26,17 +73,21 @@ class FinancialWorkspace extends StatefulWidget{
   State<FinancialWorkspace> createState()=>_FinancialWorkspaceState();
 }
 class _FinancialWorkspaceState extends State<FinancialWorkspace>{
-  late String start='${_today().year}-01-01',end=_date(_today());
+  late String start=widget.reportMode?'${_today().year}-01-01':_date(DateTime(_today().year,_today().month,1)),end=_date(_today());
   ReportRow? data;
   bool loading=true,exporting=false;
   String? error;
   int generation=0;
-  String tab='Overview';
+  String tab='Summary';
   @override
   void initState(){super.initState();load();}
   Future<void> load() async{
     if(!mounted)return;
     final run=++generation;
+    if(!widget.reportMode){
+      final now=_today();
+      start=_date(DateTime(now.year,now.month,1));end=_date(now);
+    }
     setState((){loading=true;error=null;data=null;});
     try{
       final r=await widget.loader(widget.companyId,start,end);
@@ -60,46 +111,85 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     catch(_){if(mounted)setState(()=>error='Excel export failed.');}
     finally{if(mounted)setState(()=>exporting=false);}
   }
-  Widget metrics(ReportRow values,Map<String,String> labels)=>LayoutBuilder(builder:(context,c){
-    final columns=c.maxWidth>=840?4:c.maxWidth>=480?2:1;
-    return Wrap(spacing:10,runSpacing:10,children:[
-      for(final e in labels.entries)SizedBox(width:(c.maxWidth-(columns-1)*10)/columns,
-        child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(e.value,style:Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height:6),Text(_money(values[e.key]),style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold,color:const Color(0xFF501425))),
-        ])))),
+  Widget heading(String title,String detail)=>Padding(padding:const EdgeInsets.only(top:20,bottom:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(title,style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700)),
+    Text(detail,style:Theme.of(context).textTheme.bodySmall),
+  ]));
+  Widget summaryCards(List<(String,String,IconData)> figures)=>LayoutBuilder(builder:(context,c){
+    final columns=c.maxWidth>=760?3:c.maxWidth>=450?2:1;
+    return Wrap(spacing:12,runSpacing:12,children:[
+      for(final item in figures)SizedBox(width:(c.maxWidth-(columns-1)*12)/columns,
+        child:Card(color:Theme.of(context).colorScheme.surface,elevation:0,
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:BorderSide(color:Theme.of(context).dividerColor.withValues(alpha:0.35))),
+          child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Icon(item.$3,color:const Color(0xFF853749),size:22),const SizedBox(height:10),
+            Text(item.$1,style:Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height:5),Text(item.$2,style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800,color:const Color(0xFF501425))),
+          ])))),
     ]);
   });
-  Widget heading(String title,String detail)=>Padding(padding:const EdgeInsets.only(top:18,bottom:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(title,style:Theme.of(context).textTheme.titleLarge),Text(detail,style:Theme.of(context).textTheme.bodySmall),
-  ]));
-  Widget trends(List<ReportRow> rows){
-    final maximum=rows.fold<int>(1,(m,r)=>max(m,monthMetrics.keys.fold<int>(0,(s,k)=>max(s,reportFils(r[k]).abs()))));
-    const colors=[Color(0xFF853749),Color(0xFF287D72),Color(0xFFB88B50)];
-    return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Wrap(spacing:12,runSpacing:6,children:[for(var i=0;i<monthMetrics.length;i++)Row(mainAxisSize:MainAxisSize.min,children:[
-        Container(width:10,height:10,color:colors[i]),const SizedBox(width:5),Text(monthMetrics.values.elementAt(i)),
-      ])]),
-      const SizedBox(height:12),
-      for(final r in rows)...[
-        Text(r['month'].toString().substring(0,7),style:const TextStyle(fontWeight:FontWeight.bold)),
-        for(var i=0;i<monthMetrics.length;i++)Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(children:[
-          Expanded(child:LinearProgressIndicator(value:(reportFils(r[monthMetrics.keys.elementAt(i)]).abs()/maximum).clamp(0.0,1.0).toDouble(),color:colors[i],backgroundColor:Colors.black12,minHeight:9)),
-          const SizedBox(width:10),SizedBox(width:120,child:Text(_money(r[monthMetrics.keys.elementAt(i)]),textAlign:TextAlign.right,style:Theme.of(context).textTheme.bodySmall)),
+  Widget valuesTable(List<(String,String)> figures)=>Card(color:Theme.of(context).colorScheme.surface,elevation:0,
+    child:Column(children:[
+      for(var i=0;i<figures.length;i++)...[
+        Padding(padding:const EdgeInsets.symmetric(vertical:12,horizontal:16),child:Row(children:[
+          Expanded(child:Text(figures[i].$1)),const SizedBox(width:12),Text(figures[i].$2,style:const TextStyle(fontWeight:FontWeight.w700)),
         ])),
-        const SizedBox(height:8),
+        if(i<figures.length-1)const Divider(height:1),
       ],
-    ])));
-  }
-  Widget detailTable(List<ReportRow> rows,Map<String,String> labels,{required bool projects}){
+    ]));
+  Widget detailTable(List<ReportRow> rows,List<(String,String,bool)> columns){
     if(rows.isEmpty)return const Padding(padding:EdgeInsets.all(16),child:Text('No records yet.'));
-    return Card(child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
-      columns:[DataColumn(label:Text(projects?'Project':'Customer')),for(final e in labels.values)DataColumn(label:Text(e),numeric:true)],
+    return Card(color:Theme.of(context).colorScheme.surface,elevation:0,child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
+      columns:[for(final c in columns)DataColumn(label:Text(c.$2),numeric:c.$3)],
       rows:[for(final r in rows)DataRow(cells:[
-        DataCell(Text(projects?'${r['project_number']} · ${r['name']}':r['name'].toString())),
-        for(final k in labels.keys)DataCell(Text(_money(r[k]))),
+        for(final c in columns)DataCell(Text(c.$3?_money(r[c.$1]):(r[c.$1]?.toString()??'').replaceAll('_',' '))),
       ])],
     )));
+  }
+  Widget attentionLine(String title,int count,String destination)=>ListTile(
+    dense:true,title:Text(title),leading:Icon(count==0?Icons.check_circle_outline:Icons.info_outline,color:count==0?Colors.teal:const Color(0xFF853749)),
+    trailing:Text('$count',style:const TextStyle(fontWeight:FontWeight.bold)),
+    onTap:widget.onNavigate==null?null:()=>widget.onNavigate!(destination),
+  );
+  Widget dashboard(ReportRow r,ReportRow current,ReportRow period){
+    final attention=reportSection(r,'attention');
+    final pending=reportFils(attention['pending_quotes'])+reportFils(attention['pending_variations']);
+    final activity=reportRows(r,'activity');
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[Expanded(child:Text('Business at a glance',style:Theme.of(context).textTheme.titleLarge)),IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'Refresh dashboard')]),
+      Text('${current['project_count']??0} total projects · $start to $end'),
+      const SizedBox(height:12),
+      summaryCards([
+        ('Ongoing projects','${current['ongoing_count']??0}',Icons.folder_open_outlined),
+        ('Pending quotations / variations','$pending',Icons.pending_actions_outlined),
+        ('Outstanding payments',_money(current['outstanding_fils']),Icons.account_balance_wallet_outlined),
+        ('Received this month',_money(period['received_fils']),Icons.payments_outlined),
+        ('Expenses this month',_money(period['expense_gross_fils']),Icons.receipt_long_outlined),
+        ('Billed less costs this month',_money(period['recorded_result_fils']),Icons.insights_outlined),
+      ]),
+      const Padding(padding:EdgeInsets.only(top:8),child:Text('Outstanding is the current unpaid invoice balance. Monthly expenses include VAT; billed less costs is not final profit.')),
+      heading('Need attention','Items you may need to follow up.'),
+      Card(color:Theme.of(context).colorScheme.surface,elevation:0,child:Column(children:[
+        attentionLine('Quotations awaiting approval',reportFils(attention['pending_quotes']),'projects'),
+        attentionLine('Variations awaiting approval',reportFils(attention['pending_variations']),'projects'),
+        attentionLine('Unpaid invoices',reportFils(attention['unpaid_invoices']),'finance'),
+        attentionLine('Material purchases not fully allocated',reportFils(attention['unallocated_expenses']),'expenses'),
+      ])),
+      heading('Recent activity','Latest recorded documents and expenses.'),
+      Card(color:Theme.of(context).colorScheme.surface,elevation:0,child:Column(children:[
+        if(activity.isEmpty)const Padding(padding:EdgeInsets.all(20),child:Text('No activity yet. Add a project to get started.')),
+        for(final a in activity)ListTile(leading:const Icon(Icons.history),title:Text(a['title'].toString()),subtitle:Text(a['detail'].toString()),
+          trailing:Text(_date(DateTime.parse(a['at'].toString()).toUtc().add(const Duration(hours:4))))),
+      ])),
+      if(widget.onNavigate!=null)...[
+        heading('Quick access','Open the relevant workspace.'),
+        Wrap(spacing:8,runSpacing:8,children:[
+          OutlinedButton.icon(onPressed:()=>widget.onNavigate!('projects'),icon:const Icon(Icons.folder_open),label:const Text('Manage projects')),
+          OutlinedButton.icon(onPressed:()=>widget.onNavigate!('finance'),icon:const Icon(Icons.payments_outlined),label:const Text('Manage payments')),
+          OutlinedButton.icon(onPressed:()=>widget.onNavigate!('expenses'),icon:const Icon(Icons.receipt_long_outlined),label:const Text('Manage expenses')),
+        ]),
+      ],
+    ]);
   }
   @override
   Widget build(BuildContext context){
@@ -111,50 +201,84 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     if(widget.projectId!=null){
       final matches=projects.where((p)=>p['id']==widget.projectId);
       if(matches.isEmpty)return const Text('Project financial summary unavailable.');
+      final p=matches.first;
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        heading('Project financial summary','Current lifetime amounts; excluding company overhead.'),
-        metrics(matches.first,projectMetrics),
-        const Text('Billed net less recorded material cost is not final project profit. Labour, overhead, timing and unrecorded costs are not included.'),
+        heading('Project summary','Current totals for this project.'),
+        valuesTable([
+          ('Contract value (excl. VAT)',_money(p['contract_net_fils'])),
+          ('Invoiced (incl. VAT)',_money(p['billed_gross_fils'])),
+          ('Payments allocated',_money(p['allocated_fils'])),
+          ('Outstanding payments',_money(p['outstanding_fils'])),
+          ('Material costs',_money(p['material_cost_fils'])),
+          ('Remaining to invoice (excl. VAT)',_money(p['unbilled_net_fils'])),
+        ]),
         Align(alignment:Alignment.centerRight,child:OutlinedButton(onPressed:load,child:const Text('Refresh summary'))),
       ]);
     }
+    if(!widget.reportMode)return dashboard(r,current,period);
+    final periodTab=tab=='Summary'||tab=='Expenses'||tab=='VAT';
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Wrap(spacing:8,runSpacing:8,children:[
+        for(final t in ['Summary','Projects','Customers','Expenses','VAT'])ChoiceChip(label:Text(t),selected:tab==t,onSelected:(_)=>setState(()=>tab=t)),
+      ]),
+      const SizedBox(height:10),
       Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        OutlinedButton(onPressed:exporting?null:()=>choose(true),child:Text('From $start')),
-        OutlinedButton(onPressed:exporting?null:()=>choose(false),child:Text('To $end')),
+        if(periodTab)...[
+          OutlinedButton(onPressed:exporting?null:()=>choose(true),child:Text('From $start')),
+          OutlinedButton(onPressed:exporting?null:()=>choose(false),child:Text('To $end')),
+        ]else const Text('Current balances · all dates'),
         IconButton(onPressed:exporting?null:load,icon:const Icon(Icons.refresh),tooltip:'Refresh report'),
-        if(widget.reportMode)FilledButton.icon(onPressed:exporting?null:export,icon:const Icon(Icons.download),label:const Text('Export Excel')),
+        FilledButton.icon(onPressed:exporting?null:export,icon:const Icon(Icons.download),label:const Text('Export full Excel')),
       ]),
       if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
       if(exporting)const LinearProgressIndicator(),
-      if(widget.reportMode)Wrap(spacing:8,children:[
-        for(final t in ['Overview','Project analysis','Customer balances','VAT review'])ChoiceChip(label:Text(t),selected:tab==t,onSelected:(_)=>setState(()=>tab=t)),
-      ]),
-      if(tab=='Overview')...[
-        heading('Current financial position','Lifetime totals as of refresh; date range does not change these balances.'),
-        Text('${current['ongoing_count']??0} ongoing projects · ${current['project_count']??0} total projects'),
-        const SizedBox(height:8),
-        metrics(current,currentMetrics),
-        if(widget.onNavigate!=null)Wrap(spacing:8,children:[
-          OutlinedButton(onPressed:()=>widget.onNavigate!('finance'),child:const Text('View payments')),
-          OutlinedButton(onPressed:()=>widget.onNavigate!('projects'),child:const Text('View projects')),
-          OutlinedButton(onPressed:()=>widget.onNavigate!('reports'),child:const Text('View reports')),
+      if(tab=='Summary')...[
+        heading('Current position','All dates'),
+        valuesTable([
+          ('Total projects','${current['project_count']??0}'),
+          ('Ongoing projects','${current['ongoing_count']??0}'),
+          ('Approved contract value (excl. VAT)',_money(current['contract_net_fils'])),
+          ('Outstanding payments',_money(current['outstanding_fils'])),
+          ('Customer credit not yet allocated',_money(current['credit_fils'])),
         ]),
-        heading('Selected period','Issued invoice dates, receipt dates and expense dates. Not cash flow or statutory profit.'),
-        metrics(period,periodMetrics),
-        heading('Monthly movements','Billed net, receipts and recorded cost are distinct measurements. Bar length shows magnitude; negative labels indicate net credits or reversals.'),
-        trends(reportRows(r,'months')),
-      ]else if(tab=='Project analysis')...[
-        heading('Project financial analysis','Current lifetime totals; variation values included in approved contract.'),
-        detailTable(projects,projectMetrics,projects:true),
-        const Text('Material margin excludes company overhead and other unrecorded costs.'),
-      ]else if(tab=='Customer balances')...[
-        heading('Customer balances','Current balances, including unallocated credits. No fixed payment terms or ageing assumptions.'),
-        detailTable(customers,customerMetrics,projects:false),
+        heading('Period summary','$start to $end'),
+        valuesTable([
+          ('Total invoiced (incl. VAT)',_money(period['billed_gross_fils'])),
+          ('Payments received',_money(period['received_fils'])),
+          ('Total expense invoices (incl. VAT)',_money(period['expense_gross_fils'])),
+          ('Billed less recorded costs',_money(period['recorded_result_fils'])),
+        ]),
+        const Text('Amounts include applicable credits and reversals. Billed less recorded costs is not final profit.'),
+      ]else if(tab=='Projects')...[
+        heading('Project report','Approved contract includes variations. Material costs exclude company overhead.'),
+        detailTable(projects,[
+          ('name','Project',false),('customer','Customer',false),('status','Status',false),
+          ('contract_net_fils','Contract excl. VAT',true),('billed_gross_fils','Invoiced incl. VAT',true),
+          ('allocated_fils','Received / allocated',true),('material_cost_fils','Material costs',true),('outstanding_fils','Outstanding',true),
+        ]),
+      ]else if(tab=='Customers')...[
+        heading('Customer report','Account balance includes any unallocated customer credit.'),
+        detailTable(customers,[
+          ('name','Customer',false),('billed_gross_fils','Invoiced incl. VAT',true),
+          ('received_fils','Received',true),('invoice_outstanding_fils','Unpaid invoices',true),('account_balance_fils','Account balance',true),
+        ]),
+      ]else if(tab=='Expenses')...[
+        heading('Expense report','Selected period. Recorded cost excludes VAT marked recoverable.'),
+        valuesTable([
+          ('Admin costs',_money(period['admin_cost_fils'])),('Material costs',_money(period['material_purchase_cost_fils'])),
+          ('Total recorded costs',_money(reportFils(period['admin_cost_fils'])+reportFils(period['material_purchase_cost_fils']))),
+          ('Total expense invoices (incl. VAT)',_money(period['expense_gross_fils'])),
+        ]),
+        heading('Monthly expenses','Recorded costs for the selected period.'),
+        detailTable(reportRows(r,'months'),[('month','Month',false),('expense_cost_fils','Recorded costs',true)]),
+        if(widget.onNavigate!=null)Align(alignment:Alignment.centerRight,child:OutlinedButton(onPressed:()=>widget.onNavigate!('expenses'),child:const Text('Open expense register'))),
       ]else...[
-        heading('VAT review','Document-date summary only. Not a VAT return or payable-tax calculation.'),
-        metrics(period,vatMetrics),
-        const Text('Normal and tax invoice VAT are displayed separately. Verify tax points, eligibility, corrections and supporting documents before submission.'),
+        heading('VAT summary','Review only — not a VAT return.'),
+        valuesTable([
+          ('VAT on normal invoices',_money(period['invoice_vat_fils'])),('VAT on tax invoices',_money(period['tax_invoice_vat_fils'])),
+          ('VAT on purchases',_money(period['purchase_vat_fils'])),('VAT marked recoverable',_money(period['marked_recoverable_vat_fils'])),
+        ]),
+        const Text('Confirm tax points and recovery eligibility before filing.'),
       ],
     ]);
   }
