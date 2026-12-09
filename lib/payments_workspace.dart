@@ -25,6 +25,12 @@ Future<List<PaymentRow>> _rows(String table,int companyId) async{
   }
   return list;
 }
+List<PaymentRow> statementRunningBalances(PaymentRow statement){
+  var running=_f(statement['opening_fils']);
+  return [for(final e in statement['entries'] as List)
+    {...Map<String,dynamic>.from(e as Map),'running_fils':(running+=_f(e['debit_fils'])-_f(e['credit_fils']))},
+  ];
+}
 const paymentMethods={'cash':'Cash','bank_transfer':'Bank transfer','cheque':'Cheque','other':'Other'};
 
 class PaymentsWorkspace extends StatefulWidget{
@@ -303,14 +309,12 @@ class _StatementPanelState extends State<StatementPanel>{
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget ledger(PaymentRow data){
-    var balance=_f(data['opening_fils']);
+    final entries=statementRunningBalances(data);
+    final balance=_f(data['opening_fils']);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('Opening balance AED ${_m(balance)}'),
-      for(final r in data['entries'] as List)
-        Builder(builder:(_){
-          balance+=_f(r['debit_fils'])-_f(r['credit_fils']);
-          return Card(child:ListTile(title:Text('${r['reference']} · ${r['entry_date']}'),subtitle:Text('${r['description']}\nInvoice AED ${_m(r['debit_fils'])} · Received AED ${_m(r['credit_fils'])}'),trailing:Text('AED ${_m(balance)}')));
-        }),
+      for(final r in entries)
+        Card(child:ListTile(title:Text('${r['reference']} · ${r['entry_date']}'),subtitle:Text('${r['description']}\nInvoice AED ${_m(r['debit_fils'])} · Received AED ${_m(r['credit_fils'])}'),trailing:Text('AED ${_m(r['running_fils'])}'))),
       Text('Period billed AED ${_m(data['debit_fils'])} · Period received AED ${_m(data['credit_fils'])}'),
       Text('Closing balance AED ${_m(data['closing_fils'])}',style:Theme.of(context).textTheme.titleLarge),
       OutlinedButton.icon(onPressed:busy?null:pdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Download statement PDF')),
