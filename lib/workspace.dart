@@ -189,7 +189,7 @@ class _WorkspaceState extends State<Workspace> {
     final balance = result(job);
     final max = revenue > cost ? revenue : cost;
     return panel(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Recorded cost margin', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: _ink)),
+      const Text('Recorded cost margin', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: _ink)),
       const SizedBox(height: 8),
       Text(aed(balance), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: balance < 0 ? Colors.red.shade800 : Colors.green.shade800)),
       const Text('Billed revenue excluding VAT minus recorded costs. Not net accounting profit.', style: TextStyle(color: _muted, fontSize: 12)),
@@ -308,7 +308,7 @@ class _WorkspaceState extends State<Workspace> {
       rows(data.payments(job.id).map(paymentRow)),
     ] else if (tab == 'Expenses') ...[
       action('Add expense', Icons.add, () => addExpense(job.id)),
-      rows(data.expenses(job.id).where((c) => c.category != 'Labour').map(costRow)),
+      rows(data.expenses(job.id).map(costRow)),
     ] else if (tab == 'Files') ...[
       panel(const Text('No attachments in the sample project. Secure file storage is planned.')),
     ] else rows(data.documents(job.id).where((d) => d.kind == (switch (tab) {
@@ -371,7 +371,7 @@ class _WorkspaceState extends State<Workspace> {
       ('Outstanding', aed(data.outstanding()), Icons.schedule),
       ('Billed incl. VAT', aed(data.billed()), Icons.receipt_long_outlined),
       ('Billed excl. VAT', aed(data.billedNet()), Icons.receipt_long_outlined),
-      ('Purchase bills incl. VAT', aed(data.costs.where((c) => c.category != 'Labour').fold<int>(0, (s,c) => s+c.gross)), Icons.receipt_long_outlined),
+      ('Purchase bills incl. VAT', aed(data.costs.fold<int>(0, (s,c) => s+c.gross)), Icons.receipt_long_outlined),
       ('Recorded costs', aed(costTotal()), Icons.wallet_outlined),
       ('Admin costs', aed(data.categoryCost('Admin')), Icons.business),
       ('Material costs', aed(data.categoryCost('Material')), Icons.construction),
@@ -437,7 +437,7 @@ class _WorkspaceState extends State<Workspace> {
     panel(const Text('Admin and material purchases are separate. Demo edits reset when the app closes.')),
     choices(['All','Admin','Material'], expenseFilter, (v) => setState(() => expenseFilter = v)),
     Align(alignment: Alignment.centerRight, child: OutlinedButton.icon(onPressed: exportPeriod, icon: const Icon(Icons.download), label: const Text('Export VAT expense Excel'))),
-    rows(data.costs.where((c) => c.category != 'Labour' && (expenseFilter == 'All' || c.category == expenseFilter)).map(costRow)),
+    rows(data.costs.where((c) => expenseFilter == 'All' || c.category == expenseFilter).map(costRow)),
   ]);
   Future<void> exportPeriod() async {
     final now = uaeToday();
