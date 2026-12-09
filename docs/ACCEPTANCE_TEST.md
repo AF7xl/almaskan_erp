@@ -10,8 +10,9 @@ git pull origin main
 npx --yes supabase@2.118.0 start
 npx --yes supabase@2.118.0 status -o json | python scripts/local_erp_test.py --provision
 $config = npx --yes supabase@2.118.0 status -o json | ConvertFrom-Json
+$key = if ($config.ANON_KEY) { $config.ANON_KEY } else { $config.PUBLISHABLE_KEY }
 flutter pub get
-flutter run -d chrome --dart-define=ERP_TEST=true --dart-define=ERP_TEST_URL=$($config.API_URL) --dart-define=ERP_TEST_KEY=$($config.ANON_KEY)
+flutter run -d chrome --dart-define=ERP_TEST=true --dart-define=ERP_TEST_URL=$($config.API_URL) --dart-define=ERP_TEST_KEY=$key
 ```
 Use the generated local login shown by the provisioning command. Never use real company credentials or a service-role key in Flutter. Local data is separate. Existing cloud login remains unchanged. Do not expose the local API to the Internet. If you need a clean local test instance, use the CLI's local reset only after confirming the local project; never pass --linked, --remote or a hosted database URL.
 

@@ -6,14 +6,13 @@ import argparse
 import base64
 import concurrent.futures
 import datetime
-import getpass
 import json
 import secrets
 import sys
 import urllib.error
 import urllib.request
 import uuid
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlparse
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--provision", action="store_true")
@@ -140,3 +139,87 @@ assert not rest("erp_invoice_balances", token=b, query="id=eq." + invoice["id"])
 report = request("/rest/v1/rpc/erp_financial_report", "POST", {"p_company": 1, "p_start": day, "p_end": day}, a)
 assert report["current"]["outstanding_fils"] >= 550000
 print("LOCAL_ERP_HTTP_SMOKE_PASS: authorization, concurrent issuance/allocation, private storage, report")
+
+# Verify issued document snapshots, both invoice kinds, financial corrections,
+# project purchase splits and all private storage bucket types.
+def one(table, ident, token=a):
+    rows = rest(table, token=token, query="id=eq." + ident)
+    assert len(rows) == 1
+    return rows[0]
+
+def report_for():
+    return request("/rest/v1/rpc/erp_financial_report", "POST",
+                   {"p_company": 1, "p_start": day, "p_end": day}, a)
+
+# Release an allocation, full credit the original, then issue a replacement.
+insert("erp_receipt_corrections", {"company_id": 1, "receipt_id": receipt["id"], "kind": "unallocate",
+       "reason": "Synthetic allocation correction", "inputs": [{"invoice_id": invoice["id"], "amount_fils": 500000}]}, a)
+assert one("erp_receipt_balances", receipt["id"])["credit_fils"] == 500000
+credit = insert("erp_invoice_credits", {"company_id": 1, "invoice_id": invoice["id"], "reason": "Synthetic full cancellation"}, a)
+assert one("erp_invoice_balances", invoice["id"])["outstanding_fils"] == 0
+deny(lambda: insert("erp_invoice_credits", {"company_id": 1, "invoice_id": invoice["id"], "reason": "Duplicate full credit"}, a))
+patch("erp_company", "1", {"trn": "123456789012345", "address": "Synthetic local test address"}, a)
+replacement = insert("erp_invoices", {"company_id": 1, "project_id": project["id"], "quote_id": q["id"],
+                      "kind": "tax_invoice", "billing_mode": "full", "subject": "Replacement claim", "supply_date": day}, a)
+replacement = patch("erp_invoices", replacement["id"], {"status": "issued"}, a)
+assert replacement["net_fils"] == 1000000 and replacement["vat_fils"] == 50000
+assert replacement["company_snapshot"]["document_assets"]["logo"] == asset.split("/erp-company-assets/")[1]
+# Replacing the current asset must not change the issued snapshot.
+new_asset = "/storage/v1/object/erp-company-assets/1/logo/" + str(uuid.uuid4()) + ".png"
+request(new_asset, "POST", png, a, content_type="image/png")
+assert one("erp_invoices", replacement["id"])["company_snapshot"]["document_assets"]["logo"] == asset.split("/erp-company-assets/")[1]
+insert("erp_receipt_batches", {"company_id": 1, "receipt_id": receipt["id"], "inputs":
+       [{"invoice_id": replacement["id"], "amount_fils": 500000}]}, a)
+reversal = insert("erp_receipt_corrections", {"company_id": 1, "receipt_id": receipt["id"], "kind": "void",
+                  "reason": "Synthetic failed payment"}, a)
+assert one("erp_receipt_balances", receipt["id"])["effective_amount_fils"] == 0
+assert one("erp_invoice_balances", replacement["id"])["outstanding_fils"] == 1050000
+deny(lambda: insert("erp_receipt_batches", {"company_id": 1, "receipt_id": receipt["id"], "inputs":
+     [{"invoice_id": replacement["id"], "amount_fils": 1}]}, a))
+
+project2 = insert("erp_projects", {"company_id": 1, "customer_id": customer["id"], "name": "CI second project"}, a)
+expense = insert("erp_expenses", {"company_id": 1, "kind": "material", "expense_date": day, "supplier": "Synthetic supplier",
+                 "invoice_reference": "CI-" + suffix, "net_fils": 500000, "vat_fils": 25000, "allocation_inputs":
+                 [{"project_id": project["id"], "net_fils": 250000}, {"project_id": project2["id"], "net_fils": 150000}]}, a)
+assert expense["unallocated_net_fils"] == 100000
+assert expense["gross_fils"] == 525000
+assert sum(x["gross_fils"] for x in expense["allocations"]) == 420000
+deny(lambda: insert("erp_expenses", {"company_id": 1, "kind": "material", "expense_date": day, "supplier": "Synthetic supplier",
+     "invoice_reference": "CI-" + suffix, "net_fils": 500000}, a))
+evidence = "/storage/v1/object/erp-expense-files/1/" + expense["id"] + "/" + str(uuid.uuid4()) + "_test.png"
+request(evidence, "POST", png, a, content_type="image/png")
+assert request(evidence, token=a, binary=True) == png
+deny(lambda: request(evidence, token=b, binary=True))
+# A tiny valid synthetic PDF for storage transport and immutability testing.
+def tiny_pdf():
+    result = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for n, obj in enumerate([b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>"], 1):
+        offsets.append(len(result))
+        result.extend(str(n).encode() + b" 0 obj\n" + obj + b"\nendobj\n")
+    xref = len(result)
+    result.extend(b"xref\n0 4\n0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        result.extend(f"{offset:010d} 00000 n \n".encode())
+    result.extend(f"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return bytes(result)
+
+pdf = tiny_pdf()
+for kind, row in [("quote", q), ("invoice", replacement), ("receipt", receipt), ("credit", credit), ("receipt-correction", reversal)]:
+    path = "/storage/v1/object/erp-issued-pdfs/1/" + kind + "/" + row["id"] + ".pdf"
+    request(path, "POST", pdf, a, content_type="application/pdf")
+    assert request(path, token=a, binary=True) == pdf
+    deny(lambda: request(path, token=b, binary=True))
+    deny(lambda: request(path, "PUT", pdf + b"changed", a, content_type="application/pdf"))
+    assert request(path, token=a, binary=True) == pdf
+draft_path = "/storage/v1/object/erp-issued-pdfs/1/invoice/" + (j if issued[0] else i)["id"] + ".pdf"
+deny(lambda: request(draft_path, "POST", pdf, a, content_type="application/pdf"))
+# Reconcile the specific customer and project, independent of earlier local test runs.
+statement = request("/rest/v1/rpc/erp_statement", "POST", {"p_company": 1, "p_customer": customer["id"],
+                    "p_project": None, "p_start": day, "p_end": day}, a)
+assert statement["closing_fils"] == 1050000
+rp = next(p for p in report_for()["projects"] if p["id"] == project["id"])
+assert rp["billed_net_fils"] == 1000000 and rp["outstanding_fils"] == 1050000
+assert rp["material_cost_fils"] == 262500
+print("LOCAL_ERP_FINAL_PASS: tax invoice, asset snapshot, corrections, expense allocations, all four private buckets, archive immutability and reconciliation")
