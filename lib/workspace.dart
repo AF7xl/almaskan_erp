@@ -6,10 +6,10 @@ import 'exports.dart';
 const _ink = Color(0xFF501425);
 const _accent = Color(0xFFA44758);
 const _muted = Color(0xFF78656C);
-const _nav = ['Dashboard', 'Projects', 'Customers', 'Finance', 'Expenses', 'Documents', 'Reports', 'Settings'];
+const _nav = ['Dashboard', 'Projects', 'Customers', 'Finance', 'Expenses', 'Reports', 'Settings'];
 const _icons = [Icons.space_dashboard_outlined, Icons.folder_open_outlined,
   Icons.groups_outlined, Icons.account_balance_wallet_outlined,
-  Icons.receipt_long_outlined, Icons.description_outlined, Icons.bar_chart_outlined, Icons.settings_outlined];
+  Icons.receipt_long_outlined, Icons.bar_chart_outlined, Icons.settings_outlined];
 
 class Workspace extends StatefulWidget {
   const Workspace({super.key});
@@ -22,17 +22,17 @@ class _WorkspaceState extends State<Workspace> {
   int page = 0;
   Job? selectedJob;
   Client? selectedClient;
-  String tab = 'Overview', search = '', status = 'All', docFilter = 'All';
+  String tab = 'Overview', search = '', status = 'All';
   String financeTab = 'Payments';
   String expenseFilter = 'All';
   final operations = Operations();
   void navigate(int index) => setState(() {
     page = index; selectedJob = null; selectedClient = null;
-    search = ''; status = 'All'; docFilter = 'All'; financeTab = 'Payments';
+    search = ''; status = 'All'; financeTab = 'Payments';
   });
   void openJob(Job job) => setState(() {
     page = 1; selectedJob = job; selectedClient = null; tab = 'Overview';
-    search = ''; docFilter = 'All';
+    search = '';
   });
   void coming(String feature) => showDialog<void>(context: context,
     builder: (context) => AlertDialog(
@@ -108,8 +108,7 @@ class _WorkspaceState extends State<Workspace> {
     2 => selectedClient == null ? customers() : clientDetail(selectedClient!),
     3 => finance(),
     4 => expenseCenter(),
-    5 => documents(),
-    6 => reports(),
+    5 => reports(),
     _ => settings(),
   };
 
@@ -495,13 +494,6 @@ class _WorkspaceState extends State<Workspace> {
     for(final c in [title,net,vat,supplier,reference,trn]) { c.dispose(); }
     if(expense != null && mounted) setState(() => data.costs.add(expense));
   }
-  Widget documents() => section([
-    heading('Documents', 'Find any quotation, variation or invoice across projects.'),
-    searchBox('Search number, description or project'),
-    choices(['All', ...DocKind.values.map((d) => d.label)], docFilter, (v) => setState(() => docFilter = v)),
-    rows(data.docs.where((d) => (docFilter == 'All' || d.kind.label == docFilter) &&
-      '${d.id} ${d.title} ${data.jobName(d.jobId)}'.toLowerCase().contains(search)).map(docRow)),
-  ]);
   Widget reports() => section([
     heading('Reports', 'Project financial summaries — sample operational figures.'),
     rows(data.jobs.map((j) => record(j.name,

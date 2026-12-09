@@ -36,3 +36,6 @@ Live authentication now loads the company record and routes active members to an
 
 ## Milestone 3
 Admin-only live ERP; both companies are independently authorized via erp_company_access. Company profile and numbering settings are live. Numbering is per company, year and kind; invoices and tax invoices share invoice kind, variations use quotation kind. The private allocator must be called inside the future issuance transaction; clients cannot reserve numbers. No workforce or attendance workflows remain in UI or demo operations. Company salaries are overhead, project margin uses material expenses only. Logo/stamp/signature upload and actual document issuance are pending. Do not enter financial records until the relevant milestones pass. Switch company before editing settings; save explicitly before switching. Local Flutter tests pending.
+
+### Project-centered navigation
+Sidebar: Dashboard, Projects, Customers, Finance, Expenses, Reports, Settings. Quotations, variations, normal invoices and tax invoices are managed inside the relevant project. No standalone supplier directory; supplier names remain part of material expense entries. Milestone 4 covers customers and projects only. Live document creation is pending its respective milestones.

@@ -23,6 +23,11 @@ void main() {
     expect(find.text('Al Maskan company'),findsOneWidget);
     expect(find.text('Workforce'),findsNothing);
     expect(find.text('Attendance'),findsNothing);
+    expect(find.text('Suppliers'),findsNothing);
+    expect(find.text('Quotations'),findsNothing);
+    expect(find.text('Invoices'),findsNothing);
+    expect(find.text('Tax invoices'),findsNothing);
+    expect(find.text('Projects'),findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('company-switcher')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reyah Al Maskan').last);

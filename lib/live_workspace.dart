@@ -5,10 +5,6 @@ enum ErpModule {
   dashboard('Dashboard', Icons.dashboard_outlined),
   projects('Projects', Icons.folder_outlined),
   customers('Customers', Icons.groups_outlined),
-  suppliers('Suppliers', Icons.local_shipping_outlined),
-  quotations('Quotations', Icons.request_quote_outlined),
-  invoices('Invoices', Icons.description_outlined),
-  taxInvoices('Tax invoices', Icons.receipt_outlined),
   finance('Finance', Icons.account_balance_wallet_outlined),
   expenses('Expenses', Icons.receipt_long_outlined),
   reports('Reports', Icons.bar_chart_outlined),
@@ -78,7 +74,8 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
   }
 
   String description(ErpModule module) => switch (module) {
-    ErpModule.projects || ErpModule.customers || ErpModule.suppliers => 'Live customer, supplier and project records will be enabled in Milestone 4.',
+    ErpModule.projects => 'Create and open a project to manage its quotations, variations, invoices, tax invoices, payments, material expenses and drawings. Live project records will be enabled in Milestone 4.',
+    ErpModule.customers => 'Live customer records will be enabled in Milestone 4.',
     _ => 'This module is not connected to live business records yet.',
   };
 
