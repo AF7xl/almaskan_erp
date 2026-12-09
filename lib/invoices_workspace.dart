@@ -222,23 +222,26 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
     return result;
   }
   int get priorNet=>widget.history.fold(0,(s,r)=>s+_fils(r['net_fils']));
-  int get priorVat=>widget.history.fold(0,(s,r)=>s+_fils(r['vat_fils']));
-  int? get previewNet{
-    if(mode=='full')return items.fold<int>(0,(s,i)=>s+i.contract-i.prior);
+  List<int>? get previewCharges{
     final pct=decimalScaled(percent.text,2);
     var total=0,cumulative=0;
+    final charges=<int>[];
     for(final item in items){
       int? charge;
-      if(mode=='installment'){
+      if(mode=='full'){
+        charge=item.contract-item.prior;
+      }else if(mode=='installment'){
         if(pct==null||pct<=0||pct>10000)return null;
         cumulative+=item.contract;
         charge=roundRatio(BigInt.from(cumulative)*BigInt.from(pct),BigInt.from(10000))-total;
       }else{charge=item.charge;}
       if(charge==null||charge<0||charge+item.prior>item.contract)return null;
-      total+=charge;
+      total+=charge;charges.add(charge);
     }
-    return total;
+    return charges;
   }
+  int? get previewNet=>previewCharges?.fold<int>(0,(s,c)=>s+c);
+  int? get previewVat=>previewCharges?.fold<int>(0,(s,c)=>s+roundRatio(BigInt.from(c)*BigInt.from(5),BigInt.from(100)));
   @override
   void dispose(){subject.dispose();notes.dispose();percent.dispose();for(final i in items){i.dispose();}super.dispose();}
   Future<void> save() async{
@@ -270,7 +273,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
   @override
   Widget build(BuildContext context){
     final net=previewNet;
-    final vat=net==null?null:roundRatio(BigInt.from(priorNet+net)*BigInt.from(5),BigInt.from(100))-priorVat;
+    final vat=previewVat;
     return PopScope(canPop:!busy,child:AlertDialog(
       title:Text('${widget.draft==null?'New':'Edit'} ${invoiceLabel(widget.kind).toLowerCase()}'),
       content:SizedBox(width:760,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[

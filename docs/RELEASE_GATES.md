@@ -33,3 +33,6 @@ Status: engineering verification in progress. Not approved for live financial us
 - Two companies, multiple customers/projects, revisions, both invoice types, cumulative/informational percentages, partial receipts and credit, shared material purchases, date-filtered reports.
 - Verify balances against independently calculated expected values and retain evidence.
 - User performs systematic acceptance only after engineering fixes are ready.
+
+## Tax review finding (2026-12-09)
+FTA public clarification VATP006 requires net and tax per full-tax-invoice line and mathematical rounding per line: https://tax.gov.ae/DataFolder/Files/Pdf/06-Tax-Invoices.pdf . M10 replaces cumulative VAT rounding with per-invoice line rounding, retaining the approved net contract cap. PDF invoices are not structured UAE eInvoices: https://mof.gov.ae/en/about-us/initiatives/einvoicing/ . Normal payment claims must not substitute for required tax invoices; obtain qualified review of the chosen workflow and each entity's eInvoicing applicability before release.
