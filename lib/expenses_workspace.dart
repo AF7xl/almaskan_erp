@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'expense_export.dart';
+import 'private_files.dart';
 
 int _f(Object? v)=>expenseFils(v);
 String _m(Object? v)=>quoteMoney(_f(v));
@@ -122,6 +123,11 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
         if(editable!=null)Wrap(spacing:8,children:[
           OutlinedButton(onPressed:busy?null:()=>edit(row:editable),child:const Text('Correct entry')),
           OutlinedButton(onPressed:busy?null:()=>history(editable),child:const Text('History')),
+          OutlinedButton.icon(onPressed:busy?null:()=>showDialog<void>(context:context,builder:(context)=>AlertDialog(
+            title:const Text('Supporting invoices / receipts'),
+            content:SizedBox(width:560,child:SingleChildScrollView(child:PrivateFilesPanel(companyId:widget.companyId,expenseId:editable['id'] as String))),
+            actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
+          )),icon:const Icon(Icons.attach_file),label:const Text('Attachments')),
         ]),
       ],
     ));

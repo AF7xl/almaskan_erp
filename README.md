@@ -63,3 +63,5 @@ Single security-invoker SQL snapshot `erp_financial_report` returns current life
 
 ## Milestone 10 — release readiness
 Engineering acceptance gates are recorded in docs/RELEASE_GATES.md. CI uses a pinned baseline Flutter SDK for analyzer/tests/web build; results and generated dependency lockfile must be verified. Demo is opt-in. Token refresh no longer tears down active forms while an authorized member is present. No production deployment or live financial imports authorized by this milestone alone.
+
+Expense attachments are private, append-only PDF/PNG/JPEG files up to 6 MiB, scoped to the original expense ID. Shared allocations reference the same supporting documents. Storage HTTP tests and malware scanning remain pending.

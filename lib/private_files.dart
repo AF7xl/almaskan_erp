@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const projectFilesBucket = 'erp-project-files';
+const expenseFilesBucket = 'erp-expense-files';
 const companyAssetsBucket = 'erp-company-assets';
 const _types = {'pdf':'application/pdf','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg'};
 const assetSlots = {'logo':'Logo','stamp':'Company stamp','signature':'Authorized signature'};
@@ -41,9 +42,9 @@ bool validFileHeader(Uint8List bytes,String extension) {
 }
 
 class PrivateFilesPanel extends StatefulWidget {
-  const PrivateFilesPanel({super.key,required this.companyId,this.projectId});
+  const PrivateFilesPanel({super.key,required this.companyId,this.projectId,this.expenseId}) : assert(projectId == null || expenseId == null);
   final int companyId;
-  final String? projectId;
+  final String? projectId, expenseId;
   @override
   State<PrivateFilesPanel> createState()=>_PrivateFilesPanelState();
 }
@@ -53,9 +54,9 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
   bool loading=true,busy=false,failed=false;
   String? message;
   List<String> names=[];
-  bool get assets=>widget.projectId==null;
-  String get folder=>assets?'${widget.companyId}':'${widget.companyId}/${widget.projectId}';
-  String get bucket=>assets?companyAssetsBucket:projectFilesBucket;
+  bool get assets=>widget.projectId==null&&widget.expenseId==null;
+  String get folder=>assets?'${widget.companyId}':'${widget.companyId}/${widget.expenseId??widget.projectId}';
+  String get bucket=>assets?companyAssetsBucket:widget.expenseId!=null?expenseFilesBucket:projectFilesBucket;
   @override
   void initState(){super.initState();load();}
   Future<void> load() async {
@@ -130,7 +131,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
   @override
   Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
-      Text(assets?'Company document assets':'Drawings & documents',style:Theme.of(context).textTheme.titleLarge),
+      Text(assets?'Company document assets':widget.expenseId!=null?'Expense invoice attachments':'Drawings & documents',style:Theme.of(context).textTheme.titleLarge),
       IconButton(onPressed:busy||loading?null:load,icon:const Icon(Icons.refresh),tooltip:'Refresh files'),
     ]),
     Text(assets?'PNG only, up to 2 MB per asset.':'Private PDF, PNG and JPEG files, up to 6 MB each.'),
