@@ -224,7 +224,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
   int get priorNet=>widget.history.fold(0,(s,r)=>s+_fils(r['net_fils']));
   int get priorVat=>widget.history.fold(0,(s,r)=>s+_fils(r['vat_fils']));
   int? get previewNet{
-    if(mode=='full')return items.fold(0,(s,i)=>s+i.contract-i.prior);
+    if(mode=='full')return items.fold<int>(0,(s,i)=>s+i.contract-i.prior);
     final pct=decimalScaled(percent.text,2);
     var total=0,cumulative=0;
     for(final item in items){

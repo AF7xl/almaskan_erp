@@ -32,8 +32,12 @@ List<int> liveExpenseWorkbook(List<ExpenseRow> expenses,List<ExpenseRow> splits,
     _header(admin,adminHeaders);_header(material,materialHeaders);
     final a=expenses.where((r)=>r['kind']=='admin').toList();
     final m=expenses.where((r)=>r['kind']=='material').toList();
-    for(final r in a)admin.appendRow([TextCellValue(r['expense_date'].toString()),TextCellValue(r['description'].toString()),TextCellValue(r['location'].toString()),..._moneyCells(r)]);
-    for(final r in m)material.appendRow([TextCellValue(r['expense_date'].toString()),TextCellValue(r['invoice_reference'].toString()),TextCellValue(r['supplier'].toString()),TextCellValue(materialRemarks(r)),..._moneyCells(r)]);
+    for(final r in a) {
+      admin.appendRow([TextCellValue(r['expense_date'].toString()),TextCellValue(r['description'].toString()),TextCellValue(r['location'].toString()),..._moneyCells(r)]);
+    }
+    for(final r in m) {
+      material.appendRow([TextCellValue(r['expense_date'].toString()),TextCellValue(r['invoice_reference'].toString()),TextCellValue(r['supplier'].toString()),TextCellValue(materialRemarks(r)),..._moneyCells(r)]);
+    }
     _totals(admin,a,3);_totals(material,m,4);
   }
   final allocation=book['Project allocations'];
@@ -45,10 +49,12 @@ List<int> liveExpenseWorkbook(List<ExpenseRow> expenses,List<ExpenseRow> splits,
       detail.add({...r,'project_name':'Unallocated','net_fils':net,'vat_fils':vat,'gross_fils':net+vat,'recoverable_vat_fils':rec,'cost_fils':net+vat-rec});
     }
   }
-  for(final r in detail)allocation.appendRow([
+  for(final r in detail) {
+    allocation.appendRow([
     for(final key in ['expense_date','invoice_reference','supplier','project_name'])TextCellValue(r[key].toString()),
     ..._moneyCells(r),DoubleCellValue(expenseFils(r['recoverable_vat_fils'])/100),DoubleCellValue(expenseFils(r['cost_fils'])/100),
   ]);
+  }
   allocation.appendRow([TextCellValue('TOTAL'),TextCellValue(''),TextCellValue(''),TextCellValue(''),
     for(final k in ['net_fils','vat_fils','gross_fils','recoverable_vat_fils','cost_fils'])DoubleCellValue(detail.fold<int>(0,(s,r)=>s+expenseFils(r[k]))/100)]);
   book.setDefaultSheet(projectId==null?'Admin expenses':'Project allocations');

@@ -47,19 +47,25 @@ List<int> financialWorkbook(ReportRow report,String companyName){
   for(final section in [('Current balances',currentMetrics,'current'),('Period movements',periodMetrics,'period')]){
     summary.appendRow([TextCellValue(section.$1),TextCellValue('AED')]);
     final data=reportSection(report,section.$3);
-    for(final e in section.$2.entries)summary.appendRow([TextCellValue(e.value),DoubleCellValue(reportFils(data[e.key])/100)]);
+    for(final e in section.$2.entries) {
+      summary.appendRow([TextCellValue(e.value),DoubleCellValue(reportFils(data[e.key])/100)]);
+    }
   }
   final vat=book['VAT review'];
   vat.appendRow([TextCellValue('Document-date VAT summary; not a VAT return. Tax point and eligibility require review.')]);
   final period=reportSection(report,'period');
-  for(final e in vatMetrics.entries)vat.appendRow([TextCellValue(e.value),DoubleCellValue(reportFils(period[e.key])/100)]);
+  for(final e in vatMetrics.entries) {
+    vat.appendRow([TextCellValue(e.value),DoubleCellValue(reportFils(period[e.key])/100)]);
+  }
   void detail(String title,String key,Map<String,String> labels,List<String> identity,List<String> headers){
     final sheet=book[title];
     sheet.appendRow([...headers,...labels.values].map(TextCellValue.new).toList());
-    for(final row in reportRows(report,key))sheet.appendRow([
+    for(final row in reportRows(report,key)) {
+      sheet.appendRow([
       for(final k in identity)TextCellValue(row[k]?.toString()??''),
       for(final k in labels.keys)DoubleCellValue(reportFils(row[k])/100),
     ]);
+    }
   }
   detail('Projects current','projects',projectMetrics,['project_number','name','customer','status'],['Project number','Project','Customer','Status']);
   detail('Customers current','customers',customerMetrics,['name'],['Customer']);
