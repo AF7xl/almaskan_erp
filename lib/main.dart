@@ -17,7 +17,7 @@ Future<void> main() async {
 }
 
 class AlMaskanApp extends StatelessWidget {
-  const AlMaskanApp({super.key, this.demo = true});
+  const AlMaskanApp({super.key, this.demo = false});
   final bool demo;
 
   @override

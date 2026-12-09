@@ -60,3 +60,6 @@ Company-specific administrative register (date, expense, where, net, VAT, gross)
 
 ## Milestone 9 — reporting
 Single security-invoker SQL snapshot `erp_financial_report` returns current lifetime balances separately from selected date-range movements. Latest approved revision per family only, approved variations included, drafts excluded. Receipts are counted once; allocations and unallocated credit are separate. Material costs include VAT not marked recoverable; unallocated purchases are identified separately. Billed net less recorded costs is not statutory profit, and receipts less expenses is not represented as cash flow. VAT summary uses invoice issue/expense dates, separates normal and tax invoice VAT and is not a VAT return. Dashboard, project overview, report tabs and XLSX export connected. Report period limited to 731 days. Flutter runtime, XLSX rendering and acceptance remain pending.
+
+## Milestone 10 — release readiness
+Engineering acceptance gates are recorded in docs/RELEASE_GATES.md. CI uses a pinned baseline Flutter SDK for analyzer/tests/web build; results and generated dependency lockfile must be verified. Demo is opt-in. Token refresh no longer tears down active forms while an authorized member is present. No production deployment or live financial imports authorized by this milestone alone.

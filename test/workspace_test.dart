@@ -8,7 +8,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const AlMaskanApp());
+    await tester.pumpWidget(const AlMaskanApp(demo: true));
     expect(find.text('Company overview'), findsOneWidget);
     await tester.tap(find.text('Projects'));
     await tester.pumpAndSettle();

@@ -6,7 +6,7 @@ int? decimalScaled(String text,int scale){
   if(fraction.length>scale)return null;
   var factor=1;
   for(var i=0;i<scale;i++){factor*=10;}
-  return int.parse(parts.first)*factor+int.parse(fraction.padRight(scale,'0'));
+  return int.parse(parts.first)*factor+(scale==0?0:int.parse(fraction.padRight(scale,'0')));
 }
 int roundRatio(BigInt n,BigInt d)=>((n+d~/BigInt.two)~/d).toInt();
 int? quoteLineFils(String quantity,String rate,String unit){

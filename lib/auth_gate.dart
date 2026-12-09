@@ -20,7 +20,11 @@ class _AuthGateState extends State<AuthGate> {
   @override
   void initState() {
     super.initState();
-    subscription = client.auth.onAuthStateChange.listen((_) => refresh(),
+    subscription = client.auth.onAuthStateChange.listen((state) {
+      // Token refresh does not change the authenticated identity. Avoid destroying open forms.
+      if (state.event == AuthChangeEvent.tokenRefreshed && member != null) return;
+      refresh();
+    },
       onError: (Object e) {
         if (!mounted) return;
         request++;
