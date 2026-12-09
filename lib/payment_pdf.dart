@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'quote_math.dart';
+import 'document_archive.dart';
 
 int _f(Object? v)=>(v as num?)?.toInt()??0;
 String _m(Object? v)=>quoteMoney(_f(v));
@@ -12,10 +13,11 @@ Future<pw.Document> _document() async {
   final bold=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Bold.ttf'));
   return pw.Document(theme:pw.ThemeData.withFont(base:normal,bold:bold));
 }
-pw.Widget _header(Map company,String title,String reference){
+pw.Widget _header(Map company,String title,String reference,{DocumentAssets assets=const DocumentAssets()}){
   final ink=PdfColor.fromHex('#501425');
   return pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
     pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+      if(assets.logo!=null)pw.Padding(padding:const pw.EdgeInsets.only(right:10),child:pw.Image(assets.logo!,width:55,height:55,fit:pw.BoxFit.contain)),
       pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
         pw.Text(_s(company,'legal_name'),style:pw.TextStyle(fontSize:15,fontWeight:pw.FontWeight.bold,color:ink)),
         for(final k in ['address','trn','phone','email'])if(_s(company,k).isNotEmpty)pw.Text(k=='trn'?'TRN: ${_s(company,k)}':_s(company,k)),
@@ -35,7 +37,12 @@ pw.Widget _table(List<String> headers,List<List<String>> data,Map<int,pw.Alignme
 Future<void> _save(pw.Document pdf,String name) async{
   await FileSaver.instance.saveFile(name:name,bytes:await pdf.save(),fileExtension:'pdf',mimeType:MimeType.custom,customMimeType:'application/pdf');
 }
-Future<void> saveReceiptVoucher(Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines) async{
+Future<void> saveReceiptVoucher(Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines)=>exportArchivedPdf(receipt,'receipt',receipt['receipt_number'] as String,() async{
+  final assets=await DocumentAssets.fromSnapshot(receipt['company_snapshot'] as Map);
+  return buildReceiptVoucher(receipt,initialLines,assets:assets);
+});
+
+Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines,{DocumentAssets assets=const DocumentAssets()}) async{
   final pdf=await _document();
   final company=receipt['company_snapshot'] as Map;
   final customer=receipt['customer_snapshot'] as Map;
@@ -43,7 +50,7 @@ Future<void> saveReceiptVoucher(Map<String,dynamic> receipt,List<Map<String,dyna
   final allocated=initialLines.fold<int>(0,(s,l)=>s+_f(l['amount_fils']));
   final amount=_f(receipt['amount_fils']);
   pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.all(32),
-    header:(_)=>_header(company,'RECEIPT VOUCHER',number),
+    header:(_)=>_header(company,'RECEIPT VOUCHER',number,assets:assets),
     footer:(c)=>pw.Text('Page ${c.pageNumber} of ${c.pagesCount}'),
     build:(_)=>[
       pw.Text('Received from: ${_s(customer,'name')}'),
@@ -62,10 +69,10 @@ Future<void> saveReceiptVoucher(Map<String,dynamic> receipt,List<Map<String,dyna
       pw.SizedBox(height:10),
       pw.Text('Initially allocated: AED ${_m(allocated)}'),pw.Text('Initial unallocated credit: AED ${_m(amount-allocated)}'),
       if(_s(receipt,'notes').isNotEmpty)pw.Text('Notes: ${_s(receipt,'notes')}'),
-      pw.SizedBox(height:45),pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[pw.Text('Received by'),pw.Text('Authorized signature')]),
+      assets.signatureBlock(),pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[pw.Text('Received by'),pw.Text('Authorized signature')]),
     ],
   ));
-  await _save(pdf,number);
+  return pdf.save();
 }
 Future<void> saveStatementPdf(Map company,Map customer,String? projectName,String start,String end,Map statement) async{
   final pdf=await _document();

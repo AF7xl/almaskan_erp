@@ -54,6 +54,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
   bool loading=true,busy=false,failed=false;
   String? message;
   List<String> names=[];
+  Map<String,String> currentAssets={};
   bool get assets=>widget.projectId==null&&widget.expenseId==null;
   String get folder=>assets?'${widget.companyId}':'${widget.companyId}/${widget.expenseId??widget.projectId}';
   String get bucket=>assets?companyAssetsBucket:widget.expenseId!=null?expenseFilesBucket:projectFilesBucket;
@@ -63,6 +64,12 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
     if(!mounted)return;
     setState(()=>loading=true);
     try{
+      if(assets){
+        final response=await client.rpc('erp_current_document_assets',params:{'p_company':widget.companyId});
+        if(response==null)throw StateError('Asset access unavailable');
+        if(mounted)setState((){currentAssets=Map<String,String>.from(response as Map);loading=false;failed=false;});
+        return;
+      }
       final list=<String>[];
       for(var offset=0;;offset+=100){
         final page=await client.storage.from(bucket).list(path:folder,searchOptions:SearchOptions(limit:100,offset:offset));
@@ -89,8 +96,8 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       if(bytes==null||bytes.isEmpty||bytes.length>maxBytes)throw FormatException('Select a non-empty file under ${assets?2:6} MB.');
       final ext=file.extension?.toLowerCase()??'';
       if(assets&&ext!='png'||!_types.containsKey(ext)||!validFileHeader(bytes,ext))throw const FormatException('File content does not match an allowed file type.');
-      final name=assets?'$slot.png':projectFileName(file.name,_uuid());
-      await client.storage.from(bucket).uploadBinary('$folder/$name',bytes,fileOptions:FileOptions(contentType:_types[ext],upsert:assets,cacheControl:'0'));
+      final name=assets?'$slot/${_uuid()}.png':projectFileName(file.name,_uuid());
+      await client.storage.from(bucket).uploadBinary('$folder/$name',bytes,fileOptions:FileOptions(contentType:_types[ext],upsert:false,cacheControl:'0'));
       if(!mounted)return;
       setState((){failed=false;message='File uploaded.';});
       await load();
@@ -105,9 +112,9 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
     if(busy)return;
     setState((){busy=true;message=null;});
     try{
-      final bytes=await client.storage.from(bucket).download('$folder/$name');
+      final bytes=await client.storage.from(bucket).download(assets?name:'$folder/$name');
       if(!mounted)return;
-      final file=displayName(name);
+      final file=assets?name.split('/')[1]+'.png':displayName(name);
       final dot=file.lastIndexOf('.');
       final ext=file.substring(dot+1);
       await FileSaver.instance.saveFile(name:file.substring(0,dot),bytes:bytes,fileExtension:ext,mimeType:MimeType.custom,customMimeType:_types[ext]??'application/octet-stream');
@@ -117,10 +124,10 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
     }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> confirmAsset(String slot) async {
-    if(names.contains('$slot.png')){
+    if(currentAssets.containsKey(slot)){
       final replace=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
         title:Text('Replace ${assetSlots[slot]}?'),
-        content:const Text('The current asset will be replaced. Keep a copy if you need it later.'),
+        content:const Text('A new version will be used on future issued documents. Previous versions will be retained.'),
         actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),
           FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Replace'))],
       ));
@@ -142,9 +149,9 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       if(assets)
         for(final slot in assetSlots.entries) ListTile(
           contentPadding:EdgeInsets.zero,
-          title:Text(slot.value),subtitle:Text(names.contains('${slot.key}.png')?'Uploaded':'Not uploaded'),
+          title:Text(slot.value),subtitle:Text(currentAssets.containsKey(slot.key)?'Uploaded':'Not uploaded'),
           trailing:Wrap(children:[
-            if(names.contains('${slot.key}.png'))IconButton(tooltip:'Download',onPressed:busy?null:()=>download('${slot.key}.png'),icon:const Icon(Icons.download)),
+            if(names.contains('${slot.key}.png'))IconButton(tooltip:'Download',onPressed:busy?null:()=>download(currentAssets[slot.key]!),icon:const Icon(Icons.download)),
             IconButton(tooltip:'Upload or replace',onPressed:busy?null:()=>confirmAsset(slot.key),icon:const Icon(Icons.upload_file)),
           ]),
         )

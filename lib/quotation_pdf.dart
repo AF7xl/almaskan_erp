@@ -1,10 +1,15 @@
-import 'package:file_saver/file_saver.dart';
+import 'document_archive.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'quote_math.dart';
 
-Future<void> saveQuotationPdf(Map<String,dynamic> quote) async {
+Future<void> saveQuotationPdf(Map<String,dynamic> quote)=>exportArchivedPdf(quote,'quote',quote['quote_number'] as String,() async {
+  final assets=await DocumentAssets.fromSnapshot(quote['company_snapshot'] as Map);
+  return buildQuotationPdf(quote,assets:assets);
+});
+
+Future<Uint8List> buildQuotationPdf(Map<String,dynamic> quote,{DocumentAssets assets=const DocumentAssets()}) async {
   final company=Map<String,dynamic>.from(quote['company_snapshot'] as Map);
   final customer=Map<String,dynamic>.from(quote['customer_snapshot'] as Map);
   final project=Map<String,dynamic>.from(quote['project_snapshot'] as Map);
@@ -29,6 +34,7 @@ Future<void> saveQuotationPdf(Map<String,dynamic> quote) async {
   pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.all(30),maxPages:100,
     header:(context)=>pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
       pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+        if(assets.logo!=null)pw.Padding(padding:const pw.EdgeInsets.only(right:10),child:pw.Image(assets.logo!,width:55,height:55,fit:pw.BoxFit.contain)),
         pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
           pw.Text(field(company,'legal_name'),style:pw.TextStyle(fontSize:15,fontWeight:pw.FontWeight.bold,color:ink)),
           for(final key in ['address','trn','phone','email'])if(field(company,key).isNotEmpty)pw.Text(key=='trn'?'TRN: ${field(company,key)}':field(company,key)),
@@ -70,7 +76,7 @@ Future<void> saveQuotationPdf(Map<String,dynamic> quote) async {
       pw.Text('Total in words: ${amountWords((quote['total_fils'] as num).toInt())}',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),
       if(field(quote,'notes').isNotEmpty)...[pw.SizedBox(height:12),pw.Text('Notes',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),pw.Text(field(quote,'notes'))],
       if(field(quote,'terms').isNotEmpty)...[pw.SizedBox(height:12),pw.Text('Terms & Conditions',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),pw.Text(field(quote,'terms'))],
-      pw.SizedBox(height:42),pw.Text('Authorized signature',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),
+      assets.signatureBlock(),pw.Text('Authorized signature',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),
     ]));
-  await FileSaver.instance.saveFile(name:number,bytes:await pdf.save(),fileExtension:'pdf',mimeType:MimeType.custom,customMimeType:'application/pdf');
+  return pdf.save();
 }

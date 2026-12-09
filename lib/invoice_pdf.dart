@@ -1,10 +1,15 @@
-import 'package:file_saver/file_saver.dart';
+import 'document_archive.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'quote_math.dart';
 
-Future<void> saveInvoicePdf(Map<String,dynamic> row) async{
+Future<void> saveInvoicePdf(Map<String,dynamic> row)=>exportArchivedPdf(row,'invoice',row['invoice_number'] as String,() async{
+  final assets=await DocumentAssets.fromSnapshot(row['company_snapshot'] as Map);
+  return buildInvoicePdf(row,assets:assets);
+});
+
+Future<Uint8List> buildInvoicePdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets()}) async{
   final company=Map<String,dynamic>.from(row['company_snapshot'] as Map);
   final customer=Map<String,dynamic>.from(row['customer_snapshot'] as Map);
   final project=Map<String,dynamic>.from(row['project_snapshot'] as Map);
@@ -23,6 +28,7 @@ Future<void> saveInvoicePdf(Map<String,dynamic> row) async{
   pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.all(30),maxPages:100,
     header:(_)=>pw.Column(children:[
       pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+        if(assets.logo!=null)pw.Padding(padding:const pw.EdgeInsets.only(right:10),child:pw.Image(assets.logo!,width:55,height:55,fit:pw.BoxFit.contain)),
         pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
           pw.Text(value(company,'legal_name'),style:pw.TextStyle(fontWeight:pw.FontWeight.bold,fontSize:15,color:ink)),
           for(final k in ['address','trn','phone','email'])if(value(company,k).isNotEmpty)pw.Text(k=='trn'?'TRN: ${value(company,k)}':value(company,k)),
@@ -64,8 +70,8 @@ Future<void> saveInvoicePdf(Map<String,dynamic> row) async{
       pw.SizedBox(height:12),pw.Text('Bank details',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),
       for(final entry in const {'bank_account_name':'Account name','bank_name':'Bank','bank_account_number':'Account no.','iban':'IBAN','bank_branch':'Branch'}.entries)
         if(value(company,entry.key).isNotEmpty)pw.Text('${entry.value}: ${value(company,entry.key)}'),
-      pw.SizedBox(height:45),pw.Text('Authorized signature'),
+      assets.signatureBlock(),pw.Text('Authorized signature'),
     ],
   ));
-  await FileSaver.instance.saveFile(name:number,bytes:await pdf.save(),fileExtension:'pdf',mimeType:MimeType.custom,customMimeType:'application/pdf');
+  return pdf.save();
 }
