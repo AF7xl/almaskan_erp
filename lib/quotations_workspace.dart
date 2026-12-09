@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'quotation_pdf.dart';
+import 'invoices_workspace.dart';
 
 typedef QuoteRow=Map<String,dynamic>;
 String _quoteId(){
@@ -75,6 +76,15 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     catch(_){if(mounted)setState((){failed=true;message='PDF export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> convert(QuoteRow row,String kind) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      final saved=await openInvoiceEditor(context,companyId:widget.companyId,projectId:widget.projectId,kind:kind,quote:row);
+      if(saved&&mounted)setState((){failed=false;message='Invoice draft saved. Review it in the project invoice tab.';});
+    }catch(_){if(mounted)setState((){failed=true;message='Could not open invoice conversion.';});}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
   bool latest(QuoteRow row)=>!rows.any((r)=>r['family_id']==row['family_id']&&(r['revision'] as num)>(row['revision'] as num));
   bool effective(QuoteRow row)=>row['status']=='approved'&&!rows.any((r)=>r['family_id']==row['family_id']&&r['status']=='approved'&&(r['revision'] as num)>(row['revision'] as num));
   Widget card(QuoteRow row){
@@ -100,7 +110,10 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
               FilledButton(onPressed:busy?null:()=>transition(row,'approved'),child:const Text('Approve')),
               OutlinedButton(onPressed:busy?null:()=>transition(row,'rejected'),child:const Text('Reject')),
             ],
-            if(effective(row))const Text('Invoice conversion available in M6.'),
+            if(effective(row))...[
+              FilledButton(onPressed:busy?null:()=>convert(row,'invoice'),child:const Text('Convert to invoice')),
+              OutlinedButton(onPressed:busy?null:()=>convert(row,'tax_invoice'),child:const Text('Create tax invoice')),
+            ],
           ],
         ]),
       ],
