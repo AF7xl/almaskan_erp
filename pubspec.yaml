@@ -8,6 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   supabase_flutter: 2.9.1
+  file_picker: 10.3.10
   excel: ^4.0.6
   file_saver: ^0.3.1
   pdf: ^3.11.3

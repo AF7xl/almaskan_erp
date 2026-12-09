@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'private_files.dart';
 
 typedef Record = Map<String, dynamic>;
 const projectStatuses = <String,String>{
@@ -109,11 +110,12 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
           for(final tab in projectTabs)ChoiceChip(label:Text(tab),selected:activeTab==tab,onSelected:(_)=>setState(()=>activeTab=tab)),
         ]),
         const SizedBox(height:14),
-        Card(child:Padding(padding:const EdgeInsets.all(20),child:activeTab=='Overview'?Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        if(activeTab=='Drawings & documents') PrivateFilesPanel(key:ValueKey(id),companyId:companyId,projectId:id)
+        else Card(child:Padding(padding:const EdgeInsets.all(20),child:activeTab=='Overview'?Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('Status: ${projectStatuses[row['status']]}'),
           const SizedBox(height:8),Text('LPO: ${(row['lpo_number'] as String).isEmpty?'Not received / not required':row['lpo_number']}'),
           const SizedBox(height:8),const Text('Financial totals will appear after the quotation, invoicing and expense milestones.'),
-        ]):Text(activeTab=='Drawings & documents'?'Private document upload is not enabled yet.':'$activeTab will be enabled in its respective milestone.'))),
+        ]):Text('$activeTab will be enabled in its respective milestone.'))),
       ]else...[
         Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           for(final entry in const {'address':'Address','trn':'TRN','phone':'Phone','email':'Email'}.entries)

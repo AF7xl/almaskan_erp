@@ -42,3 +42,6 @@ Sidebar: Dashboard, Projects, Customers, Finance, Expenses, Reports, Settings. Q
 
 ## Milestone 4 — customer and project records
 Live company-scoped customers, multiple contacts, project creation, optional LPO, project status and project-specific document tabs. The backend generates immutable project numbers inside the insert transaction. Existing project customer and company cannot be changed. No delete operation. Drawings/private assets are pending separate storage integration. No financial records or documents are created in this milestone. Local Flutter verification pending.
+
+### Private files
+Project drawings and supporting documents use the private erp-project-files bucket, PDF/PNG/JPEG up to 6 MiB. Company logo, stamp and signature use erp-company-assets, PNG up to 2 MiB. Client file header checks are preliminary, not malware scanning. Project attachments are append-only; company assets can be replaced with confirmation. Future issued documents must snapshot their PDF and company details. Storage HTTP and Flutter runtime tests, including file-picker lockfile resolution, are pending final acceptance. No public URLs.
