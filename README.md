@@ -39,3 +39,6 @@ Admin-only live ERP; both companies are independently authorized via erp_company
 
 ### Project-centered navigation
 Sidebar: Dashboard, Projects, Customers, Finance, Expenses, Reports, Settings. Quotations, variations, normal invoices and tax invoices are managed inside the relevant project. No standalone supplier directory; supplier names remain part of material expense entries. Milestone 4 covers customers and projects only. Live document creation is pending its respective milestones.
+
+## Milestone 4 — customer and project records
+Live company-scoped customers, multiple contacts, project creation, optional LPO, project status and project-specific document tabs. The backend generates immutable project numbers inside the insert transaction. Existing project customer and company cannot be changed. No delete operation. Drawings/private assets are pending separate storage integration. No financial records or documents are created in this milestone. Local Flutter verification pending.

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'company_settings.dart';
+import 'records_workspace.dart';
 
 enum ErpModule {
   dashboard('Dashboard', Icons.dashboard_outlined),
@@ -112,6 +113,8 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
                 const SizedBox(height: 18),
                 if (selected == ErpModule.settings)
                   CompanySettings(key: ValueKey(companyId), companyId: companyId, onSaved: updateCompany)
+                else if (selected == ErpModule.projects || selected == ErpModule.customers)
+                  RecordsWorkspace(key: ValueKey('$companyId-${selected.name}'), companyId: companyId, projectsMode: selected == ErpModule.projects)
                 else ...[
                   Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start, children: [
