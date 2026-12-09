@@ -6,6 +6,7 @@ import 'quotations_workspace.dart';
 import 'invoices_workspace.dart';
 import 'payments_workspace.dart';
 import 'expenses_workspace.dart';
+import 'report_workspace.dart';
 
 typedef Record = Map<String, dynamic>;
 const projectStatuses = <String,String>{
@@ -122,7 +123,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
         else Card(child:Padding(padding:const EdgeInsets.all(20),child:activeTab=='Overview'?Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('Status: ${projectStatuses[row['status']]}'),
           const SizedBox(height:8),Text('LPO: ${(row['lpo_number'] as String).isEmpty?'Not received / not required':row['lpo_number']}'),
-          const SizedBox(height:8),const Text('Financial totals will appear after the quotation, invoicing and expense milestones.'),
+          const SizedBox(height:8),FinancialWorkspace(key:ValueKey('$id-summary'),companyId:companyId,companyName:'',projectId:id),
         ]):Text('$activeTab will be enabled in its respective milestone.'))),
       ]else...[
         Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[

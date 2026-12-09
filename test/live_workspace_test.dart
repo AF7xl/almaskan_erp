@@ -19,7 +19,9 @@ void main() {
         {'id':1,'short_name':'Al Maskan','legal_name':'Al Maskan company'},
         {'id':2,'short_name':'Reyah Al Maskan','legal_name':'Reyah company'},
       ], onSignOut: () async {}, onRefreshAccess: () async {},
+      reportLoader: (id,start,end) async => {'company_id':id,'current':<String,dynamic>{},'period':<String,dynamic>{},'projects':[],'customers':[],'months':[]},
     )));
+    await tester.pumpAndSettle();
     expect(find.text('Al Maskan company'),findsOneWidget);
     expect(find.text('Workforce'),findsNothing);
     expect(find.text('Attendance'),findsNothing);

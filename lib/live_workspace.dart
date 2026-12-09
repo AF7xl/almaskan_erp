@@ -3,6 +3,7 @@ import 'company_settings.dart';
 import 'records_workspace.dart';
 import 'payments_workspace.dart';
 import 'expenses_workspace.dart';
+import 'report_workspace.dart';
 
 enum ErpModule {
   dashboard('Dashboard', Icons.dashboard_outlined),
@@ -20,9 +21,10 @@ enum ErpModule {
 class LiveWorkspace extends StatefulWidget {
   const LiveWorkspace({
     super.key, required this.displayName, required this.companies,
-    required this.onSignOut, required this.onRefreshAccess,
+    required this.onSignOut, required this.onRefreshAccess, this.reportLoader=loadFinancialReport,
   });
   final String displayName;
+  final ReportLoader reportLoader;
   final List<Map<String, dynamic>> companies;
   final Future<void> Function() onSignOut, onRefreshAccess;
   @override
@@ -76,12 +78,6 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     ));
   }
 
-  String description(ErpModule module) => switch (module) {
-    ErpModule.projects => 'Create and open a project to manage its quotations, variations, invoices, tax invoices, payments, material expenses and drawings. Live project records will be enabled in Milestone 4.',
-    ErpModule.customers => 'Live customer records will be enabled in Milestone 4.',
-    _ => 'This module is not connected to live business records yet.',
-  };
-
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, constraints) {
@@ -121,28 +117,12 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
                   PaymentsWorkspace(key:ValueKey('$companyId-finance'),companyId:companyId)
                 else if(selected == ErpModule.expenses)
                   ExpensesWorkspace(key:ValueKey('$companyId-expenses'),companyId:companyId)
-                else ...[
-                  Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Icon(Icons.verified_user_outlined, color: Color(0xFF501425), size: 32),
-                      const SizedBox(height: 12),
-                      Text('Welcome, ${widget.displayName}', style: Theme.of(context).textTheme.titleLarge),
-                      const Text('Company role: admin'),
-                      const SizedBox(height: 8),
-                      OutlinedButton(onPressed: widget.onRefreshAccess, child: const Text('Verify access again')),
-                    ],
-                  ))),
-                  const SizedBox(height: 16),
-                  Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Icon(selected.icon, color: const Color(0xFF853749)),
-                      const SizedBox(height: 12),
-                      Text(description(selected)),
-                      const SizedBox(height: 8),
-                      const Text('Not available yet', style: TextStyle(fontWeight: FontWeight.w700)),
-                    ],
-                  ))),
-                ],
+                else FinancialWorkspace(
+                  key:ValueKey('$companyId-${selected.name}'),
+                  companyId:companyId,companyName:company['legal_name'] as String,
+                  reportMode:selected==ErpModule.reports,loader:widget.reportLoader,
+                  onNavigate:(name)=>setState(()=>selected=ErpModule.values.firstWhere((m)=>m.name==name)),
+                ),
               ]),
             )),
           )),
