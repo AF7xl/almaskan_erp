@@ -7,6 +7,10 @@ import 'invoices_workspace.dart';
 import 'payments_workspace.dart';
 import 'expenses_workspace.dart';
 import 'report_workspace.dart';
+import 'report_export.dart';
+import 'quote_math.dart';
+import 'erp_theme.dart';
+import 'document_editor_shell.dart';
 
 typedef Record = Map<String, dynamic>;
 const projectStatuses = <String,String>{
@@ -23,27 +27,37 @@ String newRecordId() {
   return '${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
 }
 
+typedef RecordsLoader=Future<List<Record>> Function(String table,int companyId);
+typedef RecordReportLoader=Future<ReportRow> Function(int companyId,String start,String end);
 class RecordsWorkspace extends StatefulWidget {
-  const RecordsWorkspace({super.key,required this.companyId,required this.projectsMode});
+  const RecordsWorkspace({super.key,required this.companyId,required this.projectsMode,this.loader,this.reportLoader=loadFinancialReport,this.initialProjectId,this.onOpenProject});
   final int companyId;
   final bool projectsMode;
+  final RecordsLoader? loader;
+  final RecordReportLoader reportLoader;
+  final String? initialProjectId;
+  final ValueChanged<String>? onOpenProject;
   @override
   State<RecordsWorkspace> createState()=>_RecordsWorkspaceState();
 }
 class _RecordsWorkspaceState extends State<RecordsWorkspace> {
-  final client=Supabase.instance.client;
   final search=TextEditingController();
   List<Record> customers=[],projects=[],contacts=[];
   String? selectedId,error;
-  String activeTab='Overview';
+  String activeTab='Overview',statusFilter='all',typeFilter='all';
+  bool gridMode=false;
+  Map<String,ReportRow> projectFinance={},customerFinance={};
+  bool financialLoading=true,financialFailed=false;
   bool loading=true;
   int generation=0;
   int get companyId=>widget.companyId;
   @override
-  void initState(){super.initState();load();}
+  void initState(){super.initState();selectedId=widget.initialProjectId;load();}
   @override
   void dispose(){search.dispose();super.dispose();}
   Future<List<Record>> fetchAll(String table) async {
+    if(widget.loader!=null)return widget.loader!(table,companyId);
+    final client=Supabase.instance.client;
     final out=<Record>[];
     for(int offset=0;;offset+=500){
       final page=await client.from(table).select().eq('company_id',companyId).order('id').range(offset,offset+499);
@@ -54,15 +68,29 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   }
   Future<void> load() async {
     final run=++generation;
-    setState((){loading=true;error=null;});
+    setState((){loading=true;error=null;financialLoading=true;financialFailed=false;projectFinance={};customerFinance={};});
     try{
       final lists=await Future.wait([fetchAll('erp_customers'),fetchAll('erp_projects'),fetchAll('erp_customer_contacts')]);
       if(!mounted||run!=generation)return;
+      for(var i=0;i<lists.length;i++){lists[i]=List<Record>.of(lists[i]);}
       for(final rows in lists){rows.sort((a,b)=>(a['name'] as String).toLowerCase().compareTo((b['name'] as String).toLowerCase()));}
       setState((){customers=lists[0];projects=lists[1];contacts=lists[2];loading=false;});
+      await loadBalances(run);
     }catch(_){
       if(mounted&&run==generation)setState((){loading=false;error='Could not load company records. Retry.';});
     }
+  }
+  Future<void> loadBalances(int run) async{
+    final d=DateTime.now().toUtc().add(const Duration(hours:4)).toIso8601String().split('T').first;
+    try{
+      final r=await widget.reportLoader(companyId,d,d);
+      if(!mounted||run!=generation)return;
+      setState((){
+        projectFinance={for(final p in reportRows(r,'projects'))p['id'].toString():p};
+        customerFinance={for(final c in reportRows(r,'customers'))c['id'].toString():c};
+        financialLoading=false;
+      });
+    }catch(_){if(mounted&&run==generation)setState((){financialLoading=false;financialFailed=true;});}
   }
   String customerName(Object? id){
     for(final c in customers){if(c['id']==id)return c['name'] as String;}
@@ -79,69 +107,174 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     ));
     if(saved==true&&mounted)await load();
   }
+  String display(Object? value)=>value==null||value.toString().trim().isEmpty?'—':value.toString();
+  String balance(Record row,String field,{required bool project}){
+    final r=(project?projectFinance:customerFinance)[row['id'].toString()];
+    if(r==null||r[field]==null)return '—';
+    return 'AED ${quoteMoney(reportFils(r[field]))}';
+  }
+  List<Record> customerProjects(Record row)=>projects.where((p)=>p['customer_id']==row['id']).toList();
+  void open(Record row)=>setState((){selectedId=row['id'] as String;activeTab='Overview';});
+  Widget statusChip(Object? value){
+    final label=projectStatuses[value]??'Unknown';
+    final color=switch(value){'ongoing'=>const Color(0xFF176D54),'completed'=>const Color(0xFF315D91),'on_hold'=>const Color(0xFF9A651B),'cancelled'=>const Color(0xFF8A4545),_=>ErpStyle.muted};
+    return Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:color.withValues(alpha:.10),borderRadius:BorderRadius.circular(8)),child:Text(label,style:TextStyle(color:color,fontSize:12,fontWeight:FontWeight.w700)));
+  }
+  Widget labelValue(String label,String value)=>Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+    Text(label,style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:5),Text(value,style:const TextStyle(fontWeight:FontWeight.w700)),
+  ]);
   Widget tile(Record row){
     final project=widget.projectsMode;
-    final info=project?'${row['project_number']} · ${customerName(row['customer_id'])}':(row['customer_type']=='company'?'Company':'Individual');
-    return Card(child:InkWell(borderRadius:BorderRadius.circular(12),onTap:()=>setState((){selectedId=row['id'] as String;activeTab='Overview';}),
-      child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Icon(project?Icons.folder_outlined:Icons.person_outline,color:const Color(0xFF853749)),
-        const SizedBox(height:12),Text(row['name'] as String,style:Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height:6),Text(info),
-        const SizedBox(height:8),
-        if(project)Text(projectStatuses[row['status']]??'Unknown',style:const TextStyle(fontWeight:FontWeight.w700))
-        else Text('${projects.where((p)=>p['customer_id']==row['id']).length} projects'),
-      ]))));
+    return Card(child:InkWell(borderRadius:BorderRadius.circular(ErpStyle.radius),onTap:()=>open(row),child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[Icon(project?Icons.folder_open_outlined:Icons.business_outlined,color:ErpStyle.brand),const Spacer(),if(project)statusChip(row['status']) else Text(row['customer_type']=='company'?'Company':'Individual',style:Theme.of(context).textTheme.bodySmall)]),
+      const SizedBox(height:14),Text(display(row['name']),style:Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height:5),Text(project?'${row['project_number']} · ${customerName(row['customer_id'])}':display(row['phone']),style:Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height:16),const Divider(),const SizedBox(height:14),
+      Wrap(spacing:24,runSpacing:12,children:[
+        if(project)labelValue('Contract (net)',balance(row,'contract_net_fils',project:true))
+        else labelValue('Projects','${customerProjects(row).length}'),
+        labelValue('Outstanding invoices',balance(row,project?'outstanding_fils':'invoice_outstanding_fils',project:project)),
+      ]),
+      const SizedBox(height:14),Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:()=>open(row),icon:const Icon(Icons.arrow_forward,size:17),label:Text(project?'Open project':'Open customer'))),
+    ]))));
   }
   Widget grid(List<Record> rows)=>LayoutBuilder(builder:(context,c){
-    final columns=c.maxWidth>=850?3:c.maxWidth>=520?2:1;
-    return Wrap(spacing:12,runSpacing:12,children:[
-      for(final row in rows)SizedBox(width:(c.maxWidth-(columns-1)*12)/columns,child:tile(row)),
+    final columns=c.maxWidth>=1100?3:c.maxWidth>=660?2:1;
+    return Wrap(spacing:16,runSpacing:12,children:[
+      for(final row in rows)SizedBox(width:(c.maxWidth-(columns-1)*16)/columns,child:tile(row)),
     ]);
   });
+  Widget register(List<Record> rows){
+    final project=widget.projectsMode;
+    return LayoutBuilder(builder:(context,c){
+      if(c.maxWidth<700||gridMode)return grid(rows);
+      return Card(clipBehavior:Clip.antiAlias,child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:ConstrainedBox(
+        constraints:BoxConstraints(minWidth:c.maxWidth),
+        child:DataTable(
+          columns:project?const [
+            DataColumn(label:Text('Project')),DataColumn(label:Text('Customer')),DataColumn(label:Text('Status')),
+            DataColumn(label:Text('Contract (net)'),numeric:true),DataColumn(label:Text('Outstanding invoices'),numeric:true),DataColumn(label:Text('')),
+          ]:const [
+            DataColumn(label:Text('Customer')),DataColumn(label:Text('Phone / email')),DataColumn(label:Text('Projects'),numeric:true),
+            DataColumn(label:Text('Outstanding invoices'),numeric:true),DataColumn(label:Text('')),
+          ],
+          rows:[for(final row in rows)DataRow(cells:[
+            DataCell(SizedBox(width:220,child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(display(row['name']),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
+              Text(project?display(row['project_number']):row['customer_type']=='company'?'Company':'Individual',style:Theme.of(context).textTheme.bodySmall),
+            ])),onTap:()=>open(row)),
+            if(project)...[
+              DataCell(SizedBox(width:160,child:Text(customerName(row['customer_id']),maxLines:2,overflow:TextOverflow.ellipsis)),onTap:()=>open(row)),
+              DataCell(statusChip(row['status'])),
+              DataCell(Text(balance(row,'contract_net_fils',project:true))),
+              DataCell(Text(balance(row,'outstanding_fils',project:true))),
+            ]else...[
+              DataCell(SizedBox(width:180,child:Text('${display(row['phone'])}\n${display(row['email'])}',maxLines:2,overflow:TextOverflow.ellipsis))),
+              DataCell(Text('${customerProjects(row).length}')),
+              DataCell(Text(balance(row,'invoice_outstanding_fils',project:false))),
+            ],
+            DataCell(IconButton(tooltip:'Open ${row['name']}',onPressed:()=>open(row),icon:const Icon(Icons.arrow_forward))),
+          ])],
+        ),
+      )));
+    });
+  }
+  Widget tabBar(List<String> tabs)=>Container(
+    padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(12)),
+    child:Wrap(spacing:8,runSpacing:8,children:[
+      for(final tab in tabs)ChoiceChip(showCheckmark:false,label:Text(tab),selected:activeTab==tab,onSelected:(_)=>setState(()=>activeTab=tab)),
+    ]),
+  );
+  Widget projectOverview(Record row){
+    final id=row['id'] as String;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      EditorPanel(title:'Project information',child:Wrap(spacing:32,runSpacing:16,children:[
+        labelValue('Project number',display(row['project_number'])),
+        labelValue('Customer',customerName(row['customer_id'])),
+        labelValue('Status',projectStatuses[row['status']]??'Unknown'),
+        labelValue('LPO',display(row['lpo_number'])),
+      ])),
+      const SizedBox(height:16),
+      FinancialWorkspace(key:ValueKey('$id-summary'),companyId:companyId,companyName:'',projectId:id,loader:widget.reportLoader),
+      const SizedBox(height:18),
+      EditorPanel(title:'Project documents',description:'Open the relevant register to create or review a document.',child:Wrap(spacing:10,runSpacing:10,children:[
+        for(final t in projectTabs.skip(1))OutlinedButton.icon(onPressed:()=>setState(()=>activeTab=t),icon:const Icon(Icons.arrow_forward,size:17),label:Text(t)),
+      ])),
+    ]);
+  }
+  Widget customerOverview(Record row){
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      EditorPanel(title:'Customer information',child:Wrap(spacing:32,runSpacing:20,children:[
+        labelValue('Type',row['customer_type']=='company'?'Company':'Individual'),
+        for(final e in const {'address':'Address','trn':'TRN','phone':'Phone','email':'Email'}.entries)labelValue(e.value,display(row[e.key])),
+      ])),
+      const SizedBox(height:16),
+      EditorPanel(title:'Account summary',description:'Current balances across all projects.',child:Wrap(spacing:32,runSpacing:20,children:[
+        labelValue('Projects','${customerProjects(row).length}'),
+        labelValue('Total invoiced',balance(row,'billed_gross_fils',project:false)),
+        labelValue('Payments received',balance(row,'received_fils',project:false)),
+        labelValue('Outstanding invoices',balance(row,'invoice_outstanding_fils',project:false)),
+        labelValue('Account balance',balance(row,'account_balance_fils',project:false)),
+      ])),
+      const SizedBox(height:16),
+      Wrap(spacing:10,runSpacing:10,children:[
+        OutlinedButton(onPressed:()=>setState(()=>activeTab='Statement'),child:const Text('View statement')),
+        OutlinedButton(onPressed:()=>setState(()=>activeTab='Contacts'),child:const Text('View contacts')),
+        OutlinedButton(onPressed:()=>setState(()=>activeTab='Projects'),child:const Text('View projects')),
+      ]),
+    ]);
+  }
+  Widget contactsPanel(String id){
+    final list=contacts.where((c)=>c['customer_id']==id).toList();
+    return EditorPanel(title:'Contact persons',description:'Manage multiple contacts for this customer.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:()=>edit('erp_customer_contacts',customerId:id),icon:const Icon(Icons.add),label:const Text('Add contact'))),
+      const SizedBox(height:14),
+      if(list.isEmpty)const Text('No contact persons yet.'),
+      for(final c in list)...[
+        ListTile(contentPadding:EdgeInsets.zero,leading:const CircleAvatar(child:Icon(Icons.person_outline)),title:Text(display(c['name'])),subtitle:Text([c['designation'],c['phone'],c['email']].where((v)=>v!=null&&v.toString().isNotEmpty).join(' · ')),
+          trailing:IconButton(tooltip:'Edit contact',icon:const Icon(Icons.edit_outlined),onPressed:()=>edit('erp_customer_contacts',row:c,customerId:id))),
+        const Divider(),
+      ],
+    ]));
+  }
+  Widget customerProjectPanel(Record row){
+    final list=customerProjects(row);
+    return EditorPanel(title:'Customer projects',description:'Projects linked to this customer.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:()=>edit('erp_projects',customerId:row['id'] as String),icon:const Icon(Icons.add),label:const Text('New project'))),
+      const SizedBox(height:12),
+      if(list.isEmpty)const Text('No projects yet.'),
+      for(final p in list)...[
+        ListTile(contentPadding:EdgeInsets.zero,title:Text(display(p['name'])),subtitle:Text('${p['project_number']} · ${projectStatuses[p['status']]??'Unknown'}'),
+          trailing:widget.onOpenProject==null?null:const Icon(Icons.arrow_forward),
+          onTap:widget.onOpenProject==null?null:()=>widget.onOpenProject!(p['id'] as String)),
+        const Divider(),
+      ],
+    ]));
+  }
   Widget details(Record row){
     final project=widget.projectsMode;
     final id=row['id'] as String;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:()=>setState(()=>selectedId=null),icon:const Icon(Icons.arrow_back),label:Text(project?'All projects':'All customers'))),
-      Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
-        Text(row['name'] as String,style:Theme.of(context).textTheme.headlineMedium),
+      EditorPanel(title:display(row['name']),description:project?'${row['project_number']} · ${customerName(row['customer_id'])}':'Customer account',child:Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
+        if(project)statusChip(row['status']) else Text(row['customer_type']=='company'?'Company':'Individual'),
         OutlinedButton.icon(onPressed:()=>edit(project?'erp_projects':'erp_customers',row:row),icon:const Icon(Icons.edit_outlined),label:const Text('Edit details')),
-      ]),
-      const SizedBox(height:12),
+      ])),
+      const SizedBox(height:14),
+      tabBar(project?projectTabs:const ['Overview','Contacts','Projects','Statement']),
+      const SizedBox(height:18),
       if(project)...[
-        Text('${row['project_number']} · ${customerName(row['customer_id'])}'),
-        const SizedBox(height:12),
-        Wrap(spacing:6,runSpacing:6,children:[
-          for(final tab in projectTabs)ChoiceChip(label:Text(tab),selected:activeTab==tab,onSelected:(_)=>setState(()=>activeTab=tab)),
-        ]),
-        const SizedBox(height:14),
         if(activeTab=='Drawings & documents') PrivateFilesPanel(key:ValueKey(id),companyId:companyId,projectId:id)
         else if(activeTab=='Quotations'||activeTab=='Variations') QuotationsWorkspace(key:ValueKey('$id-$activeTab'),companyId:companyId,projectId:id,kind:activeTab=='Quotations'?'quotation':'variation',projectLabel:'${row['project_number']} · ${row['name']}',customerLabel:customerName(row['customer_id']))
         else if(activeTab=='Invoices'||activeTab=='Tax invoices') InvoicesWorkspace(key:ValueKey('$id-$activeTab'),companyId:companyId,projectId:id,kind:activeTab=='Invoices'?'invoice':'tax_invoice',projectLabel:'${row['project_number']} · ${row['name']}',customerLabel:customerName(row['customer_id']))
         else if(activeTab=='Payments') PaymentsWorkspace(key:ValueKey('$id-payments'),companyId:companyId,projectId:id,customerId:row['customer_id'] as String)
         else if(activeTab=='Material expenses') ExpensesWorkspace(key:ValueKey('$id-material'),companyId:companyId,projectId:id)
-        else Card(child:Padding(padding:const EdgeInsets.all(20),child:activeTab=='Overview'?Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('Status: ${projectStatuses[row['status']]}'),
-          const SizedBox(height:8),Text('LPO: ${(row['lpo_number'] as String).isEmpty?'Not received / not required':row['lpo_number']}'),
-          const SizedBox(height:8),FinancialWorkspace(key:ValueKey('$id-summary'),companyId:companyId,companyName:'',projectId:id),
-        ]):Text('$activeTab will be enabled in its respective milestone.'))),
+        else projectOverview(row),
       ]else...[
-        Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          for(final entry in const {'address':'Address','trn':'TRN','phone':'Phone','email':'Email'}.entries)
-            Padding(padding:const EdgeInsets.only(bottom:6),child:Text('${entry.value}: ${(row[entry.key] as String).isEmpty?'—':row[entry.key]}')),
-        ]))),
-        const SizedBox(height:12),
-        Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
-          Text('Contact persons',style:Theme.of(context).textTheme.titleLarge),
-          FilledButton.icon(onPressed:()=>edit('erp_customer_contacts',customerId:id),icon:const Icon(Icons.add),label:const Text('Add contact')),
-        ]),
-        for(final c in contacts.where((c)=>c['customer_id']==id))
-          Card(child:ListTile(title:Text(c['name'] as String),subtitle:Text([c['designation'],c['phone'],c['email']].where((v)=>v.toString().isNotEmpty).join(' · ')),
-            trailing:IconButton(icon:const Icon(Icons.edit_outlined),onPressed:()=>edit('erp_customer_contacts',row:c,customerId:id)))),
-        const SizedBox(height:16),Text('Projects',style:Theme.of(context).textTheme.titleLarge),
-        for(final p in projects.where((p)=>p['customer_id']==id))
-          Card(child:ListTile(title:Text(p['name'] as String),subtitle:Text(p['project_number'] as String))),
-        const SizedBox(height:16),PaymentsWorkspace(key:ValueKey('$id-statement'),companyId:companyId,customerId:id,statementOnly:true),
+        if(activeTab=='Contacts')contactsPanel(id)
+        else if(activeTab=='Projects')customerProjectPanel(row)
+        else if(activeTab=='Statement')PaymentsWorkspace(key:ValueKey('$id-statement'),companyId:companyId,customerId:id,statementOnly:true)
+        else customerOverview(row),
       ],
     ]);
   }
@@ -149,24 +282,62 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   Widget build(BuildContext context){
     if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
     if(error!=null)return Column(children:[Text(error!),OutlinedButton(onPressed:load,child:const Text('Retry'))]);
+    final project=widget.projectsMode;
     final row=selected;
-    if(row!=null)return details(row);
-    final list=widget.projectsMode?projects:customers;
+    final list=project?projects:customers;
     final query=search.text.trim().toLowerCase();
-    final visible=list.where((r)=>'${r['name']} ${r['project_number']??''} ${widget.projectsMode?customerName(r['customer_id']):r['phone']??''}'.toLowerCase().contains(query)).toList();
+    final visible=list.where((r){
+      if(project&&statusFilter!='all'&&r['status']!=statusFilter)return false;
+      if(!project&&typeFilter!='all'&&r['customer_type']!=typeFilter)return false;
+      return '${r['name']} ${r['project_number']??''} ${project?customerName(r['customer_id']):r['phone']??''} ${r['email']??''} ${r['lpo_number']??''}'.toLowerCase().contains(query);
+    }).toList();
+    final canCreate=!project||customers.isNotEmpty;
+    final createLabel=project?'New project':'New customer';
+    void create()=>edit(project?'erp_projects':'erp_customers');
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:12,children:[
-        Text('${list.length} ${widget.projectsMode?'projects':'customers'}'),
-        FilledButton.icon(onPressed:widget.projectsMode&&customers.isEmpty?null:()=>edit(widget.projectsMode?'erp_projects':'erp_customers'),
-          icon:const Icon(Icons.add),label:Text(widget.projectsMode?'New project':'New customer')),
-        IconButton(tooltip:'Refresh',onPressed:load,icon:const Icon(Icons.refresh)),
-      ]),
-      if(widget.projectsMode&&customers.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text('Create a customer in Customers before adding a project.')),
-      const SizedBox(height:12),
-      TextField(controller:search,decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search'),onChanged:(_)=>setState((){})),
-      const SizedBox(height:16),
-      if(visible.isEmpty)Card(child:Padding(padding:const EdgeInsets.all(24),child:Text(list.isEmpty?'No records yet.':'No matching records.')))
-      else grid(visible),
+      if(financialLoading)const LinearProgressIndicator()
+      else if(financialFailed)Padding(padding:const EdgeInsets.only(bottom:12),child:Wrap(crossAxisAlignment:WrapCrossAlignment.center,spacing:10,children:[
+        const Text('Financial balances unavailable. Records are still accessible.'),TextButton(onPressed:()=>loadBalances(generation),child:const Text('Retry balances')),
+      ])),
+      if(row!=null)details(row)
+      else...[
+        EditorPanel(title:project?'Project register':'Customer register',description:project?'Manage projects by status, customer and billing position.':'Manage customer accounts, contact persons and linked projects.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:10,children:[
+            Text('${list.length} ${project?'projects':'customers'}',style:Theme.of(context).textTheme.titleMedium),
+            Wrap(spacing:8,runSpacing:8,children:[
+              OutlinedButton.icon(onPressed:load,icon:const Icon(Icons.refresh,size:18),label:const Text('Refresh')),
+              FilledButton.icon(onPressed:canCreate?create:null,icon:const Icon(Icons.add),label:Text(createLabel)),
+            ]),
+          ]),
+          const SizedBox(height:16),
+          if(project)Wrap(spacing:8,runSpacing:8,children:[
+            ChoiceChip(label:Text('All (${list.length})'),selected:statusFilter=='all',onSelected:(_)=>setState(()=>statusFilter='all')),
+            for(final e in projectStatuses.entries)ChoiceChip(label:Text('${e.value} (${list.where((r)=>r['status']==e.key).length})'),selected:statusFilter==e.key,onSelected:(_)=>setState(()=>statusFilter=e.key)),
+          ])else Wrap(spacing:8,runSpacing:8,children:[
+            for(final e in const {'all':'All customers','company':'Companies','individual':'Individuals'}.entries)ChoiceChip(label:Text(e.value),selected:typeFilter==e.key,onSelected:(_)=>setState(()=>typeFilter=e.key)),
+          ]),
+          const SizedBox(height:16),
+          LayoutBuilder(builder:(context,c){
+            final searchField=TextField(controller:search,decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:project?'Search name, number, customer or LPO':'Search name, phone or email',suffixIcon:query.isEmpty?null:IconButton(tooltip:'Clear search',onPressed:()=>setState(()=>search.clear()),icon:const Icon(Icons.close))),onChanged:(_)=>setState((){}));
+            if(c.maxWidth<500)return searchField;
+            return Row(children:[Expanded(child:searchField),const SizedBox(width:12),
+              IconButton(tooltip:'List view',isSelected:!gridMode,onPressed:()=>setState(()=>gridMode=false),icon:const Icon(Icons.view_list_outlined)),
+              IconButton(tooltip:'Card view',isSelected:gridMode,onPressed:()=>setState(()=>gridMode=true),icon:const Icon(Icons.grid_view_outlined)),
+            ]);
+          }),
+        ])),
+        const SizedBox(height:12),
+        if(!canCreate)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text('Create a customer in Customers before adding a project.')),
+        Text('Showing ${visible.length} of ${list.length}',style:Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height:8),
+        if(visible.isEmpty)EditorPanel(title:list.isEmpty?'No ${project?'projects':'customers'} yet':'No matching records',child:Column(children:[
+          Icon(project?Icons.folder_open_outlined:Icons.groups_outlined,size:44,color:ErpStyle.muted),const SizedBox(height:12),
+          Text(list.isEmpty?'Create your first ${project?'project':'customer'} to get started.':'Try another search or reset the filters.'),
+          const SizedBox(height:16),
+          if(list.isEmpty&&canCreate)FilledButton.icon(onPressed:create,icon:const Icon(Icons.add),label:Text(createLabel))
+          else if(list.isNotEmpty)OutlinedButton(onPressed:()=>setState((){search.clear();statusFilter='all';typeFilter='all';}),child:const Text('Reset filters')),
+        ]))else register(visible),
+      ],
     ]);
   }
 }

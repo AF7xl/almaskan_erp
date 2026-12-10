@@ -50,9 +50,10 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     });
   }
   bool collapsed=false;
+  String? initialProjectId;
   void navigate(ErpModule item){
     if(selected==item)return;
-    setState(()=>selected=item);
+    setState((){selected=item;initialProjectId=null;});
   }
   Widget navAction({required String title,required IconData icon,required VoidCallback onTap,bool compact=false,bool active=false}){
     return Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Tooltip(
@@ -124,7 +125,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           icon:const Icon(Icons.expand_more),
           style:const TextStyle(fontSize:14,color:ErpStyle.ink,fontWeight:FontWeight.w700),
           items:companies.map((c)=>DropdownMenuItem<int>(value:c['id'] as int,child:Text(c['short_name'] as String,overflow:TextOverflow.ellipsis))).toList(),
-          onChanged:(value){if(value!=null&&value!=companyId)setState(()=>companyId=value);},
+          onChanged:(value){if(value!=null&&value!=companyId)setState((){companyId=value;initialProjectId=null;});},
         )),
       ])),
     ]),
@@ -150,7 +151,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
   };
   Widget moduleContent(){
     if(selected==ErpModule.settings)return CompanySettings(key:ValueKey(companyId),companyId:companyId,onSaved:updateCompany);
-    if(selected==ErpModule.projects||selected==ErpModule.customers)return RecordsWorkspace(key:ValueKey('$companyId-${selected.name}'),companyId:companyId,projectsMode:selected==ErpModule.projects);
+    if(selected==ErpModule.projects||selected==ErpModule.customers)return RecordsWorkspace(key:ValueKey('$companyId-${selected.name}'),companyId:companyId,projectsMode:selected==ErpModule.projects,initialProjectId:initialProjectId,onOpenProject:(id)=>setState((){initialProjectId=id;selected=ErpModule.projects;}));
     if(selected==ErpModule.finance)return PaymentsWorkspace(key:ValueKey('$companyId-finance'),companyId:companyId);
     if(selected==ErpModule.expenses)return ExpensesWorkspace(key:ValueKey('$companyId-expenses'),companyId:companyId);
     return FinancialWorkspace(
