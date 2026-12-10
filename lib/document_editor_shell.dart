@@ -16,8 +16,9 @@ class DocumentEditorShell extends StatelessWidget{
     appBar:AppBar(
       automaticallyImplyLeading:false,
       leading:IconButton(tooltip:backLabel,onPressed:busy?null:onCancel,icon:const Icon(Icons.arrow_back)),
-      title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(title,style:Theme.of(context).textTheme.titleLarge),
+      toolbarHeight:72,
+      title:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+        Text(title,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleLarge),
         if(subtitle.isNotEmpty)Text(subtitle,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall),
       ]),
       bottom:const PreferredSize(preferredSize:Size.fromHeight(1),child:Divider(height:1)),
@@ -31,11 +32,11 @@ class DocumentEditorShell extends StatelessWidget{
       ]):SingleChildScrollView(key:const ValueKey('document-main-scroll'),padding:EdgeInsets.all(padding),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[main,const SizedBox(height:20),summary]))));
     }),
     bottomNavigationBar:SafeArea(top:false,child:Container(
-      padding:const EdgeInsets.symmetric(horizontal:20,vertical:12),
+      padding:EdgeInsets.symmetric(horizontal:MediaQuery.sizeOf(context).width<400?12:20,vertical:12),
       decoration:const BoxDecoration(color:Colors.white,border:Border(top:BorderSide(color:ErpStyle.line))),
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(busy)const LinearProgressIndicator(),
-        if(error!=null)Padding(padding:const EdgeInsets.only(bottom:8),child:Text(error!,style:const TextStyle(color:Colors.red))),
+        if(error!=null)Padding(padding:const EdgeInsets.only(bottom:8),child:Text(error!,maxLines:4,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.red))),
         Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
           Text(dirty?'Unsaved changes':idleLabel,style:const TextStyle(color:ErpStyle.muted,fontSize:12)),
           Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
@@ -55,7 +56,7 @@ class EditorPanel extends StatelessWidget{
   final Widget child;
   @override
   Widget build(BuildContext context)=>Container(
-    padding:const EdgeInsets.all(20),
+    padding:EdgeInsets.all(MediaQuery.sizeOf(context).width<400?16:20),
     decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(ErpStyle.radius)),
     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(title,style:Theme.of(context).textTheme.titleLarge),

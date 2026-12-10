@@ -28,3 +28,5 @@ Use the generated local login shown by the provisioning command. Never use real 
 9. Verify unauthorized account and company access, sign-out, reload, and network interruption. Confirm no real cloud records/numbering were changed.
 
 Record expected vs actual, PASS/FAIL, screenshot/error and document reference. Report failures before production. The CI smoke workflow exercises a fresh local stack, real HTTP and concurrent calls; it does not replace visual acceptance or a hosted backup restore drill.
+
+For the M11 redesign, also follow [UI_ACCEPTANCE.md](UI_ACCEPTANCE.md) for visual and interaction checks across screen sizes.

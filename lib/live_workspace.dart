@@ -168,7 +168,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       drawer:wide?null:Drawer(child:Builder(builder:(drawerContext)=>navigation(drawerContext,close:true))),
       body:Row(children:[
         if(wide)SizedBox(key:const ValueKey('desktop-sidebar'),width:collapsed?ErpStyle.railWidth:ErpStyle.sidebarWidth,child:navigation(context,compact:collapsed)),
-        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Expanded(key:const ValueKey('live-module-content'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           header(wide),
           Expanded(child:SingleChildScrollView(
             key:ValueKey('workspace-scroll-$companyId-${selected.name}'),

@@ -7,6 +7,7 @@ import 'invoices_workspace.dart';
 import 'service_catalog.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
+import 'document_register.dart';
 import 'dart:convert';
 
 typedef QuoteRow=Map<String,dynamic>;
@@ -28,14 +29,18 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
   final client=Supabase.instance.client;
   List<QuoteRow> rows=[];
   Map<String,String> lpos={};
-  bool loading=true,busy=false,failed=false;
+  bool loading=true,busy=false,failed=false,ready=false;
+  final search=TextEditingController();
+  String statusFilter='all';
+  @override
+  void dispose(){search.dispose();super.dispose();}
   String? message;
   String get label=>widget.kind=='variation'?'Variation':'Quotation';
   @override
   void initState(){super.initState();load();}
   Future<void> load() async {
     if(!mounted)return;
-    setState(()=>loading=true);
+    setState((){loading=true;ready=false;});
     try{
       final out=<QuoteRow>[];
       for(var offset=0;;offset+=200){
@@ -50,7 +55,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
           for(final r in records){orders[r['quote_id'] as String]=r['lpo_number'] as String;}
         }
       }
-      if(mounted)setState((){rows=out;lpos=orders;loading=false;});
+      if(mounted)setState((){rows=out;lpos=orders;loading=false;ready=true;});
     }catch(_){if(mounted)setState((){loading=false;failed=true;message='Unable to load quotations.';});}
   }
   Future<void> editor({QuoteRow? source,bool revise=false}) async {
@@ -121,9 +126,10 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
   Widget card(QuoteRow row){
     final draft=row['status']=='draft',current=latest(row);
     return Card(child:ExpansionTile(
-      title:Text('${row['quote_number']??'Draft'} · ${row['subject']}'),
+      key:PageStorageKey('quote-${row['id']}'),
+      title:Text('${row['quote_number']??'Draft'} · ${row['subject']}',style:Theme.of(context).textTheme.titleMedium),
       subtitle:Text('${row['status']}${effective(row)?' · Current accepted version':''} · AED ${quoteMoney((row['total_fils'] as num).toInt())}'),
-      childrenPadding:const EdgeInsets.all(16),
+      childrenPadding:const EdgeInsets.all(20),
       children:[
         if(widget.kind=='variation'&&(row['status']=='issued'||row['status']=='approved'))
           ListTile(contentPadding:EdgeInsets.zero,title:Text((lpos[row['id']]??'').trim().isEmpty?'LPO not received':'LPO: ${lpos[row['id']]}'),trailing:OutlinedButton(onPressed:busy?null:()=>editLpo(row),child:const Text('Record LPO'))),
@@ -153,18 +159,21 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     ));
   }
   @override
-  Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
-      Text('${rows.length} saved versions',style:Theme.of(context).textTheme.titleMedium),
-      FilledButton.icon(onPressed:busy||loading?null:()=>editor(),icon:const Icon(Icons.add),label:Text('New $label')),
-      IconButton(onPressed:busy||loading?null:load,icon:const Icon(Icons.refresh)),
-    ]),
-    if(message!=null)Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800)),
-    if(loading||busy)const LinearProgressIndicator(),
-    if(!loading&&rows.isEmpty)const Padding(padding:EdgeInsets.all(20),child:Text('No quotations yet.')),
-    for(final row in rows)card(row),
-  ]);
+  Widget build(BuildContext context){
+    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(!ready)return EditorPanel(title:'$label register unavailable',child:Column(children:[Text(message??'Could not load documents.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
+    final visible=filterDocuments(rows,search.text,statusFilter,searchable:(r)=>'${r['quote_number']??''} ${r['subject']} ${lpos[r['id']]??''}',state:(r)=>r['status'].toString());
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      DocumentRegisterToolbar(title:'$label register',description:'Review saved versions and create new documents. Issued documents are retained.',createLabel:'New $label',total:rows.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'All versions','draft':'Draft','issued':'Issued','approved':'Approved','rejected':'Rejected'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>editor(),disabled:busy),
+      if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
+      if(busy)const LinearProgressIndicator(),
+      const SizedBox(height:16),
+      if(visible.isEmpty)EditorPanel(title:rows.isEmpty?'No ${label.toLowerCase()}s yet':'No matching documents',child:Text(rows.isEmpty?'Create your first document for this project.':'Try another search or status filter.'))
+      else for(final row in visible)card(row),
+    ]);
+  }
 }
+
 class _Line{
   _Line([Map? row]):desc=TextEditingController(text:row?['description']?.toString()??''),qty=TextEditingController(text:row?['quantity']?.toString()??'1'),rate=TextEditingController(text:row?['rate']?.toString()??'0'),unit=row?['unit']?.toString()??'SQM';
   final TextEditingController desc,qty,rate;
@@ -318,7 +327,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
         SizedBox(width:32,child:Padding(padding:const EdgeInsets.only(top:17),child:Text('${i+1}',style:const TextStyle(color:ErpStyle.muted,fontWeight:FontWeight.w700)))),
         Expanded(child:description),const SizedBox(width:12),
         SizedBox(width:88,child:quantity),const SizedBox(width:10),
-        SizedBox(width:88,child:unitField(line)),const SizedBox(width:10),
+        SizedBox(width:100,child:unitField(line)),const SizedBox(width:10),
         SizedBox(width:112,child:rate),const SizedBox(width:12),
         SizedBox(width:120,child:Padding(padding:const EdgeInsets.only(top:8),child:amount(line))),
         lineActions(i),
@@ -326,7 +335,8 @@ class _QuoteEditorState extends State<QuoteEditor>{
         Row(children:[Expanded(child:Text('Item ${i+1}',style:const TextStyle(fontWeight:FontWeight.w700))),lineActions(i)]),
         const SizedBox(height:8),description,const SizedBox(height:12),
         LayoutBuilder(builder:(context,c){
-          if(c.maxWidth<340)return Column(children:[Row(children:[Expanded(child:quantity),const SizedBox(width:12),Expanded(child:unitField(line))]),const SizedBox(height:12),rate]);
+          if(c.maxWidth<270){return Column(children:[quantity,const SizedBox(height:12),unitField(line),const SizedBox(height:12),rate]);}
+          if(c.maxWidth<340){return Column(children:[Row(children:[Expanded(child:quantity),const SizedBox(width:12),Expanded(child:unitField(line))]),const SizedBox(height:12),rate]);}
           return Row(children:[Expanded(child:quantity),const SizedBox(width:12),Expanded(child:unitField(line)),const SizedBox(width:12),Expanded(child:rate)]);
         }),
         const SizedBox(height:12),amount(line),
@@ -334,9 +344,8 @@ class _QuoteEditorState extends State<QuoteEditor>{
     );
   }
   Widget items()=>section('Line items','Choose a saved service or enter a custom description. Rates are editable for this document.',LayoutBuilder(builder:(context,c){
-    final wide=c.maxWidth>=760;
+    final wide=c.maxWidth>=840;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      if(wide)Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:10),decoration:BoxDecoration(color:const Color(0xFFF4F3F6),borderRadius:BorderRadius.circular(8)),child:const Text('WORK DESCRIPTION     /     QUANTITY     /     UNIT     /     RATE     /     AMOUNT',style:TextStyle(fontSize:11,color:ErpStyle.muted,fontWeight:FontWeight.w700))),
       for(var i=0;i<lines.length;i++)lineRow(i,wide),
       const SizedBox(height:16),
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:8,runSpacing:8,children:[
@@ -356,7 +365,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   Widget summary(){
     final t=totals;
     return section('Quotation summary','Live calculation · AED',Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      DropdownButtonFormField<String>(value:discountKind,decoration:const InputDecoration(labelText:'Discount'),items:const [
+      DropdownButtonFormField<String>(value:discountKind,isExpanded:true,decoration:const InputDecoration(labelText:'Discount'),items:const [
         DropdownMenuItem(value:'none',child:Text('No discount')),DropdownMenuItem(value:'amount',child:Text('Fixed amount')),DropdownMenuItem(value:'percent',child:Text('Percentage')),
       ],onChanged:busy?null:(v)=>setState(()=>discountKind=v!)),
       if(discountKind!='none')...[

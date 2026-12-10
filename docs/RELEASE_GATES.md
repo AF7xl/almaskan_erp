@@ -45,3 +45,6 @@ Latest completed Flutter validation for commit 0f76141226c8e204d900e23289b9c24b2
 
 ## Acceptance baseline (verified 2026-12-09)
 Commit `7632f548402c1afd6fd91aca0a1bd7c98a2e39d7`: both workflows passed — Flutter validation run [48324959367](https://github.com/AF7xl/almaskan_erp/actions/runs/48324959367) and local database validation run [48324959118](https://github.com/AF7xl/almaskan_erp/actions/runs/48324959118). Seventeen hosted and repository migration versions match. The local stack verified real authenticated REST, competing full invoice issuance and receipt allocation, and company/project private file access. The expanded final smoke suite must pass independently; no live financial test records were created. Engineering handover is separate from production approval. The outstanding external gates are business acceptance, actual legal details and numbering, hosted authentication settings, hosted backup/restore, tax review, and applicable partial credits/refunds.
+
+## M11 design handover
+The M11 UI redesign uses the existing business rules and schema. The final UI acceptance checklist is in UI_ACCEPTANCE.md. Require a green latest Flutter CI run plus manual local acceptance; do not infer hosted readiness from widget tests or the web build. Existing financial, operational and tax gates above remain in force.

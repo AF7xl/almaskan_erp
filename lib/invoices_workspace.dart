@@ -8,6 +8,7 @@ import 'payment_pdf.dart';
 import 'correction_editor.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
+import 'document_register.dart';
 
 typedef InvoiceRow=Map<String,dynamic>;
 int _fils(Object? v)=>(v as num?)?.toInt()??0;
@@ -63,18 +64,22 @@ class InvoicesWorkspace extends StatefulWidget {
 class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
   final client=Supabase.instance.client;
   List<InvoiceRow> rows=[],quotes=[],credits=[];
-  bool loading=true,busy=false;
+  bool loading=true,busy=false,ready=false;
+  final search=TextEditingController();
+  String statusFilter='all';
+  @override
+  void dispose(){search.dispose();super.dispose();}
   String? message;
   bool failed=false;
   @override
   void initState(){super.initState();load();}
   Future<void> load() async{
     if(!mounted)return;
-    setState(()=>loading=true);
+    setState((){loading=true;ready=false;});
     try{
       final data=await Future.wait([_projectRows('erp_invoices',widget.companyId,widget.projectId),_projectRows('erp_quotes',widget.companyId,widget.projectId),_projectRows('erp_invoice_credits',widget.companyId,widget.projectId)]);
       if(!mounted)return;
-      setState((){rows=data[0];quotes=data[1];credits=data[2];loading=false;});
+      setState((){rows=data[0];quotes=data[1];credits=data[2];loading=false;ready=true;});
     }catch(_){if(mounted)setState((){loading=false;failed=true;message='Could not load invoice records.';});}
   }
   Future<void> edit({InvoiceRow? row}) async{
@@ -142,9 +147,10 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     final draft=row['status']=='draft';
     final credit=credits.where((c)=>c['invoice_id']==row['id']).firstOrNull;
     return Card(child:ExpansionTile(
-      title:Text('${row['invoice_number']??'Draft'} · ${row['subject']}'),
+      key:PageStorageKey('invoice-${row['id']}'),
+      title:Text('${row['invoice_number']??'Draft'} · ${row['subject']}',style:Theme.of(context).textTheme.titleMedium),
       subtitle:Text('${row['quote_number']} · ${credit!=null?'fully credited':row['status']} · AED ${quoteMoney(_fils(row['total_fils']))}'),
-      childrenPadding:const EdgeInsets.all(16),
+      childrenPadding:const EdgeInsets.all(20),
       children:[
         if(credit!=null)Text('Full credit: ${credit['credit_number']} · ${credit['reason']}'),
         for(final item in row['lines'] as List)
@@ -171,17 +177,17 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
   }
   @override
   Widget build(BuildContext context){
-    final visible=rows.where((r)=>r['kind']==widget.kind).toList();
+    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(!ready)return EditorPanel(title:'Invoice register unavailable',child:Column(children:[Text(message??'Could not load invoices.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
+    final all=rows.where((r)=>r['kind']==widget.kind).toList();
+    final visible=filterDocuments(all,search.text,statusFilter,searchable:(r)=>'${r['invoice_number']??''} ${r['quote_number']??''} ${r['subject']}',state:(r)=>credits.any((c)=>c['invoice_id']==r['id'])?'credited':r['status'].toString());
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        Text('${visible.length} documents',style:Theme.of(context).textTheme.titleMedium),
-        FilledButton.icon(onPressed:busy||loading?null:()=>edit(),icon:const Icon(Icons.add),label:Text('New ${invoiceLabel(widget.kind).toLowerCase()}')),
-        IconButton(onPressed:busy||loading?null:load,icon:const Icon(Icons.refresh)),
-      ]),
-      if(message!=null)Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800)),
-      if(loading||busy)const LinearProgressIndicator(),
-      if(!loading&&visible.isEmpty)const Padding(padding:EdgeInsets.all(20),child:Text('No invoices yet.')),
-      for(final row in visible)invoiceCard(row),
+      DocumentRegisterToolbar(title:'${invoiceLabel(widget.kind)} register',description:'Review drafts, issued invoices and credited documents.',createLabel:'New ${invoiceLabel(widget.kind).toLowerCase()}',total:all.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'All documents','draft':'Draft','issued':'Issued','credited':'Fully credited'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>edit(),disabled:busy),
+      if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
+      if(busy)const LinearProgressIndicator(),
+      const SizedBox(height:16),
+      if(visible.isEmpty)EditorPanel(title:all.isEmpty?'No invoices yet':'No matching invoices',child:Text(all.isEmpty?'Create an invoice from an approved quotation or variation.':'Try another search or status filter.'))
+      else for(final row in visible)invoiceCard(row),
     ]);
   }
 }
