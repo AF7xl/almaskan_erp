@@ -1,4 +1,5 @@
-import 'package:file_saver/file_saver.dart';
+import 'package:flutter/material.dart';
+import 'pdf_export_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -35,10 +36,7 @@ pw.Widget _table(List<String> headers,List<List<String>> data,Map<int,pw.Alignme
   headerDecoration:pw.BoxDecoration(color:documentPdfRed),cellStyle:const pw.TextStyle(fontSize:9),
   cellAlignments:alignments,cellPadding:const pw.EdgeInsets.all(6),
 );
-Future<void> _save(pw.Document pdf,String name) async{
-  await FileSaver.instance.saveFile(name:name,bytes:await pdf.save(),fileExtension:'pdf',mimeType:MimeType.custom,customMimeType:'application/pdf');
-}
-Future<void> saveReceiptVoucher(Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines)=>exportArchivedPdf(receipt,'receipt',receipt['receipt_number'] as String,() async{
+Future<void> saveReceiptVoucher(BuildContext context,Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines)=>exportArchivedPdf(context,receipt,'receipt',receipt['receipt_number'] as String,() async{
   final assets=await DocumentAssets.fromSnapshot(receipt['company_snapshot'] as Map);
   return buildReceiptVoucher(receipt,initialLines,assets:assets);
 });
@@ -75,7 +73,7 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
   ));
   return pdf.save();
 }
-Future<void> saveStatementPdf(Map company,Map customer,String? projectName,String start,String end,Map statement) async{
+Future<void> saveStatementPdf(BuildContext context,Map company,Map customer,String? projectName,String start,String end,Map statement) async{
   final pdf=await _document();
   final assets=await DocumentAssets.fromSnapshot(company);
   var balance=_f(statement['opening_fils']);
@@ -104,10 +102,12 @@ Future<void> saveStatementPdf(Map company,Map customer,String? projectName,Strin
       pw.Text('Negative balance represents customer credit.'),
     ],
   ));
-  await _save(pdf,'SOA-${_s(customer,'id')}-${start}_$end');
+  final bytes=await pdf.save();
+  if(!context.mounted)return;
+  await showPdfExport(context,'SOA-${_s(customer,'name')}-${start}_$end',bytes);
 }
 
-Future<void> saveInvoiceCreditPdf(Map<String,dynamic> credit)=>exportArchivedPdf(credit,'credit',_s(credit,'credit_number'),() async{
+Future<void> saveInvoiceCreditPdf(BuildContext context,Map<String,dynamic> credit)=>exportArchivedPdf(context,credit,'credit',_s(credit,'credit_number'),() async{
   final original=credit['invoice_snapshot'] as Map;
   final assets=await DocumentAssets.fromSnapshot(original['company_snapshot'] as Map);
   return buildInvoiceCreditPdf(credit,assets:assets);
@@ -137,7 +137,7 @@ Future<Uint8List> buildInvoiceCreditPdf(Map<String,dynamic> credit,{DocumentAsse
   ));
   return pdf.save();
 }
-Future<void> saveReceiptCorrectionPdf(Map<String,dynamic> receipt,Map<String,dynamic> correction)=>exportArchivedPdf(correction,'receipt-correction',_s(correction,'correction_number'),() async{
+Future<void> saveReceiptCorrectionPdf(BuildContext context,Map<String,dynamic> receipt,Map<String,dynamic> correction)=>exportArchivedPdf(context,correction,'receipt-correction',_s(correction,'correction_number'),() async{
   final assets=await DocumentAssets.fromSnapshot(receipt['company_snapshot'] as Map);
   return buildReceiptCorrectionPdf(receipt,correction,assets:assets);
 });

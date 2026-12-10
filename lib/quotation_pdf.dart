@@ -1,10 +1,11 @@
+import 'package:flutter/material.dart';
 import 'document_archive.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'commercial_document_format.dart';
 
-Future<void> saveQuotationPdf(Map<String,dynamic> quote)=>exportArchivedPdf(quote,'quote',quote['quote_number'] as String,() async {
+Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote)=>exportArchivedPdf(context,quote,'quote',quote['quote_number'] as String,() async {
   final assets=await DocumentAssets.fromSnapshot(quote['company_snapshot'] as Map);
   return buildQuotationPdf(quote,assets:assets);
 });

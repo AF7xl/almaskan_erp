@@ -1,10 +1,11 @@
+import 'package:flutter/material.dart';
 import 'document_archive.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'commercial_document_format.dart';
 
-Future<void> saveInvoicePdf(Map<String,dynamic> row)=>exportArchivedPdf(row,'invoice',row['invoice_number'] as String,() async{
+Future<void> saveInvoicePdf(BuildContext context,Map<String,dynamic> row)=>exportArchivedPdf(context,row,'invoice',row['invoice_number'] as String,() async{
   final assets=await DocumentAssets.fromSnapshot(row['company_snapshot'] as Map);
   return buildInvoicePdf(row,assets:assets);
 });

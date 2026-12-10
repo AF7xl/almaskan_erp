@@ -422,7 +422,7 @@ class _WorkspaceState extends State<Workspace> {
         Text('Outstanding: ${aed(total-paid)}', style: const TextStyle(fontWeight: FontWeight.w800)),
       ]))),
       actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
-        FilledButton(onPressed: () => exportAction(() => saveStatement(data,c)), child: const Text('Export demo PDF'))],
+        FilledButton(onPressed: () => saveStatement(dialogContext,data,c).catchError((_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('PDF export failed.')));}), child: const Text('Export demo PDF'))],
     ));
   }
   Widget expenseCenter() => section([

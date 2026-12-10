@@ -109,7 +109,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     setState(()=>busy=true);
     try{
       final initial=allocations.where((a)=>a['receipt_id']==receipt['id']&&a['batch_id']==receipt['id']&&a['event_kind']=='allocation').toList();
-      await saveReceiptVoucher(receipt,initial);
+      await saveReceiptVoucher(context,receipt,initial);
     }catch(_){if(mounted)setState((){failed=true;message='Could not export voucher.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -124,7 +124,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
   Future<void> correctionPdf(PaymentRow receipt,PaymentRow correction) async{
     if(busy)return;
     setState(()=>busy=true);
-    try{await saveReceiptCorrectionPdf(receipt,correction);}
+    try{await saveReceiptCorrectionPdf(context,receipt,correction);}
     catch(_){if(mounted)setState((){failed=true;message='Correction PDF export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -427,7 +427,8 @@ class _StatementPanelState extends State<StatementPanel>{
       final p=project==null?null:matchingProjects.firstWhere((r)=>r['id']==project)['name'] as String;
       if(!mounted)return;
       final paths=await client.rpc('erp_current_document_assets',params:{'p_company':widget.companyId});
-      await saveStatementPdf({...company,'document_assets':paths},c,p,start,end,statement!);
+      if(!mounted)return;
+      await saveStatementPdf(context,{...company,'document_assets':paths},c,p,start,end,statement!);
     }catch(_){if(mounted)setState(()=>error='PDF export failed.');}
     finally{if(mounted)setState(()=>busy=false);}
   }

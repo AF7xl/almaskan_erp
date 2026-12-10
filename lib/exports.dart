@@ -1,4 +1,6 @@
 import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'pdf_export_dialog.dart';
 import 'package:excel/excel.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -29,7 +31,7 @@ Future<void> saveExpenses(DemoData data, String start, String end) async {
     bytes: Uint8List.fromList(expenseWorkbook(data,start,end)), fileExtension: 'xlsx',
     mimeType: MimeType.custom, customMimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
-Future<void> saveStatement(DemoData data, Client client) async {
+Future<void> saveStatement(BuildContext context,DemoData data, Client client) async {
   final ids = data.jobs.where((j) => j.clientId == client.id).map((j) => j.id).toSet();
   final invoices = data.docs.where((d) => ids.contains(d.jobId) && d.kind == DocKind.taxInvoice && d.status == 'Issued');
   final receipts = data.receipts.where((r) => ids.contains(r.jobId));
@@ -48,6 +50,7 @@ Future<void> saveStatement(DemoData data, Client client) async {
     pw.Text('Total received: ${aed(received)}'),
     pw.Text('Outstanding: ${aed(billed-received)}'),
   ]));
-  await FileSaver.instance.saveFile(name: 'DEMO-statement-${client.id}', bytes: await pdf.save(),
-    fileExtension: 'pdf', mimeType: MimeType.custom, customMimeType: 'application/pdf');
+  final bytes=await pdf.save();
+  if(!context.mounted)return;
+  await showPdfExport(context,'DEMO-statement-${client.id}',bytes);
 }

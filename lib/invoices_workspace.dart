@@ -110,7 +110,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
   Future<void> pdf(InvoiceRow row) async{
     if(busy)return;
     setState(()=>busy=true);
-    try{await saveInvoicePdf(row);}
+    try{await saveInvoicePdf(context,row);}
     catch(_){if(mounted)setState((){failed=true;message='PDF export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -125,7 +125,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
   Future<void> creditPdf(InvoiceRow row) async{
     if(busy)return;
     setState(()=>busy=true);
-    try{await saveInvoiceCreditPdf(row);}
+    try{await saveInvoiceCreditPdf(context,row);}
     catch(_){if(mounted)setState((){failed=true;message='Credit PDF export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
-import 'package:file_saver/file_saver.dart';
+import 'package:flutter/material.dart';
+import 'pdf_export_dialog.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -26,7 +27,7 @@ bool isPdfBytes(Uint8List bytes)=>bytes.length>=5&&bytes[0]==37&&bytes[1]==80&&b
 
 // Preserves the first successfully exported client-rendered copy. Storage policy
 // prohibits authenticated replacement/deletion. It is not a server attestation.
-Future<void> exportArchivedPdf(Map row,String kind,String number,Future<Uint8List> Function() render) async{
+Future<void> exportArchivedPdf(BuildContext context,Map row,String kind,String number,Future<Uint8List> Function() render) async{
   final storage=Supabase.instance.client.storage.from('erp-issued-pdfs');
   final folder='${row['company_id']}/$kind',file='${row['id']}.pdf',path='$folder/$file';
   final existing=await storage.list(path:folder,searchOptions:SearchOptions(search:file,limit:100));
@@ -45,5 +46,6 @@ Future<void> exportArchivedPdf(Map row,String kind,String number,Future<Uint8Lis
     bytes=await storage.download(path);
   }
   if(!isPdfBytes(bytes))throw StateError('Archived PDF invalid');
-  await FileSaver.instance.saveFile(name:number,bytes:bytes,fileExtension:'pdf',mimeType:MimeType.custom,customMimeType:'application/pdf');
+  if(!context.mounted)return;
+  await showPdfExport(context,number,bytes);
 }

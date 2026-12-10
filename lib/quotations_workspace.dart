@@ -94,7 +94,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
   Future<void> download(QuoteRow row) async {
     if(busy)return;
     setState(()=>busy=true);
-    try{await saveQuotationPdf(row);}
+    try{await saveQuotationPdf(context,row);}
     catch(_){if(mounted)setState((){failed=true;message='PDF export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
