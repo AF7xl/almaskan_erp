@@ -180,7 +180,27 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
       for(var i=0;i<doc.totals.length;i++)Align(alignment:Alignment.centerRight,child:Container(width:300,color:i==doc.totals.length-1?const Color(0xFFF0F0F0):Colors.white,padding:const EdgeInsets.all(6),child:Row(children:[Expanded(child:Text(doc.totals[i].$1)),Text(doc.totals[i].$2,style:const TextStyle(fontWeight:FontWeight.bold))]))),
       const SizedBox(height:6),Text('Total In Words: ${doc.words}',textAlign:TextAlign.right),
       for(final e in const {'notes':'Notes','terms':'Terms & Conditions'}.entries)if(docField(doc.row,e.key).isNotEmpty)...[const SizedBox(height:16),Text(e.value,style:const TextStyle(fontWeight:FontWeight.bold)),Text(docField(doc.row,e.key))],
-      if(doc.invoice)...[const SizedBox(height:18),const Text('Bank Details:'),const SizedBox(height:6),Align(alignment:Alignment.centerLeft,child:SizedBox(width:280,child:Table(border:TableBorder.all(color:Colors.grey,width:.5),children:[for(final e in bankFields.entries)TableRow(children:[Padding(padding:const EdgeInsets.all(4),child:Text(e.value)),Padding(padding:const EdgeInsets.all(4),child:Text(docField(doc.company,e.key)))])]))))],
+      if(doc.invoice)...[
+        const SizedBox(height:18),
+        const Text('Bank Details:'),
+        const SizedBox(height:6),
+        Align(
+          alignment:Alignment.centerLeft,
+          child:SizedBox(
+            width:280,
+            child:Table(
+              border:TableBorder.all(color:Colors.grey,width:.5),
+              children:[
+                for(final e in bankFields.entries)
+                  TableRow(children:[
+                    Padding(padding:const EdgeInsets.all(4),child:Text(e.value)),
+                    Padding(padding:const EdgeInsets.all(4),child:Text(docField(doc.company,e.key))),
+                  ]),
+              ],
+            ),
+          ),
+        ),
+      ],
       const SizedBox(height:24),Wrap(spacing:8,children:[if(assets['signature']!=null)Image.memory(assets['signature']!,width:100,height:45,fit:BoxFit.contain),if(assets['stamp']!=null)Image.memory(assets['stamp']!,width:75,height:75,fit:BoxFit.contain)]),const Text('Authorized Signature'),
     ]))),
   ]))),
