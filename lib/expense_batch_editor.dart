@@ -52,8 +52,11 @@ Future<void> insertExpenseBatch(List<ExpenseRow> rows) async{
     final saved=await client.from('erp_expenses').insert(rows).select('id');
     if(saved.length!=rows.length)throw StateError('Unconfirmed save');
   }catch(_){
-    final existing=await client.from('erp_expenses').select('id').eq('company_id',company).inFilter('id',ids);
+    List<Map<String,dynamic>> existing;
+    try{existing=await client.from('erp_expenses').select('id').eq('company_id',company).inFilter('id',ids);}
+    catch(_){throw StateError('Save could not be reconciled');}
     if(existing.length==ids.length&&existing.map((r)=>r['id']).toSet().containsAll(ids))return;
+    if(existing.isNotEmpty){throw StateError('Batch could not be reconciled');}
     rethrow;
   }
 }
@@ -168,7 +171,7 @@ class _ExpenseBatchEditorState extends State<ExpenseBatchEditor>{
     ],
     cell(row.net,130,'Net AED',numeric:true,key:ValueKey('batch-net-$i')),
     cell(row.vat,100,'VAT AED',numeric:true,key:ValueKey('batch-vat-$i')),
-    SizedBox(width:48,child:TextButton(tooltip:'Calculate 5% VAT for row ${i+1}',onPressed:locked||row.netFils==null?null:()=>setState(()=>row.vat.text=(roundRatio(BigInt.from(row.netFils!)*BigInt.from(5),BigInt.from(100))/100).toStringAsFixed(2)),child:const Text('5%',style:TextStyle(fontSize:11)))),
+    SizedBox(width:48,child:Tooltip(message:'Calculate 5% VAT for row ${i+1}',child:TextButton(onPressed:locked||row.netFils==null?null:()=>setState(()=>row.vat.text=(roundRatio(BigInt.from(row.netFils!)*BigInt.from(5),BigInt.from(100))/100).toStringAsFixed(2)),child:const Text('5%',style:TextStyle(fontSize:11))))),
     SizedBox(width:120,child:Padding(padding:const EdgeInsets.all(8),child:Text(row.gross==null?'—':quoteMoney(row.gross!),textAlign:TextAlign.right,style:const TextStyle(fontWeight:FontWeight.w700)))),
     SizedBox(width:44,child:IconButton(tooltip:'Remove row ${i+1}',onPressed:locked?null:(){
       setState(()=>rows.remove(row));WidgetsBinding.instance.addPostFrameCallback((_)=>row.dispose());
