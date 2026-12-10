@@ -2,6 +2,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
+import 'erp_theme.dart';
+import 'document_editor_shell.dart';
 
 typedef ServiceRow=Map<String,dynamic>;
 const serviceUnits=['SQM','RM','NOS','L/S'];
@@ -38,6 +40,7 @@ class _ServicesPanelState extends State<ServicesPanel>{
   List<ServiceRow> rows=[];
   bool loading=true;
   String? error;
+  String query='',filter='all';
   @override
   void initState(){super.initState();load();}
   Future<void> load() async{
@@ -52,22 +55,44 @@ class _ServicesPanelState extends State<ServicesPanel>{
     if(saved==true&&mounted)await load();
   }
   @override
-  Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
-      Text('Services & rates',style:Theme.of(context).textTheme.titleLarge),
-      FilledButton.icon(onPressed:loading?null:()=>edit(),icon:const Icon(Icons.add),label:const Text('Add service')),
-      IconButton(onPressed:loading?null:load,tooltip:'Refresh services',icon:const Icon(Icons.refresh)),
-    ]),
-    const Text('Save frequently used services. Default rates exclude VAT and can be changed on each quotation.'),
-    if(loading)const LinearProgressIndicator(),
-    if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
-    if(!loading&&error==null&&rows.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('No saved services.')),
-    for(final r in rows)ListTile(
-      title:Text(r['name'].toString()),
-      subtitle:Text('${r['unit']} · AED ${quoteMoney((r['rate_fils'] as num).toInt())}${r['active']==true?'':' · Inactive'}'),
-      trailing:IconButton(tooltip:'Edit service',onPressed:loading?null:()=>edit(r),icon:const Icon(Icons.edit_outlined)),
-    ),
-  ])));
+  Widget build(BuildContext context){
+    final visible=rows.where((r)=>(filter=='all'||(filter=='active'&&r['active']==true)||(filter=='inactive'&&r['active']!=true))&&'${r['name']} ${r['description']} ${r['unit']}'.toLowerCase().contains(query.toLowerCase())).toList();
+    return EditorPanel(title:'Services & rates',description:'Default rates exclude VAT. Changing the rate on a quotation does not change the catalog.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Wrap(spacing:10,runSpacing:10,children:[
+        FilledButton.icon(onPressed:loading||error!=null?null:()=>edit(),icon:const Icon(Icons.add),label:const Text('Add service')),
+        OutlinedButton.icon(onPressed:loading?null:load,icon:const Icon(Icons.refresh),label:const Text('Refresh services')),
+      ]),
+      const SizedBox(height:18),
+      if(loading)const LinearProgressIndicator()
+      else if(error!=null)Text(error!,style:const TextStyle(color:Colors.red))
+      else...[
+        TextField(decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search services'),onChanged:(v)=>setState(()=>query=v.trim())),
+        const SizedBox(height:12),
+        Wrap(spacing:8,runSpacing:8,children:[
+          for(final e in const {'all':'All services','active':'Active','inactive':'Inactive'}.entries)ChoiceChip(label:Text(e.value),selected:filter==e.key,onSelected:(_)=>setState(()=>filter=e.key)),
+        ]),
+        const SizedBox(height:12),
+        Text('Showing ${visible.length} of ${rows.length}',style:Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height:8),
+        if(visible.isEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:20),child:Text(rows.isEmpty?'No saved services. Add your first service.':'No matching services.'))
+        else LayoutBuilder(builder:(context,c){
+          if(c.maxWidth<650){return Column(children:[
+            for(final r in visible)...[
+              ListTile(contentPadding:EdgeInsets.zero,title:Text(r['name'].toString()),subtitle:Text('${r['unit']} · AED ${quoteMoney((r['rate_fils'] as num).toInt())} · ${r['active']==true?'Active':'Inactive'}'),trailing:IconButton(tooltip:'Edit service',onPressed:()=>edit(r),icon:const Icon(Icons.edit_outlined))),
+              const Divider(),
+            ],
+          ]);}
+          return SingleChildScrollView(scrollDirection:Axis.horizontal,child:ConstrainedBox(constraints:BoxConstraints(minWidth:c.maxWidth),child:DataTable(
+            columns:const [DataColumn(label:Text('Service')),DataColumn(label:Text('Unit')),DataColumn(label:Text('Default rate (AED)'),numeric:true),DataColumn(label:Text('Status')),DataColumn(label:Text(''))],
+            rows:[for(final r in visible)DataRow(cells:[
+              DataCell(SizedBox(width:220,child:Text(r['name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis))),DataCell(Text(r['unit'].toString())),DataCell(Text(quoteMoney((r['rate_fils'] as num).toInt()))),
+              DataCell(Text(r['active']==true?'Active':'Inactive',style:TextStyle(color:r['active']==true?Colors.teal:ErpStyle.muted))),DataCell(IconButton(tooltip:'Edit service',onPressed:()=>edit(r),icon:const Icon(Icons.edit_outlined))),
+            ])],
+          )));
+        }),
+      ],
+    ]));
+  }
 }
 class ServiceEditor extends StatefulWidget{
   const ServiceEditor({super.key,required this.companyId,this.row});
@@ -112,11 +137,12 @@ class _ServiceEditorState extends State<ServiceEditor>{
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(
     title:Text(widget.row==null?'Add service':'Edit service'),
-    content:SizedBox(width:480,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    content:SizedBox(width:640,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       TextField(controller:name,enabled:!busy,maxLength:250,decoration:const InputDecoration(labelText:'Service name')),
+      const SizedBox(height:12),
       TextField(controller:description,enabled:!busy,maxLines:3,maxLength:1500,decoration:const InputDecoration(labelText:'Quotation description (optional)')),
       const SizedBox(height:8),
-      DropdownButtonFormField<String>(value:unit,decoration:const InputDecoration(labelText:'Unit'),items:serviceUnits.map((u)=>DropdownMenuItem(value:u,child:Text(u))).toList(),onChanged:busy?null:(v)=>setState(()=>unit=v!)),
+      DropdownButtonFormField<String>(value:unit,isExpanded:true,decoration:const InputDecoration(labelText:'Unit'),items:serviceUnits.map((u)=>DropdownMenuItem(value:u,child:Text(u))).toList(),onChanged:busy?null:(v)=>setState(()=>unit=v!)),
       const SizedBox(height:12),
       TextField(controller:rate,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Default rate AED (excl. VAT)')),
       SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Available in quotations'),value:active,onChanged:busy?null:(v)=>setState(()=>active=v)),
@@ -137,8 +163,9 @@ class _ServicePickerState extends State<ServicePicker>{
   Widget build(BuildContext context){
     final matches=widget.services.where((s)=>'${s['name']} ${s['description']}'.toLowerCase().contains(search.toLowerCase())).toList();
     return AlertDialog(title:const Text('Select saved service'),
-      content:SizedBox(width:520,height:360,child:Column(children:[
+      content:SizedBox(width:640,height:420,child:Column(children:[
         TextField(decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search services'),onChanged:(v)=>setState(()=>search=v.trim())),
+        const SizedBox(height:12),
         Expanded(child:matches.isEmpty?const Center(child:Text('No matching services.')):ListView.builder(itemCount:matches.length,itemBuilder:(context,i){
           final s=matches[i];
           return ListTile(title:Text(s['name'].toString()),subtitle:Text(s['unit'].toString()),trailing:Text('AED ${quoteMoney((s['rate_fils'] as num).toInt())}'),onTap:()=>Navigator.pop(context,s));

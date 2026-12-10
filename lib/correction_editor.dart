@@ -83,9 +83,9 @@ class _CorrectionEditorState extends State<CorrectionEditor>{
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(
     title:Text(credit?'Full invoice credit':release?'Release allocation':'Reverse receipt'),
-    content:SizedBox(width:600,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+    content:SizedBox(width:720,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
       Text(credit?'Only use for a valid full cancellation or correction. All active payment allocations must first be released. The original issued invoice remains unchanged.':release?'Release the selected allocation back to customer credit. This does not reverse the actual receipt.':'Only reverse if the original receipt is erroneous or the payment has actually failed/been returned. This is not a refund command. All active allocations are reversed.'),
-      const SizedBox(height:12),
+      const SizedBox(height:18),
       if(release)for(final a in widget.allocations)Padding(padding:const EdgeInsets.only(bottom:12),child:TextField(
         enabled:!busy,controller:amounts[a['invoice_id']],keyboardType:const TextInputType.numberWithOptions(decimal:true),
         decoration:InputDecoration(labelText:'${a['invoice_number']} — release AED',helperText:'Active AED ${quoteMoney(_f(a['amount_fils']))}'),

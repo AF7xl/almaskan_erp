@@ -4,6 +4,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'erp_theme.dart';
+import 'document_editor_shell.dart';
 
 const projectFilesBucket = 'erp-project-files';
 const expenseFilesBucket = 'erp-expense-files';
@@ -51,7 +53,7 @@ class PrivateFilesPanel extends StatefulWidget {
 
 class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
   final client=Supabase.instance.client;
-  bool loading=true,busy=false,failed=false;
+  bool loading=true,busy=false,failed=false,ready=false;
   String? message;
   List<String> names=[];
   Map<String,String> currentAssets={};
@@ -62,12 +64,12 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
   void initState(){super.initState();load();}
   Future<void> load() async {
     if(!mounted)return;
-    setState(()=>loading=true);
+    setState((){loading=true;ready=false;});
     try{
       if(assets){
         final response=await client.rpc('erp_current_document_assets',params:{'p_company':widget.companyId});
         if(response==null)throw StateError('Asset access unavailable');
-        if(mounted)setState((){currentAssets=Map<String,String>.from(response as Map);loading=false;failed=false;});
+        if(mounted)setState((){currentAssets=Map<String,String>.from(response as Map);loading=false;failed=false;ready=true;});
         return;
       }
       final list=<String>[];
@@ -78,7 +80,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       }
       if(!mounted)return;
       list.sort();
-      setState((){names=list;loading=false;});
+      setState((){names=list;loading=false;ready=true;failed=false;});
     }catch(_){
       if(mounted)setState((){loading=false;failed=true;message='Could not load private files. Retry.';});
     }
@@ -135,34 +137,46 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
     }
     await upload(slot);
   }
+  Widget assetCard(MapEntry<String,String> slot){
+    final uploaded=currentAssets.containsKey(slot.key);
+    final icon=switch(slot.key){'logo'=>Icons.image_outlined,'stamp'=>Icons.approval_outlined,_=>Icons.draw_outlined};
+    return Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Container(height:80,decoration:BoxDecoration(color:ErpStyle.canvas,borderRadius:BorderRadius.circular(10)),child:Icon(icon,size:34,color:ErpStyle.brand)),
+      const SizedBox(height:16),Text(slot.value,style:Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height:6),Text(uploaded?'Uploaded · current version':'Not uploaded',style:Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height:14),
+      Wrap(spacing:8,runSpacing:8,children:[
+        FilledButton.icon(onPressed:busy?null:()=>confirmAsset(slot.key),icon:const Icon(Icons.upload_file,size:18),label:Text(uploaded?'Replace':'Upload')),
+        if(uploaded)OutlinedButton.icon(onPressed:busy?null:()=>download(currentAssets[slot.key]!),icon:const Icon(Icons.download,size:18),label:const Text('Download')),
+      ]),
+    ]));
+  }
   @override
-  Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
-      Text(assets?'Company document assets':widget.expenseId!=null?'Expense invoice attachments':'Drawings & documents',style:Theme.of(context).textTheme.titleLarge),
-      IconButton(onPressed:busy||loading?null:load,icon:const Icon(Icons.refresh),tooltip:'Refresh files'),
-    ]),
-    Text(assets?'PNG only, up to 2 MB per asset.':'Private PDF, PNG and JPEG files, up to 6 MB each.'),
-    const SizedBox(height:8),
-    if(message!=null)Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800)),
-    if(loading||busy)const LinearProgressIndicator(),
-    if(!loading)...[
-      if(assets)
-        for(final slot in assetSlots.entries) ListTile(
-          contentPadding:EdgeInsets.zero,
-          title:Text(slot.value),subtitle:Text(currentAssets.containsKey(slot.key)?'Uploaded':'Not uploaded'),
-          trailing:Wrap(children:[
-            if(names.contains('${slot.key}.png'))IconButton(tooltip:'Download',onPressed:busy?null:()=>download(currentAssets[slot.key]!),icon:const Icon(Icons.download)),
-            IconButton(tooltip:'Upload or replace',onPressed:busy?null:()=>confirmAsset(slot.key),icon:const Icon(Icons.upload_file)),
-          ]),
-        )
-      else ...[
-        FilledButton.icon(onPressed:busy?null:()=>upload(),icon:const Icon(Icons.upload_file),label:const Text('Upload file')),
-        if(names.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No files uploaded.')),
-        for(final name in names)ListTile(
-          contentPadding:EdgeInsets.zero,leading:const Icon(Icons.description_outlined),
-          title:Text(displayName(name)),trailing:IconButton(tooltip:'Download file',onPressed:busy?null:()=>download(name),icon:const Icon(Icons.download)),
-        ),
+  Widget build(BuildContext context)=>EditorPanel(
+    title:assets?'Company document assets':widget.expenseId!=null?'Expense invoice attachments':'Drawings & documents',
+    description:assets?'PNG only, up to 2 MB per asset. Replacements apply to future issued documents; old versions are retained.':'Private PDF, PNG and JPEG files, up to 6 MB each.',
+    child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Wrap(spacing:10,runSpacing:10,children:[
+        OutlinedButton.icon(onPressed:busy||loading?null:load,icon:const Icon(Icons.refresh),label:const Text('Refresh files')),
+        if(!assets&&ready)FilledButton.icon(onPressed:busy||loading?null:()=>upload(),icon:const Icon(Icons.upload_file),label:const Text('Upload file')),
+      ]),
+      const SizedBox(height:16),
+      if(message!=null)Padding(padding:const EdgeInsets.only(bottom:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
+      if(loading||busy)const LinearProgressIndicator(),
+      if(!loading&&ready)...[
+        if(assets)LayoutBuilder(builder:(context,c){
+          final columns=c.maxWidth>=960?3:c.maxWidth>=610?2:1;
+          return Wrap(spacing:16,runSpacing:16,children:[
+            for(final slot in assetSlots.entries)SizedBox(width:(c.maxWidth-16*(columns-1))/columns,child:assetCard(slot)),
+          ]);
+        })else...[
+          if(names.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:24),child:Column(children:[Icon(Icons.folder_open_outlined,size:44,color:ErpStyle.muted),SizedBox(height:12),Text('No files uploaded.')])),
+          for(final name in names)...[
+            ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.description_outlined,color:ErpStyle.brand),title:Text(displayName(name)),subtitle:Text(name.split('.').last.toUpperCase()),trailing:IconButton(tooltip:'Download file',onPressed:busy?null:()=>download(name),icon:const Icon(Icons.download))),
+            const Divider(),
+          ],
+        ],
       ],
-    ],
-  ])));
+    ]),
+  );
 }

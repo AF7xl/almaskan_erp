@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'live_workspace.dart';
+import 'erp_theme.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -126,34 +127,36 @@ class _LoginPageState extends State<LoginPage> {
     password.dispose();
     super.dispose();
   }
+  Widget loginForm(BuildContext context)=>ConstrainedBox(constraints:const BoxConstraints(maxWidth:440),child:Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+    const Icon(Icons.apartment_rounded,size:42,color:ErpStyle.brand),
+    const SizedBox(height:24),
+    Text('Welcome back',textAlign:TextAlign.center,style:Theme.of(context).textTheme.headlineLarge),
+    const SizedBox(height:8),Text('Sign in to your company workspace.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodyMedium?.copyWith(color:ErpStyle.muted)),
+    const SizedBox(height:32),
+    AutofillGroup(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      TextFormField(controller:email,enabled:!busy,keyboardType:TextInputType.emailAddress,textInputAction:TextInputAction.next,autofillHints:const [AutofillHints.email],decoration:const InputDecoration(labelText:'Company email',prefixIcon:Icon(Icons.mail_outline)),validator:(v)=>v==null||!v.contains('@')?'Enter your email':null),
+      const SizedBox(height:18),
+      TextFormField(controller:password,enabled:!busy,obscureText:hidden,textInputAction:TextInputAction.done,autofillHints:const [AutofillHints.password],decoration:InputDecoration(labelText:'Password',prefixIcon:const Icon(Icons.lock_outline),suffixIcon:IconButton(tooltip:hidden?'Show password':'Hide password',onPressed:busy?null:()=>setState(()=>hidden=!hidden),icon:Icon(hidden?Icons.visibility_outlined:Icons.visibility_off_outlined))),validator:(v)=>v==null||v.isEmpty?'Enter your password':null,onFieldSubmitted:(_)=>login()),
+    ])),
+    if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:const TextStyle(color:Colors.red))),
+    const SizedBox(height:24),
+    FilledButton(onPressed:busy?null:login,child:Text(busy?'Signing in…':'Sign in')),
+    if(busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
+    const SizedBox(height:20),
+    Text('Accounts are issued by the company administrator.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
+  ])));
+  Widget brandPanel()=>Container(color:ErpStyle.sidebar,padding:const EdgeInsets.all(48),child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Container(width:64,height:64,decoration:BoxDecoration(color:ErpStyle.selected,borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.apartment_rounded,color:Colors.white,size:36)),
+    const SizedBox(height:28),const Text('AL MASKAN',style:TextStyle(color:Colors.white,fontSize:16,fontWeight:FontWeight.w800,letterSpacing:2)),
+    const SizedBox(height:18),const Text('One workspace.\nEvery project.',style:TextStyle(color:Colors.white,fontSize:40,fontWeight:FontWeight.w800,height:1.15)),
+    const SizedBox(height:18),const Text('Manage quotations, project billing, payments and expenses in your company workspace.',style:TextStyle(color:Color(0xFFE8DDE2),fontSize:17,height:1.5)),
+    const SizedBox(height:36),
+    for(final item in [(Icons.folder_open_outlined,'Project documents'),(Icons.receipt_long_outlined,'Invoices & payments'),(Icons.lock_outline,'Company-specific access')])Padding(padding:const EdgeInsets.only(bottom:18),child:Row(children:[Icon(item.$1,color:const Color(0xFFE8DDE2)),const SizedBox(width:14),Expanded(child:Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:15)))])),
+  ]))));
   @override
-  Widget build(BuildContext context) => Scaffold(body: Center(child: SingleChildScrollView(
-    padding: const EdgeInsets.all(24),
-    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440),
-      child: Card(child: Padding(padding: const EdgeInsets.all(28),
-        child: Form(key: form, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.apartment, size: 48, color: Color(0xFF501425)),
-          const SizedBox(height: 16),
-          Text('AL MASKAN', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
-          const Text('Company workspace · secure sign in', textAlign: TextAlign.center),
-          const SizedBox(height: 28),
-          TextFormField(controller: email, enabled: !busy, keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'Company email'),
-            validator: (v) => v == null || !v.contains('@') ? 'Enter your email' : null),
-          const SizedBox(height: 14),
-          TextFormField(controller: password, enabled: !busy, obscureText: hidden,
-            decoration: InputDecoration(labelText: 'Password', suffixIcon: IconButton(
-              onPressed: () => setState(() => hidden = !hidden),
-              icon: Icon(hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined))),
-            validator: (v) => v == null || v.isEmpty ? 'Enter your password' : null,
-            onFieldSubmitted: (_) => login()),
-          if (message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(message!, style: const TextStyle(color: Colors.red))),
-          const SizedBox(height: 20),
-          FilledButton(onPressed: busy ? null : login, child: Text(busy ? 'Signing in…' : 'Sign in')),
-          const SizedBox(height: 12),
-          const Text('Accounts are issued by the company administrator.', textAlign: TextAlign.center),
-        ]))),
-      )),
-  )));
+  Widget build(BuildContext context)=>Scaffold(body:LayoutBuilder(builder:(context,c){
+    final wide=c.maxWidth>=900;
+    final formArea=Center(child:SingleChildScrollView(padding:EdgeInsets.all(wide?40:24),child:loginForm(context)));
+    return wide?Row(children:[Expanded(child:brandPanel()),Expanded(child:formArea)]):formArea;
+  }));
 }

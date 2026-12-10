@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'private_files.dart';
 import 'service_catalog.dart';
+import 'erp_theme.dart';
+import 'document_editor_shell.dart';
 
 const profileFields = <String,String>{
   'short_name':'Company display name', 'legal_name':'Legal company name',
@@ -17,16 +19,22 @@ const numberPrefixes = <String,String>{'quotation':'QT','invoice':'INV','project
 String numberPreview(String kind,int year,int number) =>
   '${numberPrefixes[kind]}-${(year%100).toString().padLeft(2,'0')}-${number.toString().padLeft(kind=='project'?3:2,'0')}';
 
+typedef ProfileLoader=Future<Map<String,dynamic>> Function(int companyId);
+typedef SequenceLoader=Future<List<Map<String,dynamic>>> Function(int companyId,int year);
+const settingsSections=['Company profile','Document numbering','Services & rates','Branding'];
+
 class CompanySettings extends StatefulWidget {
-  const CompanySettings({super.key,required this.companyId,required this.onSaved});
+  const CompanySettings({super.key,required this.companyId,required this.onSaved,this.profileLoader,this.sequenceLoader});
   final int companyId;
+  final ProfileLoader? profileLoader;
+  final SequenceLoader? sequenceLoader;
   final ValueChanged<Map<String,dynamic>> onSaved;
   @override
   State<CompanySettings> createState()=>_CompanySettingsState();
 }
 
 class _CompanySettingsState extends State<CompanySettings> {
-  final client=Supabase.instance.client;
+  SupabaseClient get client=>Supabase.instance.client;
   final fields={for(final key in profileFields.keys) key:TextEditingController()};
   final numbers={for(final key in numberKinds.keys) key:TextEditingController()};
   final form=GlobalKey<FormState>();
@@ -35,7 +43,10 @@ class _CompanySettingsState extends State<CompanySettings> {
   late int year=DateTime.now().toUtc().add(const Duration(hours:4)).year;
   bool loading=true,busy=false,ready=false;
   String? message;
-  bool failed=false;
+  bool failed=false,sequenceLoading=false;
+  String? sequenceError;
+  String section=settingsSections.first;
+  int sequenceGeneration=0;
   @override
   void initState(){super.initState();load();}
   @override
@@ -46,21 +57,32 @@ class _CompanySettingsState extends State<CompanySettings> {
   Future<void> load() async {
     setState(() {loading=true;ready=false;message=null;});
     try {
-      final profile=await client.from('erp_company').select(profileFields.keys.join(',')).eq('id',widget.companyId).single();
-      final rows=await client.from('erp_numbering').select('kind,next_number,last_issued').eq('company_id',widget.companyId).eq('document_year',year);
-      if(!mounted) return;
+      final profile=widget.profileLoader!=null?await widget.profileLoader!(widget.companyId):await client.from('erp_company').select(profileFields.keys.join(',')).eq('id',widget.companyId).single();
+      if(!mounted)return;
       for(final entry in fields.entries){entry.value.text=profile[entry.key] as String? ?? '';}
+      setState((){loading=false;ready=true;failed=false;});
+      await loadSequences();
+    }catch(_){
+      if(mounted) setState((){loading=false;failed=true;message='Could not load settings. Retry.';});
+    }
+  }
+  Future<void> loadSequences() async{
+    final run=++sequenceGeneration;
+    final selectedYear=year;
+    setState((){sequenceLoading=true;sequenceError=null;});
+    try{
+      final rows=widget.sequenceLoader!=null?await widget.sequenceLoader!(widget.companyId,selectedYear):await client.from('erp_numbering').select('kind,next_number,last_issued').eq('company_id',widget.companyId).eq('document_year',selectedYear);
+      if(!mounted||run!=sequenceGeneration)return;
       floor.clear();existing.clear();
       for(final key in numberKinds.keys){numbers[key]!.text='1';floor[key]=0;}
       for(final row in rows){
         final key=row['kind'] as String;
+        if(!numberKinds.containsKey(key)){continue;}
         existing.add(key);floor[key]=(row['last_issued'] as num).toInt();
         numbers[key]!.text=row['next_number'].toString();
       }
-      setState(() {loading=false;ready=true;});
-    }catch(_){
-      if(mounted) setState((){loading=false;failed=true;message='Could not load settings. Retry.';});
-    }
+      setState(()=>sequenceLoading=false);
+    }catch(_){if(mounted&&run==sequenceGeneration)setState((){sequenceLoading=false;sequenceError='Could not load numbering. Retry.';});}
   }
   Future<void> saveProfile() async {
     if(busy || !ready || !(form.currentState?.validate()??false)) return;
@@ -77,7 +99,7 @@ class _CompanySettingsState extends State<CompanySettings> {
   }
   Future<void> saveNumber(String kind) async {
     final n=int.tryParse(numbers[kind]!.text.trim());
-    if(busy || !ready) return;
+    if(busy || !ready || sequenceLoading || sequenceError!=null) return;
     if(n==null || n<1 || n>999999999 || n<=(floor[kind]??0)){
       setState((){failed=true;message='Enter a positive next number greater than the last issued number.';});
       return;
@@ -101,49 +123,75 @@ class _CompanySettingsState extends State<CompanySettings> {
       if(mounted)setState((){failed=true;message='Could not save numbering. Reload settings; a number may already have been issued.';});
     }finally{if(mounted)setState(()=>busy=false);}
   }
-  Widget panel(Widget child)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:child));
+  Widget profileField(String key)=>TextFormField(
+    controller:fields[key],enabled:!busy,decoration:InputDecoration(labelText:profileFields[key]),maxLines:key=='address'||key=='quotation_terms'?3:1,
+    validator:(v){
+      if((key=='short_name'||key=='legal_name')&&(v??'').trim().isEmpty)return 'Required';
+      if(key=='short_name'&&(v??'').trim().length>100)return 'Maximum 100 characters';
+      if(key=='trn'&&(v??'').trim().isNotEmpty&&!RegExp(r'^\d{15}$').hasMatch(v!.trim()))return 'Enter 15 digits or leave blank';
+      return null;
+    },
+  );
+  Widget fieldGrid(List<String> keys)=>LayoutBuilder(builder:(context,c){
+    final wide=c.maxWidth>=640;
+    final width=wide?(c.maxWidth-16)/2:c.maxWidth;
+    return Wrap(spacing:16,runSpacing:18,children:[
+      for(final key in keys)SizedBox(width:key=='address'||key=='quotation_terms'?c.maxWidth:width,child:profileField(key)),
+    ]);
+  });
+  Widget profile()=>Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    EditorPanel(title:'Company identity',description:'Legal and contact information for this company’s documents.',child:fieldGrid(['short_name','legal_name','trn','phone','email','address'])),
+    const SizedBox(height:18),
+    EditorPanel(title:'Bank details',description:'Payment information printed on applicable documents.',child:fieldGrid(['bank_name','bank_account_name','bank_account_number','iban','bank_branch'])),
+    const SizedBox(height:18),
+    EditorPanel(title:'Default quotation terms',description:'Used when creating new quotations. Existing issued documents are not changed.',child:profileField('quotation_terms')),
+    const SizedBox(height:18),
+    Align(alignment:Alignment.centerRight,child:FilledButton.icon(onPressed:busy?null:saveProfile,icon:const Icon(Icons.save_outlined),label:const Text('Save company details'))),
+  ]));
+  Widget sequenceCard(String key){
+    final n=int.tryParse(numbers[key]!.text);
+    final valid=n!=null&&n>0&&n<=999999999&&n>(floor[key]??0);
+    return Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text(numberKinds[key]!,style:Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height:12),
+      TextField(controller:numbers[key],enabled:!busy,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Next number'),onChanged:(_)=>setState((){})),
+      const SizedBox(height:12),
+      Text('Next document',style:Theme.of(context).textTheme.bodySmall),
+      Text(valid?numberPreview(key,year,n):'Enter a valid next number',style:const TextStyle(color:ErpStyle.brand,fontWeight:FontWeight.w700,fontSize:18)),
+      const SizedBox(height:8),Text('Last issued: ${floor[key]??0}'),
+      const SizedBox(height:14),Align(alignment:Alignment.centerRight,child:OutlinedButton(onPressed:busy||!valid?null:()=>saveNumber(key),child:const Text('Save sequence'))),
+    ]));
+  }
+  Widget numbering()=>EditorPanel(title:'Document numbering',description:'Separate sequences per company and year. Invoice and tax invoice share one sequence. Drafts do not reserve document numbers.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Align(alignment:Alignment.centerLeft,child:SizedBox(width:220,child:InputDecorator(decoration:const InputDecoration(labelText:'Document year'),child:DropdownButtonHideUnderline(child:DropdownButton<int>(value:year,isExpanded:true,isDense:true,
+      items:[for(var y=2000;y<=2099;y++)DropdownMenuItem(value:y,child:Text('$y'))],
+      onChanged:busy||sequenceLoading?null:(v){if(v!=null){setState(()=>year=v);loadSequences();}},
+    )))))),
+    const SizedBox(height:20),
+    if(sequenceLoading)const LinearProgressIndicator()
+    else if(sequenceError!=null)Column(children:[Text(sequenceError!),OutlinedButton(onPressed:loadSequences,child:const Text('Retry numbering'))])
+    else LayoutBuilder(builder:(context,c){
+      final columns=c.maxWidth>=640?2:1;
+      return Wrap(spacing:16,runSpacing:16,children:[
+        for(final key in numberKinds.keys)SizedBox(width:(c.maxWidth-16*(columns-1))/columns,child:sequenceCard(key)),
+      ]);
+    }),
+  ]));
   @override
   Widget build(BuildContext context){
     if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
-    if(!ready)return Column(children:[Text(message??'Settings unavailable'),OutlinedButton(onPressed:load,child:const Text('Retry'))]);
+    if(!ready)return EditorPanel(title:'Settings unavailable',child:Column(children:[Text(message??'Settings unavailable'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      if(message!=null) Padding(padding:const EdgeInsets.only(bottom:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
-      panel(Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text('Company profile',style:Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height:6),const Text('Saved separately for the selected company.'),
-        for(final e in profileFields.entries) Padding(padding:const EdgeInsets.only(top:12),child:TextFormField(
-          controller:fields[e.key],enabled:!busy,decoration:InputDecoration(labelText:e.value),
-          maxLines:e.key=='address'||e.key=='quotation_terms'?3:1,
-          validator:(v){
-            if((e.key=='short_name'||e.key=='legal_name')&&(v??'').trim().isEmpty)return 'Required';
-            if(e.key=='short_name'&&(v??'').trim().length>100)return 'Maximum 100 characters';
-            if(e.key=='trn'&&(v??'').trim().isNotEmpty&&!RegExp(r'^\d{15}$').hasMatch(v!.trim()))return 'Enter 15 digits or leave blank';
-            return null;
-          },
-        )),
-        const SizedBox(height:16),FilledButton(onPressed:busy?null:saveProfile,child:const Text('Save company details')),
-      ]))),
-      const SizedBox(height:16),
-      panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text('Document numbering',style:Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height:6),const Text('Invoice and tax invoice share one sequence. Numbers are reserved only when documents are issued in later milestones.'),
-        const SizedBox(height:12),
-        DropdownButton<int>(value:year,isExpanded:true,
-          items:[for(var y=2000;y<=2099;y++)DropdownMenuItem(value:y,child:Text('$y'))],
-          onChanged:busy?null:(v){if(v!=null){setState(()=>year=v);load();}}),
-        for(final e in numberKinds.entries) ...[
-          const SizedBox(height:14),
-          Text(e.value,style:const TextStyle(fontWeight:FontWeight.w700)),
-          const SizedBox(height:6),
-          TextField(controller:numbers[e.key],enabled:!busy,keyboardType:TextInputType.number,
-            decoration:const InputDecoration(labelText:'Next number'),onChanged:(_)=>setState((){})),
-          const SizedBox(height:4),
-          Text('Next: ${numberPreview(e.key,year,int.tryParse(numbers[e.key]!.text)??0)} · Last issued: ${floor[e.key]}'),
-          Align(alignment:Alignment.centerRight,child:OutlinedButton(onPressed:busy?null:()=>saveNumber(e.key),child:const Text('Save sequence'))),
-        ],
+      EditorPanel(title:'Company settings',description:'Changes apply only to the active company.',child:Wrap(spacing:10,runSpacing:8,children:[
+        for(final t in settingsSections)ChoiceChip(showCheckmark:false,label:Text(t),selected:section==t,onSelected:busy?null:(_)=>setState((){section=t;message=null;})),
       ])),
-      const SizedBox(height:12),ServicesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId),
-      const SizedBox(height:12),PrivateFilesPanel(companyId:widget.companyId),
+      if(busy)const LinearProgressIndicator(),
+      if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
+      const SizedBox(height:18),
+      if(section=='Company profile')profile()
+      else if(section=='Document numbering')numbering()
+      else if(section=='Services & rates')ServicesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId)
+      else PrivateFilesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId),
     ]);
   }
 }
