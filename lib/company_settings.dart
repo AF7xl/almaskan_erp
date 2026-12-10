@@ -166,7 +166,7 @@ class _CompanySettingsState extends State<CompanySettings> {
     Align(alignment:Alignment.centerLeft,child:SizedBox(width:220,child:InputDecorator(decoration:const InputDecoration(labelText:'Document year'),child:DropdownButtonHideUnderline(child:DropdownButton<int>(value:year,isExpanded:true,isDense:true,
       items:[for(var y=2000;y<=2099;y++)DropdownMenuItem(value:y,child:Text('$y'))],
       onChanged:busy||sequenceLoading?null:(v){if(v!=null){setState(()=>year=v);loadSequences();}},
-    )))))),
+    ))))),
     const SizedBox(height:20),
     if(sequenceLoading)const LinearProgressIndicator()
     else if(sequenceError!=null)Column(children:[Text(sequenceError!),OutlinedButton(onPressed:loadSequences,child:const Text('Retry numbering'))])

@@ -145,14 +145,14 @@ class _LoginPageState extends State<LoginPage> {
     const SizedBox(height:20),
     Text('Accounts are issued by the company administrator.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
   ])));
-  Widget brandPanel()=>Container(color:ErpStyle.sidebar,padding:const EdgeInsets.all(48),child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Widget brandPanel()=>Container(color:ErpStyle.sidebar,padding:const EdgeInsets.all(48),child:Center(child:SingleChildScrollView(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
     Container(width:64,height:64,decoration:BoxDecoration(color:ErpStyle.selected,borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.apartment_rounded,color:Colors.white,size:36)),
     const SizedBox(height:28),const Text('AL MASKAN',style:TextStyle(color:Colors.white,fontSize:16,fontWeight:FontWeight.w800,letterSpacing:2)),
     const SizedBox(height:18),const Text('One workspace.\nEvery project.',style:TextStyle(color:Colors.white,fontSize:40,fontWeight:FontWeight.w800,height:1.15)),
     const SizedBox(height:18),const Text('Manage quotations, project billing, payments and expenses in your company workspace.',style:TextStyle(color:Color(0xFFE8DDE2),fontSize:17,height:1.5)),
     const SizedBox(height:36),
     for(final item in [(Icons.folder_open_outlined,'Project documents'),(Icons.receipt_long_outlined,'Invoices & payments'),(Icons.lock_outline,'Company-specific access')])Padding(padding:const EdgeInsets.only(bottom:18),child:Row(children:[Icon(item.$1,color:const Color(0xFFE8DDE2)),const SizedBox(width:14),Expanded(child:Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:15)))])),
-  ]))));
+  ])))));
   @override
   Widget build(BuildContext context)=>Scaffold(body:LayoutBuilder(builder:(context,c){
     final wide=c.maxWidth>=900;
