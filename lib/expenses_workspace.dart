@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'expense_export.dart';
+import 'expense_batch_editor.dart';
 import 'private_files.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
@@ -75,6 +76,16 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     }
     setState((){if(first){start=value;}else{end=value;}});
     await load();
+  }
+  Future<void> quickEntry() async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      final saved=await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog:true,builder:(_)=>ExpenseBatchEditor(
+        companyId:widget.companyId,kind:kind,projects:projects,projectId:widget.projectId,
+      )));
+      if(saved==true&&mounted)await load();
+    }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> edit({ExpenseRow? row}) async{
     if(busy)return;
@@ -212,7 +223,8 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
         ]),
         const SizedBox(height:16),
         Wrap(spacing:10,runSpacing:10,children:[
-          FilledButton.icon(onPressed:busy?null:()=>edit(),icon:const Icon(Icons.add),label:const Text('New expense')),
+          FilledButton.icon(onPressed:busy?null:quickEntry,icon:const Icon(Icons.table_rows_outlined),label:const Text('Quick entry')),
+          OutlinedButton(onPressed:busy?null:()=>edit(),child:const Text('Detailed entry')),
           OutlinedButton.icon(onPressed:busy||failed?null:export,icon:const Icon(Icons.download),label:const Text('Export period Excel')),
           OutlinedButton.icon(onPressed:busy?null:load,icon:const Icon(Icons.refresh),label:const Text('Refresh')),
         ]),
