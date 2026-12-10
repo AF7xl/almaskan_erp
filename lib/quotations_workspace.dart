@@ -95,7 +95,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     if(busy)return;
     setState(()=>busy=true);
     try{
-      final saved=await openInvoiceEditor(context,companyId:widget.companyId,projectId:widget.projectId,kind:kind,quote:row);
+      final saved=await openInvoiceEditor(context,companyId:widget.companyId,projectId:widget.projectId,kind:kind,quote:row,projectLabel:widget.projectLabel,customerLabel:widget.customerLabel);
       if(saved&&mounted)setState((){failed=false;message='Invoice draft saved. Review it in the project invoice tab.';});
     }catch(_){if(mounted)setState((){failed=true;message='Could not open invoice conversion.';});}
     finally{if(mounted)setState(()=>busy=false);}
