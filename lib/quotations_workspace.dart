@@ -168,7 +168,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     if(!ready)return EditorPanel(title:'$label register unavailable',child:Column(children:[Text(message??'Could not load documents.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final visible=filterDocuments(rows,search.text,statusFilter,searchable:(r)=>'${r['quote_number']??''} ${r['subject']} ${lpos[r['id']]??''}',state:(r)=>r['status'].toString());
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      DocumentRegisterToolbar(title:'$label register',description:'Review saved versions and create new documents. Issued documents are retained.',createLabel:'New $label',total:rows.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'All versions','draft':'Draft','issued':'Issued','approved':'Approved','rejected':'Rejected'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>editor(),disabled:busy),
+      DocumentRegisterToolbar(title:'$label register',description:'Review saved versions and create new documents. Revisions retain earlier versions.',createLabel:'New $label',total:rows.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'All versions','draft':'Draft','issued':'Saved','approved':'Approved','rejected':'Rejected'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>editor(),disabled:busy),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
       if(busy)const LinearProgressIndicator(),
       const SizedBox(height:16),
@@ -188,7 +188,7 @@ class QuotationCardHeading extends StatelessWidget{
   Widget build(BuildContext context){
     final state=row['status'];
     final status=accepted?'Approved · Current':switch(state){
-      'approved'=>'Approved','issued'=>'Issued','rejected'=>'Rejected',_=>'Draft',
+      'approved'=>'Approved','issued'=>'Saved','rejected'=>'Rejected',_=>'Draft',
     };
     final color=switch(state){
       'approved'=>const Color(0xFF176D54),'rejected'=>const Color(0xFF8A4545),
@@ -437,9 +437,17 @@ class _QuoteEditorState extends State<QuoteEditor>{
   Future<void> review() async{
     if(busy||!validate())return;
     final t=totals!;
+    Map<String,dynamic> liveContext={};
+    if(widget.draftSaver==null){
+      setState(()=>busy=true);
+      try{liveContext=await currentDocumentContext(widget.companyId,widget.projectId);}
+      catch(_){if(mounted)setState(()=>error='Could not load current document details for preview.');return;}
+      finally{if(mounted)setState(()=>busy=false);}
+      if(!mounted)return;
+    }
     await showCommercialPreview(context,CommercialDocument({
       ...payload,'kind':widget.kind,'company_snapshot':widget.source?['company_snapshot']??{'legal_name':widget.companyLabel},'customer_snapshot':widget.source?['customer_snapshot']??{'name':widget.customerLabel},'project_snapshot':widget.source?['project_snapshot']??{'name':widget.projectLabel},
-      'created_at':DateTime.now().toUtc().toIso8601String(),
+      ...liveContext,'created_at':DateTime.now().toUtc().toIso8601String(),
       'lines':[for(var i=0;i<lines.length;i++){...lines[i].payload,'line_no':i+1,'rate':num.parse(lines[i].rate.text),'gross_fils':lines[i].amount!}],
       'subtotal_fils':t.subtotal,'discount_fils':t.discount,'net_fils':t.net,'vat_fils':t.vat,'total_fils':t.total,
     },invoice:false));

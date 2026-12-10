@@ -1,4 +1,6 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'document_archive.dart';
@@ -120,14 +122,40 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
   pw.SizedBox(height:18),assets.signatureBlock(),pw.Text('Authorized Signature'),
 ];
 
-Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{bool saved=false})=>showDialog<void>(context:context,builder:(context)=>AlertDialog(
+Future<Map<String,dynamic>> currentDocumentContext(int companyId,String projectId) async{
+  final client=Supabase.instance.client;
+  final company=await client.from('erp_company').select().eq('id',companyId).single();
+  final project=await client.from('erp_projects').select().eq('company_id',companyId).eq('id',projectId).single();
+  final customer=await client.from('erp_customers').select().eq('company_id',companyId).eq('id',project['customer_id'] as String).single();
+  final assets=await client.rpc('erp_current_document_assets',params:{'p_company':companyId});
+  return {'company_snapshot':{...company,'document_assets':assets},'project_snapshot':project,'customer_snapshot':customer};
+}
+Future<Map<String,Uint8List>> previewAssets(Map company) async{
+  final paths=company['document_assets'] as Map? ?? {};
+  final result=<String,Uint8List>{};
+  for(final slot in ['logo','stamp','signature']){
+    final path=paths[slot];
+    if(path is String&&path.isNotEmpty){
+      result[slot]=await Supabase.instance.client.storage.from('erp-company-assets').download(path);
+    }
+  }
+  return result;
+}
+
+Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{bool saved=false}) async{
+  Map<String,Uint8List> assets={};
+  String? assetError;
+  try{assets=await previewAssets(doc.company);}catch(_){assetError='Some document images could not be loaded.';}
+  if(!context.mounted)return;
+  await showDialog<void>(context:context,builder:(context)=>AlertDialog(
   title:Text('${doc.title} preview'),
   content:SizedBox(width:760,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
     if(!saved)const Text('Preview · number assigned when saved',style:TextStyle(color:Colors.grey,fontSize:12)),
+    if(assetError!=null)Text(assetError,style:const TextStyle(color:Colors.red)),
     const SizedBox(height:12),
     Container(color:Colors.white,padding:const EdgeInsets.all(18),child:DefaultTextStyle(style:const TextStyle(color:Colors.black,fontSize:12,height:1.4),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const Expanded(child:Icon(Icons.apartment_outlined,size:64,color:documentRed)),
+        Expanded(child:Align(alignment:Alignment.centerLeft,child:assets['logo']==null?const SizedBox(height:36):Image.memory(assets['logo']!,height:115,width:145,fit:BoxFit.contain))),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.end,children:[Text(doc.title,style:const TextStyle(fontSize:24,fontWeight:FontWeight.bold)),Text(doc.number.isEmpty?'Number assigned on save':doc.number)])),
       ]),
       const SizedBox(height:12),Text(docField(doc.company,'legal_name'),style:const TextStyle(fontWeight:FontWeight.bold)),for(final l in doc.companyDetails)Text(l),
@@ -140,19 +168,22 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
       if(docField(doc.row,'introduction').isNotEmpty)Text(docField(doc.row,'introduction')),
       if(doc.billingNote.isNotEmpty)Text(doc.billingNote),
       const SizedBox(height:12),
-      SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
-        headingRowColor:const WidgetStatePropertyAll(documentRed),headingTextStyle:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:12),
-        dataRowMinHeight:44,dataRowMaxHeight:180,columnSpacing:16,horizontalMargin:8,
-        columns:[for(final h in doc.headers)DataColumn(label:Text(h))],
-        rows:[for(final r in doc.entries)DataRow(cells:[for(var i=0;i<r.length;i++)DataCell(i==1?SizedBox(width:220,child:Text(r[i])):Text(r[i]))])],
-      )),
+      SingleChildScrollView(scrollDirection:Axis.horizontal,child:SizedBox(width:620,child:Table(
+        columnWidths:{0:const FixedColumnWidth(26),1:const FlexColumnWidth(4.5),for(var i=2;i<doc.headers.length;i++)i:const FlexColumnWidth(1.25)},
+        border:const TableBorder(horizontalInside:BorderSide(color:Color(0xFFD0D0D0),width:.5),bottom:BorderSide(color:Color(0xFFD0D0D0),width:.5)),
+        children:[
+          TableRow(decoration:const BoxDecoration(color:documentRed),children:[for(final h in doc.headers)Padding(padding:const EdgeInsets.all(6),child:Text(h,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:11)))]),
+          for(final r in doc.entries)TableRow(children:[for(var i=0;i<r.length;i++)Padding(padding:const EdgeInsets.all(6),child:Text(r[i],textAlign:i>=2?TextAlign.right:TextAlign.left))]),
+        ],
+      ))),
       const SizedBox(height:12),
       for(var i=0;i<doc.totals.length;i++)Align(alignment:Alignment.centerRight,child:Container(width:300,color:i==doc.totals.length-1?const Color(0xFFF0F0F0):Colors.white,padding:const EdgeInsets.all(6),child:Row(children:[Expanded(child:Text(doc.totals[i].$1)),Text(doc.totals[i].$2,style:const TextStyle(fontWeight:FontWeight.bold))]))),
       const SizedBox(height:6),Text('Total In Words: ${doc.words}',textAlign:TextAlign.right),
       for(final e in const {'notes':'Notes','terms':'Terms & Conditions'}.entries)if(docField(doc.row,e.key).isNotEmpty)...[const SizedBox(height:16),Text(e.value,style:const TextStyle(fontWeight:FontWeight.bold)),Text(docField(doc.row,e.key))],
-      if(doc.invoice)...[const SizedBox(height:18),const Text('Bank Details:'),for(final e in bankFields.entries)Text('${e.value}: ${docField(doc.company,e.key)}')],
-      const SizedBox(height:24),const Text('Authorized Signature'),
+      if(doc.invoice)...[const SizedBox(height:18),const Text('Bank Details:'),const SizedBox(height:6),Align(alignment:Alignment.centerLeft,child:SizedBox(width:280,child:Table(border:TableBorder.all(color:Colors.grey,width:.5),children:[for(final e in bankFields.entries)TableRow(children:[Padding(padding:const EdgeInsets.all(4),child:Text(e.value)),Padding(padding:const EdgeInsets.all(4),child:Text(docField(doc.company,e.key)))])]))))],
+      const SizedBox(height:24),Wrap(spacing:8,children:[if(assets['signature']!=null)Image.memory(assets['signature']!,width:100,height:45,fit:BoxFit.contain),if(assets['stamp']!=null)Image.memory(assets['stamp']!,width:75,height:75,fit:BoxFit.contain)]),const Text('Authorized Signature'),
     ]))),
   ]))),
   actions:[TextButton(onPressed:()=>Navigator.pop(context),child:Text(saved?'Close':'Back to editing'))],
 ));
+}

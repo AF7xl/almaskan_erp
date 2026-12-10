@@ -15,7 +15,7 @@ Future<pw.Document> _document() async {
   return pw.Document(theme:pw.ThemeData.withFont(base:normal,bold:bold));
 }
 pw.Widget _header(Map company,String title,String reference,{DocumentAssets assets=const DocumentAssets()}){
-  final ink=PdfColor.fromHex('#501425');
+  final ink=documentPdfRed;
   return pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
     pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
       if(assets.logo!=null)pw.Padding(padding:const pw.EdgeInsets.only(right:10),child:pw.Image(assets.logo!,width:55,height:55,fit:pw.BoxFit.contain)),
@@ -32,7 +32,7 @@ pw.Widget _header(Map company,String title,String reference,{DocumentAssets asse
 }
 pw.Widget _table(List<String> headers,List<List<String>> data,Map<int,pw.Alignment> alignments)=>pw.TableHelper.fromTextArray(
   headers:headers,data:data,headerStyle:pw.TextStyle(color:PdfColors.white,fontWeight:pw.FontWeight.bold,fontSize:9),
-  headerDecoration:pw.BoxDecoration(color:PdfColor.fromHex('#501425')),cellStyle:const pw.TextStyle(fontSize:9),
+  headerDecoration:pw.BoxDecoration(color:documentPdfRed),cellStyle:const pw.TextStyle(fontSize:9),
   cellAlignments:alignments,cellPadding:const pw.EdgeInsets.all(6),
 );
 Future<void> _save(pw.Document pdf,String name) async{

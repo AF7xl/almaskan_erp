@@ -135,7 +135,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     return Card(child:ExpansionTile(
       key:PageStorageKey('invoice-${row['id']}'),
       title:Text('${row['invoice_number']??'Draft'} · ${row['subject']}',style:Theme.of(context).textTheme.titleMedium),
-      subtitle:Text('${row['quote_number']} · ${credit!=null?'fully credited':row['status']} · AED ${quoteMoney(_fils(row['total_fils']))}'),
+      subtitle:Text('${row['quote_number']} · ${credit!=null?'fully credited':draft?'draft':'saved'} · AED ${quoteMoney(_fils(row['total_fils']))}'),
       childrenPadding:const EdgeInsets.all(20),
       children:[
         if(credit!=null)Text('Full credit: ${credit['credit_number']} · ${credit['reason']}'),
@@ -150,7 +150,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
         const SizedBox(height:8),
         Wrap(spacing:8,runSpacing:8,children:[
           if(draft)...[
-            OutlinedButton(onPressed:busy?null:()=>edit(row:row),child:const Text('Edit / refresh calculation')),
+            OutlinedButton(onPressed:busy?null:()=>edit(row:row),child:const Text('Open incomplete save')),
 
           ]else ...[
             OutlinedButton.icon(onPressed:busy?null:()=>showCommercialPreview(context,CommercialDocument(row,invoice:true),saved:true),icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
@@ -169,7 +169,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     final all=rows.where((r)=>r['kind']==widget.kind).toList();
     final visible=filterDocuments(all,search.text,statusFilter,searchable:(r)=>'${r['invoice_number']??''} ${r['quote_number']??''} ${r['subject']}',state:(r)=>credits.any((c)=>c['invoice_id']==r['id'])?'credited':r['status'].toString());
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      DocumentRegisterToolbar(title:'${invoiceLabel(widget.kind)} register',description:'Review drafts, issued invoices and credited documents.',createLabel:'New ${invoiceLabel(widget.kind).toLowerCase()}',total:all.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'All documents','draft':'Draft','issued':'Issued','credited':'Fully credited'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>edit(),disabled:busy),
+      DocumentRegisterToolbar(title:'${invoiceLabel(widget.kind)} register',description:'Review saved invoices, incomplete saves and credited documents.',createLabel:'New ${invoiceLabel(widget.kind).toLowerCase()}',total:all.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'All documents','draft':'Draft','issued':'Saved','credited':'Fully credited'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>edit(),disabled:busy),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
       if(busy)const LinearProgressIndicator(),
       const SizedBox(height:16),
@@ -445,10 +445,18 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
     if(charges==null||net==null||vat==null||net<=0||subject.text.trim().isEmpty||subject.text.trim().length>250){
       setState(()=>error='Enter a valid positive invoice amount and subject.');return;
     }
+    Map<String,dynamic> liveContext={};
+    if(widget.draftSaver==null){
+      setState(()=>busy=true);
+      try{liveContext=await currentDocumentContext(widget.companyId,widget.projectId);}
+      catch(_){if(mounted)setState(()=>error='Could not load current document details for preview.');return;}
+      finally{if(mounted)setState(()=>busy=false);}
+      if(!mounted)return;
+    }
     await showCommercialPreview(context,CommercialDocument({
       ...payload,'kind':widget.kind,'quote_number':widget.quote['quote_number'],
       'company_snapshot':widget.quote['company_snapshot']??{},'customer_snapshot':widget.quote['customer_snapshot']??{'name':widget.customerLabel},'project_snapshot':widget.quote['project_snapshot']??{'name':widget.projectLabel},
-      'created_at':DateTime.now().toUtc().toIso8601String(),
+      ...liveContext,'created_at':DateTime.now().toUtc().toIso8601String(),
       'lines':[for(var i=0;i<items.length;i++){...items[i].line,'charge_fils':charges[i],'line_vat_fils':roundRatio(BigInt.from(charges[i])*BigInt.from(5),BigInt.from(100)),'work_percent':mode=='items'?items[i].work.text:null,'billing_mode':mode=='items'?items[i].mode:mode}],
       'net_fils':net,'vat_fils':vat,'total_fils':net+vat,
     },invoice:true));
