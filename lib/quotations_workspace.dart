@@ -5,6 +5,9 @@ import 'quote_math.dart';
 import 'quotation_pdf.dart';
 import 'invoices_workspace.dart';
 import 'service_catalog.dart';
+import 'erp_theme.dart';
+import 'document_editor_shell.dart';
+import 'dart:convert';
 
 typedef QuoteRow=Map<String,dynamic>;
 String _quoteId(){
@@ -15,9 +18,9 @@ String _quoteId(){
   return '${h.substring(0,8)}-${h.substring(8,12)}-${h.substring(12,16)}-${h.substring(16,20)}-${h.substring(20)}';
 }
 class QuotationsWorkspace extends StatefulWidget{
-  const QuotationsWorkspace({super.key,required this.companyId,required this.projectId,required this.kind});
+  const QuotationsWorkspace({super.key,required this.companyId,required this.projectId,required this.kind,this.projectLabel='',this.customerLabel=''});
   final int companyId;
-  final String projectId,kind;
+  final String projectId,kind,projectLabel,customerLabel;
   @override
   State<QuotationsWorkspace> createState()=>_QuotationsWorkspaceState();
 }
@@ -54,13 +57,14 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     if(busy)return;
     setState(()=>busy=true);
     try{
-      final settings=await client.from('erp_company').select('quotation_terms').eq('id',widget.companyId).single();
+      final settings=await client.from('erp_company').select('quotation_terms,legal_name').eq('id',widget.companyId).single();
       final services=await loadServices(widget.companyId,activeOnly:true);
       if(!mounted)return;
-      final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>QuoteEditor(
+      final saved=await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog:true,builder:(_)=>QuoteEditor(
         companyId:widget.companyId,projectId:widget.projectId,kind:widget.kind,
         source:source,revise:revise,defaultTerms:settings['quotation_terms'] as String? ?? '',services:services,
-      ));
+        projectLabel:widget.projectLabel,customerLabel:widget.customerLabel,companyLabel:settings['legal_name'] as String? ?? '',
+      )));
       if(saved==true&&mounted)await load();
     }catch(_){if(mounted)setState((){failed=true;message='Could not open quotation editor.';});}
     finally{if(mounted)setState(()=>busy=false);}
@@ -169,45 +173,75 @@ class _Line{
   void dispose(){desc.dispose();qty.dispose();rate.dispose();}
   QuoteRow get payload=>{'description':desc.text.trim(),'quantity':qty.text.trim(),'rate':rate.text.trim(),'unit':unit};
 }
+/// Draft persistence remains the existing company/project scoped optimistic write.
+typedef QuoteDraftSaver=Future<void> Function(String id,QuoteRow payload);
 class QuoteEditor extends StatefulWidget{
-  const QuoteEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.defaultTerms,this.source,required this.revise,this.services=const []});
+  const QuoteEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.defaultTerms,this.source,required this.revise,this.services=const [],this.projectLabel='',this.customerLabel='',this.companyLabel='',this.draftSaver});
   final int companyId;
-  final String projectId,kind,defaultTerms;
+  final String projectId,kind,defaultTerms,projectLabel,customerLabel,companyLabel;
   final QuoteRow? source;
   final bool revise;
   final List<ServiceRow> services;
+  final QuoteDraftSaver? draftSaver;
   @override
   State<QuoteEditor> createState()=>_QuoteEditorState();
 }
 class _QuoteEditorState extends State<QuoteEditor>{
-  final client=Supabase.instance.client;
   late final String id=widget.source!=null&&!widget.revise?widget.source!['id'] as String:_quoteId();
   late final fields={for(final key in ['subject','attention','introduction','notes','terms'])key:TextEditingController(text:widget.source?[key]?.toString()??(key=='terms'?widget.defaultTerms:''))};
   late final lines=widget.source==null?<_Line>[_Line()]:[for(final item in widget.source!['lines'] as List)_Line(item as Map)];
   late String discountKind=widget.source?['discount_kind'] as String? ?? 'none';
   late final discount=TextEditingController(text:widget.source?['discount_value']?.toString()??'0');
-  bool busy=false;
+  late final String initialPayload;
+  bool busy=false,closing=false;
   String? error;
+  String get label=>widget.kind=='variation'?'variation':'quotation';
+  String get title=>widget.revise?'Revise $label':widget.source==null?'New $label':'Edit $label draft';
   QuoteTotals? get totals=>lines.any((l)=>l.amount==null)?null:calculateQuote(lines.map((l)=>l.amount!).toList(),discountKind,discount.text);
+  QuoteRow get payload=>{for(final e in fields.entries)e.key:e.value.text.trim(),'lines':lines.map((l)=>l.payload).toList(),'discount_kind':discountKind,'discount_value':discountKind=='none'?'0':discount.text.trim()};
+  bool get dirty=>jsonEncode(payload)!=initialPayload;
+  @override
+  void initState(){super.initState();initialPayload=jsonEncode(payload);}
   @override
   void dispose(){for(final c in fields.values){c.dispose();}for(final l in lines){l.dispose();}discount.dispose();super.dispose();}
-  Future<void> save() async {
-    if(busy)return;
+  bool validate(){
     if(totals==null||fields['subject']!.text.trim().isEmpty||fields['subject']!.text.trim().length>250||lines.any((l)=>l.desc.text.trim().isEmpty||l.desc.text.trim().length>1500)){
-      setState(()=>error='Enter a subject, valid quantities, rates, descriptions and discount.');return;
+      setState(()=>error='Enter a subject, valid quantities, rates, descriptions and discount.');return false;
     }
-    final payload=<String,dynamic>{for(final e in fields.entries)e.key:e.value.text.trim(),'lines':lines.map((l)=>l.payload).toList(),'discount_kind':discountKind,'discount_value':discountKind=='none'?'0':discount.text.trim()};
+    return true;
+  }
+  Future<void> save() async {
+    if(busy||closing||!validate())return;
+    final values=payload;
     setState((){busy=true;error=null;});
     try{
-      if(widget.source!=null&&!widget.revise){
-        await client.from('erp_quotes').update(payload).eq('company_id',widget.companyId).eq('project_id',widget.projectId).eq('id',id).eq('version',widget.source!['version'] as int).eq('status','draft').select('id').single();
+      if(widget.draftSaver!=null){
+        await widget.draftSaver!(id,values);
       }else{
-        final exists=await client.from('erp_quotes').select('id').eq('company_id',widget.companyId).eq('id',id).maybeSingle();
-        if(exists==null)await client.from('erp_quotes').insert({...payload,'id':id,'company_id':widget.companyId,'project_id':widget.projectId,'kind':widget.kind,if(widget.revise)'previous_id':widget.source!['id']}).select('id').single();
+        final client=Supabase.instance.client;
+        if(widget.source!=null&&!widget.revise){
+          await client.from('erp_quotes').update(values).eq('company_id',widget.companyId).eq('project_id',widget.projectId).eq('id',id).eq('version',widget.source!['version'] as int).eq('status','draft').select('id').single();
+        }else{
+          final exists=await client.from('erp_quotes').select('id').eq('company_id',widget.companyId).eq('id',id).maybeSingle();
+          if(exists==null)await client.from('erp_quotes').insert({...values,'id':id,'company_id':widget.companyId,'project_id':widget.projectId,'kind':widget.kind,if(widget.revise)'previous_id':widget.source!['id']}).select('id').single();
+        }
       }
       if(mounted)Navigator.pop(context,true);
     }catch(_){if(mounted)setState(()=>error='Save not confirmed. Retry or close and refresh; a newer version may exist.');}
     finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> cancel() async{
+    if(busy||closing)return;
+    if(!dirty){Navigator.pop(context,false);return;}
+    setState(()=>closing=true);
+    final discard=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
+      title:const Text('Discard unsaved changes?'),
+      content:const Text('Your changes to this draft have not been saved.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Keep editing')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Discard'))],
+    ));
+    if(!mounted)return;
+    setState(()=>closing=false);
+    if(discard==true)Navigator.pop(context,false);
   }
   Future<void> pickService(_Line line) async{
     final service=await showDialog<ServiceRow>(context:context,builder:(_)=>ServicePicker(services:widget.services));
@@ -216,52 +250,170 @@ class _QuoteEditorState extends State<QuoteEditor>{
       line.desc.text=service['description'].toString();
       line.unit=service['unit'] as String;
       line.rate.text=serviceRateText(service);
-      if((line.unit=='NOS'||line.unit=='L/S')&&(decimalScaled(line.qty.text,3)??0)%1000!=0){line.qty.text='1';}
     });
   }
-  Widget field(TextEditingController c,String label,{bool numeric=false,int maxLines=1})=>Padding(padding:const EdgeInsets.only(top:10),child:TextField(controller:c,enabled:!busy,maxLines:maxLines,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState((){})));
-  @override
-  Widget build(BuildContext context){
+  void addLine()=>setState(()=>lines.add(_Line()));
+  void duplicateLine(int i)=>setState(()=>lines.insert(i+1,_Line(lines[i].payload)));
+  void removeLine(int i){
+    final removed=lines[i];
+    setState(()=>lines.removeAt(i));
+    // Dispose after the removed TextFields have been unmounted.
+    WidgetsBinding.instance.addPostFrameCallback((_)=>removed.dispose());
+  }
+  Widget field(TextEditingController c,String label,{bool numeric=false,int maxLines=1,Key? key})=>TextField(
+    key:key,controller:c,enabled:!busy,maxLines:maxLines,
+    keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,
+    decoration:InputDecoration(labelText:label,alignLabelWithHint:maxLines>1),onChanged:(_)=>setState((){}),
+  );
+  Widget section(String heading,String detail,Widget child)=>EditorPanel(title:heading,description:detail,child:child);
+  Widget details()=>section('Document details','Set the subject and customer-facing introduction.',Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(widget.revise)const Padding(padding:EdgeInsets.only(bottom:16),child:Text('The original version is retained. A revision number is assigned when the new version is issued.')),
+    if(widget.projectLabel.isNotEmpty||widget.customerLabel.isNotEmpty)...[
+      Wrap(spacing:24,runSpacing:12,children:[
+        if(widget.projectLabel.isNotEmpty)info('PROJECT',widget.projectLabel),
+        if(widget.customerLabel.isNotEmpty)info('CUSTOMER',widget.customerLabel),
+      ]),
+      const SizedBox(height:20),
+    ],
+    LayoutBuilder(builder:(context,c){
+      final subject=field(fields['subject']!,'Subject *',key:const ValueKey('quote-subject'));
+      final attention=field(fields['attention']!,'Kind attention');
+      if(c.maxWidth<560)return Column(children:[subject,const SizedBox(height:16),attention]);
+      return Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(flex:3,child:subject),const SizedBox(width:16),Expanded(flex:2,child:attention)]);
+    }),
+    const SizedBox(height:16),
+    field(fields['introduction']!,'Introduction',maxLines:3),
+  ]));
+  Widget info(String caption,String value)=>Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+    Text(caption,style:const TextStyle(fontSize:10,fontWeight:FontWeight.w700,letterSpacing:0.8,color:ErpStyle.muted)),
+    const SizedBox(height:5),Text(value,style:const TextStyle(fontWeight:FontWeight.w700)),
+  ]);
+  Widget unitField(_Line line)=>InputDecorator(
+    decoration:const InputDecoration(labelText:'Unit'),
+    child:DropdownButtonHideUnderline(child:DropdownButton<String>(
+      value:line.unit,isDense:true,isExpanded:true,
+      items:serviceUnits.map((u)=>DropdownMenuItem(value:u,child:Text(u))).toList(),
+      onChanged:busy?null:(v)=>setState(()=>line.unit=v!),
+    )),
+  );
+  Widget lineActions(int i)=>Row(mainAxisSize:MainAxisSize.min,children:[
+    IconButton(tooltip:'Duplicate item ${i+1}',onPressed:busy||lines.length>=200?null:()=>duplicateLine(i),icon:const Icon(Icons.copy_outlined,size:19)),
+    IconButton(tooltip:'Remove item ${i+1}',onPressed:busy||lines.length==1?null:()=>removeLine(i),icon:const Icon(Icons.delete_outline,size:20)),
+  ]);
+  Widget amount(_Line line)=>Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
+    const Text('AMOUNT',style:TextStyle(fontSize:10,fontWeight:FontWeight.w700,color:ErpStyle.muted)),
+    const SizedBox(height:5),
+    Text(line.amount==null?'Invalid':'AED ${quoteMoney(line.amount!)}',textAlign:TextAlign.right,style:TextStyle(fontWeight:FontWeight.w700,color:line.amount==null?Colors.red:ErpStyle.ink)),
+  ]);
+  Widget lineRow(int i,bool wide){
+    final line=lines[i];
+    final description=Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      field(line.desc,'Description *',maxLines:3,key:ObjectKey(line.desc)),
+      if(widget.services.isNotEmpty)TextButton.icon(onPressed:busy?null:()=>pickService(line),icon:const Icon(Icons.search,size:17),label:const Text('Choose saved service')),
+    ]);
+    final quantity=field(line.qty,'Qty',numeric:true,key:ObjectKey(line.qty));
+    final rate=field(line.rate,'Rate AED',numeric:true,key:ObjectKey(line.rate));
+    return Container(key:ObjectKey(line),padding:const EdgeInsets.symmetric(vertical:16),decoration:const BoxDecoration(border:Border(bottom:BorderSide(color:ErpStyle.line))),
+      child:wide?Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        SizedBox(width:32,child:Padding(padding:const EdgeInsets.only(top:17),child:Text('${i+1}',style:const TextStyle(color:ErpStyle.muted,fontWeight:FontWeight.w700)))),
+        Expanded(child:description),const SizedBox(width:12),
+        SizedBox(width:88,child:quantity),const SizedBox(width:10),
+        SizedBox(width:88,child:unitField(line)),const SizedBox(width:10),
+        SizedBox(width:112,child:rate),const SizedBox(width:12),
+        SizedBox(width:120,child:Padding(padding:const EdgeInsets.only(top:8),child:amount(line))),
+        lineActions(i),
+      ]):Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Row(children:[Expanded(child:Text('Item ${i+1}',style:const TextStyle(fontWeight:FontWeight.w700))),lineActions(i)]),
+        const SizedBox(height:8),description,const SizedBox(height:12),
+        LayoutBuilder(builder:(context,c){
+          if(c.maxWidth<340)return Column(children:[Row(children:[Expanded(child:quantity),const SizedBox(width:12),Expanded(child:unitField(line))]),const SizedBox(height:12),rate]);
+          return Row(children:[Expanded(child:quantity),const SizedBox(width:12),Expanded(child:unitField(line)),const SizedBox(width:12),Expanded(child:rate)]);
+        }),
+        const SizedBox(height:12),amount(line),
+      ]),
+    );
+  }
+  Widget items()=>section('Line items','Choose a saved service or enter a custom description. Rates are editable for this document.',LayoutBuilder(builder:(context,c){
+    final wide=c.maxWidth>=760;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(wide)Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:10),decoration:BoxDecoration(color:const Color(0xFFF4F3F6),borderRadius:BorderRadius.circular(8)),child:const Text('WORK DESCRIPTION     /     QUANTITY     /     UNIT     /     RATE     /     AMOUNT',style:TextStyle(fontSize:11,color:ErpStyle.muted,fontWeight:FontWeight.w700))),
+      for(var i=0;i<lines.length;i++)lineRow(i,wide),
+      const SizedBox(height:16),
+      Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:8,runSpacing:8,children:[
+        OutlinedButton.icon(onPressed:busy||lines.length>=200?null:addLine,icon:const Icon(Icons.add),label:const Text('Add item')),
+        Text('${lines.length} / 200 items',style:Theme.of(context).textTheme.bodySmall),
+      ]),
+    ]);
+  }));
+  Widget notes()=>section('Notes & terms','Optional notes and the terms included in the document.',Column(children:[
+    field(fields['notes']!,'Notes',maxLines:3),
+    const SizedBox(height:16),
+    field(fields['terms']!,'Terms & conditions',maxLines:5),
+  ]));
+  Widget totalLine(String name,int value)=>Padding(padding:const EdgeInsets.symmetric(vertical:7),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Expanded(child:Text(name)),const SizedBox(width:8),Flexible(child:Text('AED ${quoteMoney(value)}',textAlign:TextAlign.right,style:const TextStyle(fontWeight:FontWeight.w700))),
+  ]));
+  Widget summary(){
     final t=totals;
-    return PopScope(canPop:!busy,child:AlertDialog(
-      title:Text(widget.revise?'Revise quotation':widget.source==null?'New quotation':'Edit draft'),
-      content:SizedBox(width:800,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
-        if(widget.revise)const Text('The original version will be retained. A revision number is assigned on issue.'),
-        field(fields['subject']!,'Subject'),
-        field(fields['attention']!,'Kind attention'),
-        field(fields['introduction']!,'Introduction',maxLines:3),
-        const SizedBox(height:16),
-        for(var i=0;i<lines.length;i++)Card(key:ObjectKey(lines[i]),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Row(children:[Expanded(child:Text('Item ${i+1}')),IconButton(onPressed:busy||lines.length==1?null:(){setState((){lines.removeAt(i).dispose();});},icon:const Icon(Icons.delete_outline))]),
-          if(widget.services.isNotEmpty)Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:busy?null:()=>pickService(lines[i]),icon:const Icon(Icons.list_alt),label:const Text('Choose saved service'))),
-          field(lines[i].desc,'Description',maxLines:3),
-          Wrap(spacing:12,runSpacing:8,children:[
-            SizedBox(width:116,child:field(lines[i].qty,'Quantity',numeric:true)),
-            SizedBox(width:110,child:DropdownButton<String>(isExpanded:true,value:lines[i].unit,items:const ['SQM','RM','NOS','L/S'].map((u)=>DropdownMenuItem(value:u,child:Text(u))).toList(),onChanged:busy?null:(v)=>setState(()=>lines[i].unit=v!))),
-            SizedBox(width:130,child:field(lines[i].rate,'Rate AED',numeric:true)),
-          ]),
-          Text('Amount: ${lines[i].amount==null?'Invalid':'AED ${quoteMoney(lines[i].amount!)}'}'),
-        ]))),
-        OutlinedButton.icon(onPressed:busy||lines.length>=200?null:()=>setState(()=>lines.add(_Line())),icon:const Icon(Icons.add),label:const Text('Add item')),
+    return section('Quotation summary','Live calculation · AED',Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      DropdownButtonFormField<String>(value:discountKind,decoration:const InputDecoration(labelText:'Discount'),items:const [
+        DropdownMenuItem(value:'none',child:Text('No discount')),DropdownMenuItem(value:'amount',child:Text('Fixed amount')),DropdownMenuItem(value:'percent',child:Text('Percentage')),
+      ],onChanged:busy?null:(v)=>setState(()=>discountKind=v!)),
+      if(discountKind!='none')...[
         const SizedBox(height:12),
-        DropdownButtonFormField<String>(value:discountKind,decoration:const InputDecoration(labelText:'Discount'),items:const [
-          DropdownMenuItem(value:'none',child:Text('No discount')),DropdownMenuItem(value:'amount',child:Text('Fixed amount')),DropdownMenuItem(value:'percent',child:Text('Percentage')),
-        ],onChanged:busy?null:(v)=>setState(()=>discountKind=v!)),
-        if(discountKind!='none')field(discount,discountKind=='amount'?'Discount AED':'Discount %',numeric:true),
-        field(fields['notes']!,'Notes',maxLines:3),
-        field(fields['terms']!,'Terms & conditions',maxLines:4),
-        const SizedBox(height:16),
-        if(t==null)const Text('Invalid calculation',style:TextStyle(color:Colors.red))
-        else ...[
-          for(final pair in [('Subtotal',t.subtotal),('Discount',t.discount),('Taxable amount',t.net),('VAT (5%)',t.vat),('Total AED',t.total)])
-            Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(children:[Expanded(child:Text(pair.$1)),Text(quoteMoney(pair.$2),style:const TextStyle(fontWeight:FontWeight.bold))])),
-          Text(amountWords(t.total)),
-        ],
-        if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
+        field(discount,discountKind=='amount'?'Discount AED':'Discount %',numeric:true,key:const ValueKey('quote-discount')),
+      ],
+      const SizedBox(height:16),const Divider(),const SizedBox(height:8),
+      if(t==null)const Text('Check quantity, rate and discount values.',style:TextStyle(color:Colors.red))
+      else...[
+        totalLine('Subtotal',t.subtotal),totalLine('Discount',t.discount),totalLine('Taxable amount',t.net),totalLine('VAT (5%)',t.vat),
+        const SizedBox(height:12),
+        Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFF5EAED),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('TOTAL INCLUDING VAT',style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,color:ErpStyle.brand)),
+          const SizedBox(height:8),Text('AED ${quoteMoney(t.total)}',key:const ValueKey('quote-total'),style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900,color:ErpStyle.brand)),
+          const SizedBox(height:8),Text(amountWords(t.total),style:const TextStyle(fontSize:12,color:ErpStyle.muted)),
+        ])),
+      ],
+      const SizedBox(height:16),
+      const Text('Save a draft first. Issue the document and export the official PDF from the project quotation list.',style:TextStyle(fontSize:12,color:ErpStyle.muted)),
+    ]));
+  }
+  Future<void> review() async{
+    if(busy||!validate())return;
+    final t=totals!;
+    await showDialog<void>(context:context,builder:(context)=>AlertDialog(
+      title:const Text('Draft review'),
+      content:SizedBox(width:720,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+        const Text('UNISSUED · Review only',style:TextStyle(color:ErpStyle.muted,fontWeight:FontWeight.w700)),
+        const SizedBox(height:16),Text(fields['subject']!.text,style:Theme.of(context).textTheme.titleLarge),
+        if(widget.companyLabel.isNotEmpty)Text(widget.companyLabel),
+        if(widget.projectLabel.isNotEmpty)Text(widget.projectLabel),
+        if(widget.customerLabel.isNotEmpty)Text(widget.customerLabel),
+        const SizedBox(height:12),
+        if(fields['attention']!.text.trim().isNotEmpty)Text('Attention: ${fields['attention']!.text}'),
+        if(fields['introduction']!.text.trim().isNotEmpty)Text(fields['introduction']!.text),
+        for(var i=0;i<lines.length;i++)Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('${i+1}. ${lines[i].desc.text}',style:const TextStyle(fontWeight:FontWeight.w700)),
+          Text('${lines[i].qty.text} ${lines[i].unit} × AED ${lines[i].rate.text} = AED ${quoteMoney(lines[i].amount!)}'),
+        ])),
+        const Divider(),totalLine('Subtotal',t.subtotal),totalLine('Discount',t.discount),totalLine('VAT (5%)',t.vat),totalLine('Total',t.total),
+        if(fields['notes']!.text.trim().isNotEmpty)...[const SizedBox(height:12),const Text('Notes',style:TextStyle(fontWeight:FontWeight.bold)),Text(fields['notes']!.text)],
+        if(fields['terms']!.text.trim().isNotEmpty)...[const SizedBox(height:12),const Text('Terms',style:TextStyle(fontWeight:FontWeight.bold)),Text(fields['terms']!.text)],
       ]))),
-      actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:busy?null:save,child:Text(busy?'Saving…':'Save draft'))],
+      actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Back to editing'))],
     ));
   }
+  @override
+  Widget build(BuildContext context)=>PopScope(
+    canPop:false,onPopInvokedWithResult:(didPop,result){if(!didPop)cancel();},
+    child:DocumentEditorShell(
+      title:title,subtitle:widget.companyLabel,
+      busy:busy,dirty:dirty,onCancel:cancel,onReview:review,onSave:save,
+      error:error,
+      main:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[details(),const SizedBox(height:20),items(),const SizedBox(height:20),notes()]),
+      summary:summary(),
+    ),
+  );
 }
 
 class VariationLpoEditor extends StatefulWidget{

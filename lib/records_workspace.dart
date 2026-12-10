@@ -116,7 +116,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
         ]),
         const SizedBox(height:14),
         if(activeTab=='Drawings & documents') PrivateFilesPanel(key:ValueKey(id),companyId:companyId,projectId:id)
-        else if(activeTab=='Quotations'||activeTab=='Variations') QuotationsWorkspace(key:ValueKey('$id-$activeTab'),companyId:companyId,projectId:id,kind:activeTab=='Quotations'?'quotation':'variation')
+        else if(activeTab=='Quotations'||activeTab=='Variations') QuotationsWorkspace(key:ValueKey('$id-$activeTab'),companyId:companyId,projectId:id,kind:activeTab=='Quotations'?'quotation':'variation',projectLabel:'${row['project_number']} · ${row['name']}',customerLabel:customerName(row['customer_id']))
         else if(activeTab=='Invoices'||activeTab=='Tax invoices') InvoicesWorkspace(key:ValueKey('$id-$activeTab'),companyId:companyId,projectId:id,kind:activeTab=='Invoices'?'invoice':'tax_invoice')
         else if(activeTab=='Payments') PaymentsWorkspace(key:ValueKey('$id-payments'),companyId:companyId,projectId:id,customerId:row['customer_id'] as String)
         else if(activeTab=='Material expenses') ExpensesWorkspace(key:ValueKey('$id-material'),companyId:companyId,projectId:id)
