@@ -134,10 +134,11 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     final credit=credits.where((c)=>c['invoice_id']==row['id']).firstOrNull;
     return Card(child:ExpansionTile(
       key:PageStorageKey('invoice-${row['id']}'),
-      title:Text('${row['invoice_number']??'Draft'} · ${row['subject']}',style:Theme.of(context).textTheme.titleMedium),
-      subtitle:Text('${row['quote_number']} · ${credit!=null?'fully credited':draft?'draft':'saved'} · AED ${quoteMoney(_fils(row['total_fils']))}'),
+      title:InvoiceCardHeading(row:row,credited:credit!=null),
+      subtitle:InvoiceCardMetadata(row:row),
       childrenPadding:const EdgeInsets.all(20),
       children:[
+        if((row['subject']?.toString().trim()??'').isNotEmpty)Align(alignment:Alignment.centerLeft,child:Padding(padding:const EdgeInsets.only(bottom:12),child:Text('Subject: ${row['subject']}'))),
         if(credit!=null)Text('Full credit: ${credit['credit_number']} · ${credit['reason']}'),
         for(final item in row['lines'] as List)
           ListTile(contentPadding:EdgeInsets.zero,title:Text(item['description'].toString()),subtitle:Text(
@@ -176,6 +177,44 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
       if(visible.isEmpty)EditorPanel(title:all.isEmpty?'No invoices yet':'No matching invoices',child:Text(all.isEmpty?'Create an invoice from an approved quotation or variation.':'Try another search or status filter.'))
       else for(final row in visible)invoiceCard(row),
     ]);
+  }
+}
+
+class InvoiceCardHeading extends StatelessWidget{
+  const InvoiceCardHeading({super.key,required this.row,this.credited=false});
+  final InvoiceRow row;
+  final bool credited;
+  @override
+  Widget build(BuildContext context){
+    final draft=row['status']=='draft';
+    final status=credited?'Fully credited':draft?'Incomplete save':'Saved';
+    final color=credited?const Color(0xFF8A4545):draft?ErpStyle.muted:const Color(0xFF176D54);
+    return Wrap(spacing:14,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+      Text(row['invoice_number']?.toString()??'Draft',style:Theme.of(context).textTheme.titleMedium),
+      Text('AED ${quoteMoney(_fils(row['total_fils']))}',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:ErpStyle.brand)),
+      Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),decoration:BoxDecoration(color:color.withValues(alpha:.10),borderRadius:BorderRadius.circular(8)),child:Text(status,style:TextStyle(color:color,fontSize:12,fontWeight:FontWeight.w700))),
+    ]);
+  }
+}
+class InvoiceCardMetadata extends StatelessWidget{
+  const InvoiceCardMetadata({super.key,required this.row});
+  final InvoiceRow row;
+  @override
+  Widget build(BuildContext context){
+    final saved=row['issued_at']!=null;
+    final date=docDate(row['issued_at']??row['created_at']);
+    final reference=row['quote_number']?.toString()??'';
+    final billing=switch(row['billing_mode']){
+      'full'=>'Full remaining value',
+      'installment'=>'${row['installment_percent']}% installment',
+      'items'=>'Item-wise billing',
+      _=>'',
+    };
+    return Padding(padding:const EdgeInsets.only(top:6),child:Text([
+      if(date.isNotEmpty)'${saved?'Saved':'Created'} $date',
+      if(reference.isNotEmpty)reference,
+      if(billing.isNotEmpty)billing,
+    ].join(' · '),style:Theme.of(context).textTheme.bodySmall));
   }
 }
 
