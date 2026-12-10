@@ -41,7 +41,7 @@ class DocumentEditorShell extends StatelessWidget{
           Text(dirty?'Unsaved changes':idleLabel,style:const TextStyle(color:ErpStyle.muted,fontSize:12)),
           Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
             TextButton(onPressed:busy?null:onCancel,child:const Text('Cancel')),
-            if(onReview!=null)OutlinedButton.icon(onPressed:busy?null:onReview,icon:const Icon(Icons.visibility_outlined,size:18),label:const Text('Review')),
+            if(onReview!=null)OutlinedButton.icon(onPressed:busy?null:onReview,icon:const Icon(Icons.visibility_outlined,size:18),label:const Text('Preview')),
             FilledButton.icon(onPressed:busy?null:onSave,icon:const Icon(Icons.save_outlined,size:18),label:Text(busy?'Saving…':saveLabel)),
           ]),
         ]),

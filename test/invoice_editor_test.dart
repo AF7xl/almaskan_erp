@@ -33,10 +33,10 @@ void main(){
     final manual=find.byKey(const ValueKey('invoice-manual-0'));
     await tester.ensureVisible(manual);await tester.enterText(manual,'10');await tester.pumpAndSettle();
     expect(find.text('AED 10.50'),findsOneWidget);
-    await tester.tap(find.text('Review'));await tester.pumpAndSettle();
-    expect(find.text('UNISSUED · Review only'),findsOneWidget);
+    await tester.tap(find.text('Preview'));await tester.pumpAndSettle();
+    expect(find.text('Preview · number assigned when saved'),findsOneWidget);
     await tester.tap(find.text('Back to editing'));await tester.pumpAndSettle();
-    await tester.tap(find.text('Save draft'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));await tester.pumpAndSettle();
     expect(result,true);
     expect(saved!['billing_mode'],'items');
     expect((saved!['inputs'] as List).single,{'line_no':1,'mode':'display','work_percent':'50','charge_fils':1000});
@@ -54,7 +54,7 @@ void main(){
     await tester.ensureVisible(find.text('Installment percentage'));await tester.tap(find.text('Installment percentage'));await tester.pumpAndSettle();
     final percent=find.byKey(const ValueKey('invoice-installment'));
     await tester.ensureVisible(percent);await tester.enterText(percent,'90');await tester.pumpAndSettle();
-    await tester.tap(find.text('Save draft'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));await tester.pumpAndSettle();
     expect(saves,0);expect(find.text('Enter a valid positive invoice amount within remaining contract value.'),findsOneWidget);
     await tester.tap(find.text('Cancel'));await tester.pumpAndSettle();
     expect(find.text('Discard unsaved changes?'),findsOneWidget);

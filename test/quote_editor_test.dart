@@ -35,10 +35,10 @@ void main(){
     expect(find.text('2 / 200 items'),findsOneWidget);
     await tester.ensureVisible(find.byTooltip('Remove item 2'));
     await tester.tap(find.byTooltip('Remove item 2'));await tester.pumpAndSettle();
-    await tester.tap(find.text('Review'));await tester.pumpAndSettle();
-    expect(find.text('UNISSUED · Review only'),findsOneWidget);
+    await tester.tap(find.text('Preview'));await tester.pumpAndSettle();
+    expect(find.text('Preview · number assigned when saved'),findsOneWidget);
     await tester.tap(find.text('Back to editing'));await tester.pumpAndSettle();
-    await tester.tap(find.text('Save draft'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));await tester.pumpAndSettle();
     expect(result,true);
     expect((saved!['lines'] as List).single['rate'],'60');
     expect((saved!['lines'] as List).single['quantity'],'100');

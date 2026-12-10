@@ -8,6 +8,8 @@ import 'service_catalog.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_register.dart';
+import 'commercial_document_format.dart';
+import 'save_commercial_document.dart';
 import 'dart:convert';
 
 typedef QuoteRow=Map<String,dynamic>;
@@ -77,8 +79,8 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
   Future<void> transition(QuoteRow row,String status) async {
     if(busy)return;
     final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
-      title:Text(status=='issued'?'Issue quotation?':status=='approved'?'Confirm customer approval?':'Mark rejected?'),
-      content:Text(status=='issued'?'A number will be assigned and the issued content will become read-only. Future changes require a revision.':'Confirm the customer decision for this quotation version.'),
+      title:Text(status=='approved'?'Confirm customer approval?':'Mark rejected?'),
+      content:const Text('Confirm the customer decision for this quotation version.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Confirm'))],
     ));
     if(ok!=true||!mounted)return;
@@ -101,7 +103,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     setState(()=>busy=true);
     try{
       final saved=await openInvoiceEditor(context,companyId:widget.companyId,projectId:widget.projectId,kind:kind,quote:row,projectLabel:widget.projectLabel,customerLabel:widget.customerLabel);
-      if(saved&&mounted)setState((){failed=false;message='Invoice draft saved. Review it in the project invoice tab.';});
+      if(saved&&mounted)setState((){failed=false;message='Check the invoice in the project invoice tab.';});
     }catch(_){if(mounted)setState((){failed=true;message='Could not open invoice conversion.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -142,8 +144,9 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
         Wrap(spacing:8,runSpacing:8,children:[
           if(draft)...[
             OutlinedButton(onPressed:busy?null:()=>editor(source:row),child:const Text('Edit')),
-            FilledButton(onPressed:busy?null:()=>transition(row,'issued'),child:const Text('Issue')),
+
           ]else...[
+            OutlinedButton.icon(onPressed:busy?null:()=>showCommercialPreview(context,CommercialDocument(row,invoice:false),saved:true),icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
             OutlinedButton.icon(onPressed:busy?null:()=>download(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('PDF')),
             if(current)OutlinedButton(onPressed:busy?null:()=>editor(source:row,revise:true),child:const Text('Revise')),
             if(current&&row['status']=='issued')...[
@@ -259,7 +262,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   @override
   void dispose(){for(final c in fields.values){c.dispose();}for(final l in lines){l.dispose();}discount.dispose();super.dispose();}
   bool validate(){
-    if(totals==null||fields['subject']!.text.trim().isEmpty||fields['subject']!.text.trim().length>250||lines.any((l)=>l.desc.text.trim().isEmpty||l.desc.text.trim().length>1500)){
+    if(totals==null||totals!.net<=0||fields['subject']!.text.trim().isEmpty||fields['subject']!.text.trim().length>250||lines.any((l)=>l.desc.text.trim().isEmpty||l.desc.text.trim().length>1500)){
       setState(()=>error='Enter a subject, valid quantities, rates, descriptions and discount.');return false;
     }
     return true;
@@ -272,16 +275,15 @@ class _QuoteEditorState extends State<QuoteEditor>{
       if(widget.draftSaver!=null){
         await widget.draftSaver!(id,values);
       }else{
-        final client=Supabase.instance.client;
-        if(widget.source!=null&&!widget.revise){
-          await client.from('erp_quotes').update(values).eq('company_id',widget.companyId).eq('project_id',widget.projectId).eq('id',id).eq('version',widget.source!['version'] as int).eq('status','draft').select('id').single();
-        }else{
-          final exists=await client.from('erp_quotes').select('id').eq('company_id',widget.companyId).eq('id',id).maybeSingle();
-          if(exists==null)await client.from('erp_quotes').insert({...values,'id':id,'company_id':widget.companyId,'project_id':widget.projectId,'kind':widget.kind,if(widget.revise)'previous_id':widget.source!['id']}).select('id').single();
-        }
+        await saveCommercialDocument(table:'erp_quotes',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'kind':widget.kind,if(widget.revise)'previous_id':widget.source!['id']},expectedVersion:widget.source!=null&&!widget.revise?widget.source!['version'] as int:null,expectedNet:totals!.net,expectedVat:totals!.vat);
       }
       if(mounted)Navigator.pop(context,true);
-    }catch(_){if(mounted)setState(()=>error='Save not confirmed. Retry or close and refresh; a newer version may exist.');}
+    }catch(_){
+      if(mounted){
+        await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Refresh the document register before trying again. If a draft was saved, reopen it to complete the save. If already finalized, use the existing document.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
+        if(mounted)Navigator.pop(context,true);
+      }
+    }
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> cancel() async{
@@ -321,7 +323,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   );
   Widget section(String heading,String detail,Widget child)=>EditorPanel(title:heading,description:detail,child:child);
   Widget details()=>section('Document details','Set the subject and customer-facing introduction.',Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    if(widget.revise)const Padding(padding:EdgeInsets.only(bottom:16),child:Text('The original version is retained. A revision number is assigned when the new version is issued.')),
+    if(widget.revise)const Padding(padding:EdgeInsets.only(bottom:16),child:Text('The original version is retained. A revision number is assigned when the new version is saved.')),
     if(widget.projectLabel.isNotEmpty||widget.customerLabel.isNotEmpty)...[
       Wrap(spacing:24,runSpacing:12,children:[
         if(widget.projectLabel.isNotEmpty)info('PROJECT',widget.projectLabel),
@@ -429,40 +431,25 @@ class _QuoteEditorState extends State<QuoteEditor>{
         ])),
       ],
       const SizedBox(height:16),
-      const Text('Save a draft first. Issue the document and export the official PDF from the project quotation list.',style:TextStyle(fontSize:12,color:ErpStyle.muted)),
+      const Text('Save creates a numbered quotation immediately. Customer approval remains separate.',style:TextStyle(fontSize:12,color:ErpStyle.muted)),
     ]));
   }
   Future<void> review() async{
     if(busy||!validate())return;
     final t=totals!;
-    await showDialog<void>(context:context,builder:(context)=>AlertDialog(
-      title:const Text('Draft review'),
-      content:SizedBox(width:720,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
-        const Text('UNISSUED · Review only',style:TextStyle(color:ErpStyle.muted,fontWeight:FontWeight.w700)),
-        const SizedBox(height:16),Text(fields['subject']!.text,style:Theme.of(context).textTheme.titleLarge),
-        if(widget.companyLabel.isNotEmpty)Text(widget.companyLabel),
-        if(widget.projectLabel.isNotEmpty)Text(widget.projectLabel),
-        if(widget.customerLabel.isNotEmpty)Text(widget.customerLabel),
-        const SizedBox(height:12),
-        if(fields['attention']!.text.trim().isNotEmpty)Text('Attention: ${fields['attention']!.text}'),
-        if(fields['introduction']!.text.trim().isNotEmpty)Text(fields['introduction']!.text),
-        for(var i=0;i<lines.length;i++)Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('${i+1}. ${lines[i].desc.text}',style:const TextStyle(fontWeight:FontWeight.w700)),
-          Text('${lines[i].qty.text} ${lines[i].unit} × AED ${lines[i].rate.text} = AED ${quoteMoney(lines[i].amount!)}'),
-        ])),
-        const Divider(),totalLine('Subtotal',t.subtotal),totalLine('Discount',t.discount),totalLine('VAT (5%)',t.vat),totalLine('Total',t.total),
-        if(fields['notes']!.text.trim().isNotEmpty)...[const SizedBox(height:12),const Text('Notes',style:TextStyle(fontWeight:FontWeight.bold)),Text(fields['notes']!.text)],
-        if(fields['terms']!.text.trim().isNotEmpty)...[const SizedBox(height:12),const Text('Terms',style:TextStyle(fontWeight:FontWeight.bold)),Text(fields['terms']!.text)],
-      ]))),
-      actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Back to editing'))],
-    ));
+    await showCommercialPreview(context,CommercialDocument({
+      ...payload,'kind':widget.kind,'company_snapshot':widget.source?['company_snapshot']??{'legal_name':widget.companyLabel},'customer_snapshot':widget.source?['customer_snapshot']??{'name':widget.customerLabel},'project_snapshot':widget.source?['project_snapshot']??{'name':widget.projectLabel},
+      'created_at':DateTime.now().toUtc().toIso8601String(),
+      'lines':[for(var i=0;i<lines.length;i++){...lines[i].payload,'line_no':i+1,'rate':num.parse(lines[i].rate.text),'gross_fils':lines[i].amount!}],
+      'subtotal_fils':t.subtotal,'discount_fils':t.discount,'net_fils':t.net,'vat_fils':t.vat,'total_fils':t.total,
+    },invoice:false));
   }
   @override
   Widget build(BuildContext context)=>PopScope(
     canPop:false,onPopInvokedWithResult:(didPop,result){if(!didPop)cancel();},
     child:DocumentEditorShell(
       title:title,subtitle:widget.companyLabel,
-      busy:busy,dirty:dirty,onCancel:cancel,onReview:review,onSave:save,
+      busy:busy,dirty:dirty,onCancel:cancel,onReview:review,onSave:save,saveLabel:'Save',idleLabel:'Not saved',
       error:error,
       main:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[details(),const SizedBox(height:20),items(),const SizedBox(height:20),notes()]),
       summary:summary(),

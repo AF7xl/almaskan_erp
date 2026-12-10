@@ -9,6 +9,8 @@ import 'correction_editor.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_register.dart';
+import 'commercial_document_format.dart';
+import 'save_commercial_document.dart';
 
 typedef InvoiceRow=Map<String,dynamic>;
 int _fils(Object? v)=>(v as num?)?.toInt()??0;
@@ -105,22 +107,6 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     }catch(_){if(mounted)setState((){failed=true;message='Could not open invoice editor.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
-  Future<void> issue(InvoiceRow row) async{
-    if(busy)return;
-    final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
-      title:Text('Issue ${invoiceLabel(widget.kind).toLowerCase()}?'),
-      content:Text('Total AED ${quoteMoney(_fils(row['total_fils']))}. A permanent number will be assigned and the document locked.'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Issue'))],
-    ));
-    if(ok!=true||!mounted)return;
-    setState((){busy=true;message=null;});
-    try{
-      await client.from('erp_invoices').update({'status':'issued'}).eq('company_id',widget.companyId).eq('project_id',widget.projectId).eq('id',row['id'] as String).eq('version',row['version'] as int).select('id').single();
-      if(mounted)setState((){failed=false;message='Invoice issued.';});
-    }on PostgrestException catch(e){if(mounted)setState((){failed=true;message=e.message;});}
-    catch(_){if(mounted)setState((){failed=true;message='Issue not confirmed. Refresh before retrying.';});}
-    finally{if(mounted){await load();if(mounted)setState(()=>busy=false);}}
-  }
   Future<void> pdf(InvoiceRow row) async{
     if(busy)return;
     setState(()=>busy=true);
@@ -165,8 +151,9 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
         Wrap(spacing:8,runSpacing:8,children:[
           if(draft)...[
             OutlinedButton(onPressed:busy?null:()=>edit(row:row),child:const Text('Edit / refresh calculation')),
-            FilledButton(onPressed:busy?null:()=>issue(row),child:const Text('Issue')),
+
           ]else ...[
+            OutlinedButton.icon(onPressed:busy?null:()=>showCommercialPreview(context,CommercialDocument(row,invoice:true),saved:true),icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
             OutlinedButton.icon(onPressed:busy?null:()=>pdf(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Original PDF')),
             if(credit==null)OutlinedButton(onPressed:busy?null:()=>correctInvoice(row),child:const Text('Full credit'))
             else OutlinedButton.icon(onPressed:busy?null:()=>creditPdf(credit),icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(credit['credit_number'].toString())),
@@ -295,17 +282,15 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
       if(widget.draftSaver!=null){
         await widget.draftSaver!(id,values);
       }else{
-        final client=Supabase.instance.client;
-        if(widget.draft!=null){
-          await client.from('erp_invoices').update(values).eq('company_id',widget.companyId).eq('project_id',widget.projectId).eq('id',id).eq('version',widget.draft!['version'] as int).eq('status','draft').select('id').single();
-        }else{
-          final exists=await client.from('erp_invoices').select('id').eq('company_id',widget.companyId).eq('id',id).maybeSingle();
-          if(exists==null)await client.from('erp_invoices').insert({...values,'id':id,'company_id':widget.companyId,'project_id':widget.projectId,'quote_id':widget.quote['id'],'kind':widget.kind}).select('id').single();
-        }
+        await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote['id'],'kind':widget.kind},expectedVersion:widget.draft?['version'] as int?,expectedNet:preview,expectedVat:previewVat!);
       }
       if(mounted)Navigator.pop(context,true);
-    }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
-    catch(_){if(mounted)setState(()=>error='Save not confirmed. Retry or refresh the invoice list.');}
+    }catch(_){
+      if(mounted){
+        await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Refresh the document register before trying again. If a draft was saved, reopen it to complete the save. If already finalized, use the existing document.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
+        if(mounted)Navigator.pop(context,true);
+      }
+    }
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget field(TextEditingController controller,String label,{bool numeric=false,int maxLines=1,Key? key})=>TextField(
@@ -451,7 +436,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
           const SizedBox(height:8),Text(amountWords(net+vat),style:const TextStyle(fontSize:12,color:ErpStyle.muted)),
         ])),
       ],
-      const SizedBox(height:16),const Text('Review the server-calculated saved draft before issuing. A draft does not consume an invoice number.',style:TextStyle(fontSize:12,color:ErpStyle.muted)),
+      const SizedBox(height:16),const Text('Save creates the numbered invoice immediately. Review the values before saving.',style:TextStyle(fontSize:12,color:ErpStyle.muted)),
     ]));
   }
   Future<void> review() async{
@@ -460,23 +445,13 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
     if(charges==null||net==null||vat==null||net<=0||subject.text.trim().isEmpty||subject.text.trim().length>250){
       setState(()=>error='Enter a valid positive invoice amount and subject.');return;
     }
-    await showDialog<void>(context:context,builder:(context)=>AlertDialog(
-      title:const Text('Invoice draft review'),
-      content:SizedBox(width:720,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
-        const Text('UNISSUED · Review only',style:TextStyle(color:ErpStyle.muted,fontWeight:FontWeight.w700)),
-        const SizedBox(height:16),Text(subject.text,style:Theme.of(context).textTheme.titleLarge),
-        Text('Quotation: ${widget.quote['quote_number']}'),Text('Supply date: $supplyDate'),
-        const SizedBox(height:12),
-        for(var i=0;i<items.length;i++)Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(items[i].line['description'].toString(),style:const TextStyle(fontWeight:FontWeight.w700)),
-          if(mode=='items')Text('Work completed: ${items[i].work.text}% · ${items[i].mode=='display'?'Informational only':'Applied to amount'}'),
-          Text('Charge now: ${money(charges[i])}'),
-        ])),
-        const Divider(),totalLine('Net',net),totalLine('VAT (5%)',vat),totalLine('Total',net+vat),
-        if(notes.text.trim().isNotEmpty)...[const SizedBox(height:12),Text(notes.text)],
-      ]))),
-      actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Back to editing'))],
-    ));
+    await showCommercialPreview(context,CommercialDocument({
+      ...payload,'kind':widget.kind,'quote_number':widget.quote['quote_number'],
+      'company_snapshot':widget.quote['company_snapshot']??{},'customer_snapshot':widget.quote['customer_snapshot']??{'name':widget.customerLabel},'project_snapshot':widget.quote['project_snapshot']??{'name':widget.projectLabel},
+      'created_at':DateTime.now().toUtc().toIso8601String(),
+      'lines':[for(var i=0;i<items.length;i++){...items[i].line,'charge_fils':charges[i],'line_vat_fils':roundRatio(BigInt.from(charges[i])*BigInt.from(5),BigInt.from(100)),'work_percent':mode=='items'?items[i].work.text:null,'billing_mode':mode=='items'?items[i].mode:mode}],
+      'net_fils':net,'vat_fils':vat,'total_fils':net+vat,
+    },invoice:true));
   }
   @override
   Widget build(BuildContext context)=>PopScope(
@@ -484,7 +459,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
     child:DocumentEditorShell(
       title:'${widget.draft==null?'New':'Edit'} ${invoiceLabel(widget.kind).toLowerCase()}',
       subtitle:'Quotation ${widget.quote['quote_number']}',
-      busy:busy,dirty:dirty,onCancel:cancel,onReview:review,onSave:save,error:error,
+      busy:busy,dirty:dirty,onCancel:cancel,onReview:review,onSave:save,saveLabel:'Save',idleLabel:'Not saved',error:error,
       main:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         details(),const SizedBox(height:20),methods(),const SizedBox(height:20),lineItems(),const SizedBox(height:20),
         EditorPanel(title:'Notes',description:'Optional information for the customer.',child:field(notes,'Notes',maxLines:4)),

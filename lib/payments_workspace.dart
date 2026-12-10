@@ -426,7 +426,8 @@ class _StatementPanelState extends State<StatementPanel>{
       final c=widget.customers.firstWhere((r)=>r['id']==customer);
       final p=project==null?null:matchingProjects.firstWhere((r)=>r['id']==project)['name'] as String;
       if(!mounted)return;
-      await saveStatementPdf(company,c,p,start,end,statement!);
+      final paths=await client.rpc('erp_current_document_assets',params:{'p_company':widget.companyId});
+      await saveStatementPdf({...company,'document_assets':paths},c,p,start,end,statement!);
     }catch(_){if(mounted)setState(()=>error='PDF export failed.');}
     finally{if(mounted)setState(()=>busy=false);}
   }

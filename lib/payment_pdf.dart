@@ -4,6 +4,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'quote_math.dart';
 import 'document_archive.dart';
+import 'commercial_document_format.dart';
 
 int _f(Object? v)=>(v as num?)?.toInt()??0;
 String _m(Object? v)=>quoteMoney(_f(v));
@@ -76,22 +77,30 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
 }
 Future<void> saveStatementPdf(Map company,Map customer,String? projectName,String start,String end,Map statement) async{
   final pdf=await _document();
+  final assets=await DocumentAssets.fromSnapshot(company);
   var balance=_f(statement['opening_fils']);
-  final rows=<List<String>>[[start,'Opening balance','','',_m(balance)]];
+  final rows=<List<String>>[[docDate(start),'Opening balance','','',_m(balance)]];
   for(final e in statement['entries'] as List){
     final debit=_f(e['debit_fils']),credit=_f(e['credit_fils']);
     balance+=debit-credit;
-    rows.add([_s(e,'entry_date'),'${_s(e,'reference')}\n${_s(e,'description')}',debit==0?'':_m(debit),credit==0?'':_m(credit),_m(balance)]);
+    rows.add([docDate(e['entry_date']),'${_s(e,'reference')}\n${_s(e,'description')}',_m(debit),_m(credit),_m(balance)]);
   }
-  rows.add([end,'Period totals / closing',_m(statement['debit_fils']),_m(statement['credit_fils']),_m(statement['closing_fils'])]);
-  pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.all(30),maxPages:200,
-    header:(_)=>_header(company,'STATEMENT OF ACCOUNT','$start to $end'),
-    footer:(c)=>pw.Text('Page ${c.pageNumber} of ${c.pagesCount}'),
+  rows.add([docDate(end),'TOTAL AMOUNT',_m(statement['debit_fils']),_m(statement['credit_fils']),_m(statement['closing_fils'])]);
+  pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.all(22),maxPages:200,
+    header:(_)=>pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+      if(assets.logo!=null)pw.Padding(padding:const pw.EdgeInsets.only(right:18),child:pw.Image(assets.logo!,width:125,height:105,fit:pw.BoxFit.contain)),
+      pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+        pw.Text(_s(company,'legal_name'),style:pw.TextStyle(fontWeight:pw.FontWeight.bold,fontSize:12)),
+        for(final k in ['address','trn','phone','email'])if(_s(company,k).isNotEmpty)pw.Text(k=='trn'?'TRN: ${_s(company,k)}':_s(company,k)),
+      ])),
+    ]),
+    footer:(c)=>pw.Column(children:[pw.Divider(color:PdfColors.grey600),pw.Text('Page ${c.pageNumber} of ${c.pagesCount}',style:const pw.TextStyle(fontSize:8))]),
     build:(_)=>[
-      pw.Text('Customer: ${_s(customer,'name')}'),if(projectName!=null)pw.Text('Project: $projectName'),
-      pw.Text(projectName==null?'All customer receipts are included, including unallocated credits.':'Only payments allocated to this project are included.'),
-      pw.SizedBox(height:12),_table(['Date','Reference / description','Debit AED','Credit AED','Balance AED'],rows,{2:pw.Alignment.centerRight,3:pw.Alignment.centerRight,4:pw.Alignment.centerRight}),
-      pw.SizedBox(height:12),pw.Text('Closing balance: AED ${_m(statement['closing_fils'])}',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),
+      pw.SizedBox(height:18),pw.Text('STATEMENT OF ACCOUNT',style:pw.TextStyle(fontSize:17,fontWeight:pw.FontWeight.bold)),
+      pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[pw.Text(_s(customer,'name')),pw.Text(_s(customer,'address')),if(projectName!=null)pw.Text(projectName)])),pw.Text('Statement Date : ${docDate(end)}')]),
+      pw.SizedBox(height:8),pw.Text('Period: ${docDate(start)} to ${docDate(end)}'),
+      pw.SizedBox(height:16),pw.TableHelper.fromTextArray(headers:['DATE','DESCRIPTION','INVOICE AMOUNT','RECEIVED AMOUNT','ACCOUNT BALANCE'],data:rows,headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),headerStyle:pw.TextStyle(fontWeight:pw.FontWeight.bold,fontSize:9),cellStyle:const pw.TextStyle(fontSize:9),border:pw.TableBorder.all(color:PdfColors.grey500,width:.5),cellAlignments:{2:pw.Alignment.centerRight,3:pw.Alignment.centerRight,4:pw.Alignment.centerRight},columnWidths:{0:const pw.FlexColumnWidth(1.2),1:const pw.FlexColumnWidth(3),2:const pw.FlexColumnWidth(1.3),3:const pw.FlexColumnWidth(1.3),4:const pw.FlexColumnWidth(1.3)},cellPadding:const pw.EdgeInsets.all(5)),
+      pw.SizedBox(height:10),pw.Text(projectName==null?'Includes unallocated customer credit.':'Only payments allocated to this project are included.'),
       pw.Text('Negative balance represents customer credit.'),
     ],
   ));
