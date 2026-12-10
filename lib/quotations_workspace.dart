@@ -127,10 +127,11 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     final draft=row['status']=='draft',current=latest(row);
     return Card(child:ExpansionTile(
       key:PageStorageKey('quote-${row['id']}'),
-      title:Text('${row['quote_number']??'Draft'} · ${row['subject']}',style:Theme.of(context).textTheme.titleMedium),
-      subtitle:Text('${row['status']}${effective(row)?' · Current accepted version':''} · AED ${quoteMoney((row['total_fils'] as num).toInt())}'),
+      title:QuotationCardHeading(row:row,accepted:effective(row)),
+      subtitle:QuotationCardMetadata(row:row,variation:widget.kind=='variation',lpo:lpos[row['id']]),
       childrenPadding:const EdgeInsets.all(20),
       children:[
+        if((row['subject']?.toString().trim()??'').isNotEmpty)Align(alignment:Alignment.centerLeft,child:Padding(padding:const EdgeInsets.only(bottom:12),child:Text('Subject: ${row['subject']}'))),
         if(widget.kind=='variation'&&(row['status']=='issued'||row['status']=='approved'))
           ListTile(contentPadding:EdgeInsets.zero,title:Text((lpos[row['id']]??'').trim().isEmpty?'LPO not received':'LPO: ${lpos[row['id']]}'),trailing:OutlinedButton(onPressed:busy?null:()=>editLpo(row),child:const Text('Record LPO'))),
         if(row['revision']!=0)Align(alignment:Alignment.centerLeft,child:Text('Revision ${row['revision']}')),
@@ -171,6 +172,50 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       if(visible.isEmpty)EditorPanel(title:rows.isEmpty?'No ${label.toLowerCase()}s yet':'No matching documents',child:Text(rows.isEmpty?'Create your first document for this project.':'Try another search or status filter.'))
       else for(final row in visible)card(row),
     ]);
+  }
+}
+
+/// Concise register summary: the original document subject is kept in the
+/// expanded details and PDF, never used as the collapsed card heading.
+class QuotationCardHeading extends StatelessWidget{
+  const QuotationCardHeading({super.key,required this.row,required this.accepted});
+  final QuoteRow row;
+  final bool accepted;
+  @override
+  Widget build(BuildContext context){
+    final state=row['status'];
+    final status=accepted?'Approved · Current':switch(state){
+      'approved'=>'Approved','issued'=>'Issued','rejected'=>'Rejected',_=>'Draft',
+    };
+    final color=switch(state){
+      'approved'=>const Color(0xFF176D54),'rejected'=>const Color(0xFF8A4545),
+      'issued'=>const Color(0xFF315D91),_=>ErpStyle.muted,
+    };
+    return Wrap(spacing:14,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+      Text(row['quote_number']?.toString()??'Draft',style:Theme.of(context).textTheme.titleMedium),
+      Text('AED ${quoteMoney((row['total_fils'] as num).toInt())}',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:ErpStyle.brand)),
+      Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),decoration:BoxDecoration(color:color.withValues(alpha:.10),borderRadius:BorderRadius.circular(8)),child:Text(status,style:TextStyle(color:color,fontSize:12,fontWeight:FontWeight.w700))),
+    ]);
+  }
+}
+class QuotationCardMetadata extends StatelessWidget{
+  const QuotationCardMetadata({super.key,required this.row,this.variation=false,this.lpo});
+  final QuoteRow row;
+  final bool variation;
+  final String? lpo;
+  @override
+  Widget build(BuildContext context){
+    final issued=row['issued_at']!=null;
+    final date=DateTime.tryParse((row['issued_at']??row['created_at']??'').toString())?.toUtc().add(const Duration(hours:4));
+    final formatted=date==null?null:'${date.day.toString().padLeft(2,'0')}/${date.month.toString().padLeft(2,'0')}/${date.year}';
+    final count=(row['lines'] as List? ?? []).length;
+    final revision=(row['revision'] as num?)?.toInt()??0;
+    return Padding(padding:const EdgeInsets.only(top:6),child:Text([
+      if(formatted!=null)'${issued?'Issued':'Created'} $formatted',
+      revision==0?'Original':'Revision $revision',
+      '$count ${count==1?'item':'items'}',
+      if(variation&&(row['status']=='issued'||row['status']=='approved'))(lpo??'').trim().isEmpty?'LPO pending':'LPO: $lpo',
+    ].join(' · '),style:Theme.of(context).textTheme.bodySmall));
   }
 }
 
