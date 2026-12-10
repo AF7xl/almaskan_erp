@@ -401,10 +401,12 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
           final progress=field(item.work,'Current cumulative work %',numeric:true,key:ValueKey('invoice-work-$index'));
           final usage=itemMode(item);
           final manual=field(item.manual,'Charge AED (excl. VAT)',numeric:true,key:ValueKey('invoice-manual-$index'));
-          if(c.maxWidth<660)return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            progress,const SizedBox(height:12),usage,
-            if(item.mode=='display')...[const SizedBox(height:12),manual],
-          ]);
+          if(c.maxWidth<660){
+            return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              progress,const SizedBox(height:12),usage,
+              if(item.mode=='display')...[const SizedBox(height:12),manual],
+            ]);
+          }
           return Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Expanded(child:progress),const SizedBox(width:12),Expanded(child:usage),
             if(item.mode=='display')...[const SizedBox(width:12),Expanded(child:manual)],

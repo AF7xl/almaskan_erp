@@ -255,7 +255,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     final project=widget.projectsMode;
     final id=row['id'] as String;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:()=>setState(()=>selectedId=null),icon:const Icon(Icons.arrow_back),label:Text(project?'All projects':'All customers'))),
+      Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:(){setState(()=>selectedId=null);load();},icon:const Icon(Icons.arrow_back),label:Text(project?'All projects':'All customers'))),
       EditorPanel(title:display(row['name']),description:project?'${row['project_number']} · ${customerName(row['customer_id'])}':'Customer account',child:Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
         if(project)statusChip(row['status']) else Text(row['customer_type']=='company'?'Company':'Individual'),
         OutlinedButton.icon(onPressed:()=>edit(project?'erp_projects':'erp_customers',row:row),icon:const Icon(Icons.edit_outlined),label:const Text('Edit details')),
@@ -293,7 +293,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     }).toList();
     final canCreate=!project||customers.isNotEmpty;
     final createLabel=project?'New project':'New customer';
-    void create()=>edit(project?'erp_projects':'erp_customers');
+    void create(){edit(project?'erp_projects':'erp_customers');}
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(financialLoading)const LinearProgressIndicator()
       else if(financialFailed)Padding(padding:const EdgeInsets.only(bottom:12),child:Wrap(crossAxisAlignment:WrapCrossAlignment.center,spacing:10,children:[
@@ -398,7 +398,9 @@ class _RecordEditorState extends State<RecordEditor> {
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(
     title:Text('${widget.row==null?'New':'Edit'} ${isProject?'project':isContact?'contact':'customer'}'),
-    content:SizedBox(width:480,child:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
+    content:SizedBox(width:640,child:SingleChildScrollView(child:Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+      Text(isProject?'Link this project to a customer.':isContact?'Add a contact person for this customer.':'Create or update customer details.',style:Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height:20),
       if(isProject&&widget.row==null) DropdownButtonFormField<String>(
         value:customer, isExpanded:true, decoration:const InputDecoration(labelText:'Customer'),
         items:widget.customers.map((c)=>DropdownMenuItem<String>(value:c['id'] as String,child:Text(c['name'] as String,overflow:TextOverflow.ellipsis))).toList(),
