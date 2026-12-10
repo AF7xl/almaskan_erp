@@ -17,11 +17,11 @@ void main(){
     await tester.enterText(find.byKey(const ValueKey('expense-invoice')),'SUP-01');
     await tester.enterText(find.byKey(const ValueKey('expense-supplier')),'Sample supplier');
     final net=find.byKey(const ValueKey('expense-net'));
-    await tester.ensureVisible(net);await tester.enterText(net,'100');
-    await tester.ensureVisible(find.text('Calculate 5% VAT (if applicable)'));await tester.tap(find.text('Calculate 5% VAT (if applicable)'));await tester.pumpAndSettle();
+    await tester.ensureVisible(net);await tester.enterText(net,'100');await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Calculate 5% VAT (if applicable)'));await tester.pumpAndSettle();await tester.tap(find.text('Calculate 5% VAT (if applicable)'));await tester.pumpAndSettle();
     expect(find.text('AED 105.00'),findsOneWidget);
     final allocation=find.byKey(const ValueKey('expense-allocation-p'));
-    await tester.ensureVisible(allocation);await tester.enterText(allocation,'60');await tester.pumpAndSettle();
+    await tester.ensureVisible(allocation);await tester.pumpAndSettle();await tester.enterText(allocation,'60');await tester.pumpAndSettle();
     expect(find.text('Unallocated net: AED 40.00'),findsOneWidget);
     await tester.tap(find.text('Save expense'));await tester.pumpAndSettle();
     expect(saved!['net_fils'],10000);expect(saved!['vat_fils'],500);
