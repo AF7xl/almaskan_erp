@@ -4,8 +4,8 @@ import 'erp_theme.dart';
 /// Full-page document composition shell. The summary stays visible on wide
 /// screens; both panels scroll independently, and actions are always reachable.
 class DocumentEditorShell extends StatelessWidget{
-  const DocumentEditorShell({super.key,required this.title,required this.main,required this.summary,required this.onCancel,required this.onSave,this.onReview,this.subtitle='',this.busy=false,this.dirty=false,this.error});
-  final String title,subtitle;
+  const DocumentEditorShell({super.key,required this.title,required this.main,required this.summary,required this.onCancel,required this.onSave,this.onReview,this.subtitle='',this.busy=false,this.dirty=false,this.error,this.saveLabel='Save draft',this.idleLabel='Draft · Not issued',this.backLabel='Back to project'});
+  final String title,subtitle,saveLabel,idleLabel,backLabel;
   final Widget main,summary;
   final VoidCallback onCancel,onSave;
   final VoidCallback? onReview;
@@ -15,7 +15,7 @@ class DocumentEditorShell extends StatelessWidget{
   Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(
       automaticallyImplyLeading:false,
-      leading:IconButton(tooltip:'Back to project',onPressed:busy?null:onCancel,icon:const Icon(Icons.arrow_back)),
+      leading:IconButton(tooltip:backLabel,onPressed:busy?null:onCancel,icon:const Icon(Icons.arrow_back)),
       title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(title,style:Theme.of(context).textTheme.titleLarge),
         if(subtitle.isNotEmpty)Text(subtitle,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall),
@@ -37,11 +37,11 @@ class DocumentEditorShell extends StatelessWidget{
         if(busy)const LinearProgressIndicator(),
         if(error!=null)Padding(padding:const EdgeInsets.only(bottom:8),child:Text(error!,style:const TextStyle(color:Colors.red))),
         Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
-          Text(dirty?'Unsaved changes':'Draft · Not issued',style:const TextStyle(color:ErpStyle.muted,fontSize:12)),
+          Text(dirty?'Unsaved changes':idleLabel,style:const TextStyle(color:ErpStyle.muted,fontSize:12)),
           Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
             TextButton(onPressed:busy?null:onCancel,child:const Text('Cancel')),
             if(onReview!=null)OutlinedButton.icon(onPressed:busy?null:onReview,icon:const Icon(Icons.visibility_outlined,size:18),label:const Text('Review')),
-            FilledButton.icon(onPressed:busy?null:onSave,icon:const Icon(Icons.save_outlined,size:18),label:Text(busy?'Saving…':'Save draft')),
+            FilledButton.icon(onPressed:busy?null:onSave,icon:const Icon(Icons.save_outlined,size:18),label:Text(busy?'Saving…':saveLabel)),
           ]),
         ]),
       ]),
