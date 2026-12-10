@@ -339,7 +339,7 @@ class _ReceiptEditorState extends State<ReceiptEditor>{
       const SizedBox(height:18),field(amount,'Amount received AED',numeric:true,key:const ValueKey('receipt-amount')),
       const SizedBox(height:16),
       Wrap(spacing:12,runSpacing:12,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        SizedBox(width:240,child:DropdownButtonFormField<String>(value:method,decoration:const InputDecoration(labelText:'Payment method'),items:paymentMethods.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:busy?null:(v)=>setState(()=>method=v!))),
+        SizedBox(width:260,child:DropdownButtonFormField<String>(value:method,isExpanded:true,decoration:const InputDecoration(labelText:'Payment method'),items:paymentMethods.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:busy?null:(v)=>setState(()=>method=v!))),
         OutlinedButton.icon(onPressed:busy?null:()async{
           final d=await showDatePicker(context:context,initialDate:DateTime.parse(receivedDate),firstDate:DateTime(2000),lastDate:_today());
           if(d!=null&&mounted)setState(()=>receivedDate=_date(d));
