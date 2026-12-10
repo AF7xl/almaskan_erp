@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/live_workspace.dart';
 import 'package:almaskan_erp/company_settings.dart';
+import 'package:almaskan_erp/erp_theme.dart';
 
 void main() {
   test('document numbers retain expected padding and shared invoice format',(){
@@ -14,7 +15,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(MaterialApp(home: LiveWorkspace(
+    await tester.pumpWidget(MaterialApp(theme:buildErpTheme(),home: LiveWorkspace(
       displayName: 'Sample admin', companies: const [
         {'id':1,'short_name':'Al Maskan','legal_name':'Al Maskan company'},
         {'id':2,'short_name':'Reyah Al Maskan','legal_name':'Reyah company'},
@@ -43,5 +44,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Reyah company'),findsOneWidget);
     expect(find.text('Al Maskan company'),findsNothing);
+    await tester.tap(find.byTooltip('Collapse sidebar'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(const ValueKey('desktop-sidebar'))).width,ErpStyle.railWidth);
+    expect(find.text('Reyah company'),findsOneWidget);
+    await tester.tap(find.byTooltip('Expand sidebar'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(const ValueKey('desktop-sidebar'))).width,ErpStyle.sidebarWidth);
+    tester.view.physicalSize=const Size(390,844);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('desktop-sidebar')),findsNothing);
+    expect(find.text('Reyah company'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Projects'),findsOneWidget);
+    expect(tester.takeException(),isNull);
   });
 }
