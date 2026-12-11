@@ -137,8 +137,8 @@ pw.Widget _pdfTotals(CommercialDocument doc)=>pw.Container(child:pw.Column(cross
   ]))),
   pw.SizedBox(height:8),
   pw.RichText(textAlign:pw.TextAlign.left,text:pw.TextSpan(style:_pdfBody,children:[
-    pw.TextSpan(text:'Total In Words:',style:pw.TextStyle(fontWeight:pw.FontWeight.bold,decoration:pw.TextDecoration.underline)),
-    pw.TextSpan(text:' ${doc.words}'),
+    const pw.TextSpan(text:'Total In Words:'),
+    pw.TextSpan(text:' ${doc.words}',style:pw.TextStyle(fontWeight:pw.FontWeight.bold,decoration:pw.TextDecoration.underline)),
   ])),
 ]));
 List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
@@ -296,8 +296,8 @@ class CommercialPreviewSheet extends StatelessWidget{
         ]))),
         const SizedBox(height:8),
         Text.rich(TextSpan(children:[
-          const TextSpan(text:'Total In Words:',style:TextStyle(fontWeight:FontWeight.bold,decoration:TextDecoration.underline)),
-          TextSpan(text:' ${doc.words}',style:const TextStyle(fontWeight:FontWeight.normal)),
+          const TextSpan(text:'Total In Words:',style:TextStyle(fontWeight:FontWeight.normal)),
+          TextSpan(text:' ${doc.words}',style:const TextStyle(fontWeight:FontWeight.bold,decoration:TextDecoration.underline)),
         ]),textAlign:TextAlign.left),
         const SizedBox(height:24),
         for(final e in const {'notes':'Notes','terms':'Terms & Conditions'}.entries)if(docField(doc.row,e.key).isNotEmpty)...[
