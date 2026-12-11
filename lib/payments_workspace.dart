@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'payment_pdf.dart';
+import 'outstanding_statement.dart';
 import 'correction_editor.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
@@ -398,24 +399,29 @@ class StatementPanel extends StatefulWidget{
 class _StatementPanelState extends State<StatementPanel>{
   final client=Supabase.instance.client;
   late String? customer=widget.customerId,project=widget.projectId;
-  String start='${_today().year}-01-01',end=_date(_today());
-  PaymentRow? statement;
+  String? statementDate;
+  List<StatementRow>? statement;
   bool busy=false;
   String? error;
   List<PaymentRow> get matchingProjects=>widget.projects.where((p)=>p['customer_id']==customer).toList();
   void changed(VoidCallback action)=>setState((){action();statement=null;error=null;});
-  Future<void> chooseDate(bool first) async{
-    final d=await showDatePicker(context:context,initialDate:DateTime.parse(first?start:end),firstDate:DateTime(2000),lastDate:_today());
-    if(d!=null&&mounted)changed((){if(first){start=_date(d);}else{end=_date(d);}});
-  }
   Future<void> load() async{
     if(busy)return;
-    if(customer==null||start.compareTo(end)>0){setState(()=>error='Choose a customer and valid date range.');return;}
+    final selectedCustomer=customer,selectedProject=project;
+    if(selectedCustomer==null){setState(()=>error='Choose a customer.');return;}
     setState((){busy=true;error=null;statement=null;});
     try{
-      final r=await client.rpc('erp_statement',params:{'p_company':widget.companyId,'p_customer':customer,'p_project':project,'p_start':start,'p_end':end});
-      if(r==null)throw StateError('Unavailable statement');
-      if(mounted)setState(()=>statement=Map<String,dynamic>.from(r as Map));
+      final balances=<PaymentRow>[];
+      for(var offset=0;;offset+=200){
+        var query=client.from('erp_invoice_balances').select('id,customer_id,project_id,invoice_number,effective_total_fils,paid_fils,outstanding_fils')
+          .eq('company_id',widget.companyId).eq('customer_id',selectedCustomer).gt('outstanding_fils',0);
+        if(selectedProject!=null)query=query.eq('project_id',selectedProject);
+        final page=await query.order('id').range(offset,offset+199);
+        balances.addAll(page);
+        if(page.length<200)break;
+      }
+      final rows=outstandingStatementRows(balances,widget.projects,customerId:selectedCustomer,projectId:selectedProject);
+      if(mounted)setState((){statement=rows;statementDate=_date(_today());});
     }catch(_){if(mounted)setState(()=>error='Could not generate statement.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -429,28 +435,29 @@ class _StatementPanelState extends State<StatementPanel>{
       if(!mounted)return;
       final paths=await client.rpc('erp_current_document_assets',params:{'p_company':widget.companyId});
       if(!mounted)return;
-      await saveStatementPdf(context,{...company,'document_assets':paths},c,p,start,end,statement!);
+      await saveStatementPdf(context,{...company,'document_assets':paths},c,p,statementDate!,statement!);
     }catch(_){if(mounted)setState(()=>error='PDF export failed.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
-  Widget ledger(PaymentRow data){
-    final entries=statementRunningBalances(data);
-    return EditorPanel(title:'Statement of account',description:'$start to $end · AED',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Wrap(spacing:24,runSpacing:16,children:[
-        for(final v in [('Opening balance','opening_fils'),('Invoiced / debits','debit_fils'),('Received / credits','credit_fils'),('Closing balance','closing_fils')])Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(v.$1,style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:6),Text('AED ${_m(data[v.$2])}',style:Theme.of(context).textTheme.titleMedium)]),
-      ]),
-      const SizedBox(height:20),
-      if(entries.isEmpty)const Text('No transactions in the selected period.')
+  Widget ledger(List<StatementRow> rows){
+    final totals=statementTotals(rows);
+    DataRow row(StatementRow r,{bool total=false})=>DataRow(cells:[
+      DataCell(Text(total?'TOTAL':r['invoice_number'].toString(),style:total?const TextStyle(fontWeight:FontWeight.bold):null)),
+      DataCell(SizedBox(width:220,child:Text(total?'':r['project'].toString()))),
+      for(final key in ['invoice_fils','received_fils','balance_fils'])DataCell(Text(_m(r[key]),style:total?const TextStyle(fontWeight:FontWeight.bold):null)),
+    ]);
+    return EditorPanel(title:'Outstanding invoice statement',description:'As of $statementDate · AED',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(rows.isEmpty)const Text('No outstanding invoices.')
       else SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
-        columns:const [DataColumn(label:Text('Date')),DataColumn(label:Text('Reference')),DataColumn(label:Text('Description')),DataColumn(label:Text('Debit'),numeric:true),DataColumn(label:Text('Credit'),numeric:true),DataColumn(label:Text('Balance'),numeric:true)],
-        rows:[for(final r in entries)DataRow(cells:[DataCell(Text(r['entry_date'].toString())),DataCell(Text(r['reference'].toString())),DataCell(SizedBox(width:230,child:Text(r['description'].toString(),maxLines:3,overflow:TextOverflow.ellipsis))),DataCell(Text(_m(r['debit_fils']))),DataCell(Text(_m(r['credit_fils']))),DataCell(Text(_m(r['running_fils'])))])],
+        columns:const [DataColumn(label:Text('Invoice no.')),DataColumn(label:Text('Project')),DataColumn(label:Text('Invoice amount'),numeric:true),DataColumn(label:Text('Received amount'),numeric:true),DataColumn(label:Text('Balance'),numeric:true)],
+        rows:[for(final r in rows)row(r),row(totals,total:true)],
       )),
       const SizedBox(height:18),Align(alignment:Alignment.centerRight,child:OutlinedButton.icon(onPressed:busy?null:pdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Download statement PDF'))),
     ]));
   }
   @override
   Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    EditorPanel(title:'Generate statement',description:'Select a customer, optional project and date range.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    EditorPanel(title:'Generate statement',description:'Select a customer and optional project. Only current outstanding invoices are included.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       LayoutBuilder(builder:(context,c){
         final width=c.maxWidth>=660?(c.maxWidth-16)/2:c.maxWidth;
         return Wrap(spacing:16,runSpacing:16,children:[
@@ -459,7 +466,7 @@ class _StatementPanelState extends State<StatementPanel>{
         ]);
       }),
       const SizedBox(height:16),
-      Wrap(spacing:12,runSpacing:12,children:[OutlinedButton(onPressed:busy?null:()=>chooseDate(true),child:Text('From $start')),OutlinedButton(onPressed:busy?null:()=>chooseDate(false),child:Text('To $end')),FilledButton(onPressed:busy?null:load,child:const Text('Generate statement'))]),
+      Align(alignment:Alignment.centerLeft,child:FilledButton(onPressed:busy?null:load,child:const Text('Generate statement'))),
       if(busy)const LinearProgressIndicator(),
       if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
     ])),
