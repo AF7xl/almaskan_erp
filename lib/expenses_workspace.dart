@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'expense_export.dart';
 import 'expense_batch_editor.dart';
+import 'record_actions.dart';
 import 'private_files.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
@@ -35,7 +36,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
   late String start=_date(DateTime(_today().year,_today().month,1)),end=_date(_today());
   bool loading=true,busy=false,failed=false,ready=false;
   final search=TextEditingController();
-  bool unallocatedOnly=false;
+  bool unallocatedOnly=false,showCancelled=false;
   @override
   void dispose(){search.dispose();super.dispose();}
   String? message;
@@ -65,7 +66,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
       });
     }catch(_){if(mounted)setState((){loading=false;failed=true;message='Could not load expenses.';});}
   }
-  List<ExpenseRow> get visible=>widget.projectId==null?expenses.where((r)=>r['kind']==kind).toList():splits.where((r)=>r['project_id']==widget.projectId).toList();
+  List<ExpenseRow> get visible=>widget.projectId==null?expenses.where((r)=>r['kind']==kind&&(showCancelled||r['is_void']!=true)).toList():splits.where((r)=>r['project_id']==widget.projectId).toList();
   int sum(String key)=>visible.fold(0,(s,r)=>s+_f(r[key]));
   Future<void> chooseDate(bool first) async{
     final d=await showDatePicker(context:context,initialDate:DateTime.parse(first?start:end),firstDate:DateTime(2000),lastDate:_today());
@@ -102,10 +103,24 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     if(busy||loading||failed)return;
     setState(()=>busy=true);
     try{
-      await saveLiveExpenses(expenses,splits,widget.companyId,start,end,projectId:widget.projectId);
+      await saveLiveExpenses(expenses.where((r)=>r['is_void']!=true).toList(),splits,widget.companyId,start,end,projectId:widget.projectId);
       if(mounted)setState((){failed=false;message='Excel export requested.';});
     }catch(_){if(mounted)setState((){failed=true;message='Excel export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> cancelExpense(ExpenseRow row) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      final reason=await showDialog<String>(context:context,builder:(_)=>const CancelExpenseDialog());
+      if(reason==null||!mounted)return;
+      await client.from('erp_expenses').update({'is_void':true,'correction_reason':reason}).eq('company_id',widget.companyId).eq('id',row['id'] as String).eq('version',row['version'] as int).eq('is_void',false).select('id').single();
+      if(!mounted)return;
+      await load();
+      if(mounted)actionFeedback(context,'Expense cancelled successfully. Original amounts retained in history.');
+    }catch(_){
+      if(mounted)actionFeedback(context,'Cancellation not confirmed. Refresh and review before retrying.');
+    }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> history(ExpenseRow row) async{
     try{
@@ -129,7 +144,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
   ExpenseRow? original(ExpenseRow r)=>expenses.where((e)=>e['id']==(projectMode?r['expense_id']:r['id'])).firstOrNull;
   String remarks(ExpenseRow r)=>projectMode?(r['project_name']?.toString()??''):materialRemarks(r);
   List<String> rowText(ExpenseRow r)=>[
-    r['expense_date']?.toString()??'',
+    '${r['expense_date']??''}${r['is_void']==true?' (Cancelled)':''}',
     if(admin)...[r['description']?.toString()??'',r['location']?.toString()??'']
     else...[r['invoice_reference']?.toString()??'',r['supplier']?.toString()??'',remarks(r)],
     for(final k in ['net_fils','vat_fils','gross_fils'])_m(r[k]),
@@ -144,7 +159,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     final action=await showDialog<String>(context:context,builder:(context)=>AlertDialog(
       title:Text(admin?r['description'].toString():r['supplier'].toString()),
       content:SizedBox(width:680,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text('${r['expense_date']} · ${admin?r['location']:r['invoice_reference']}'),
+        Text('${r['expense_date']}${r['is_void']==true?' (Cancelled)':''} · ${admin?r['location']:r['invoice_reference']}'),
         const SizedBox(height:18),
         for(final v in [('Invoice amount','net_fils'),('VAT','vat_fils'),('Total amount','gross_fils')])Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Row(children:[Expanded(child:Text(v.$1)),Text('AED ${_m(r[v.$2])}',style:const TextStyle(fontWeight:FontWeight.w700))])),
         if(projectMode)...[const SizedBox(height:12),Text('Recorded material cost AED ${_m(r['cost_fils'])} (net + VAT not marked recoverable).')],
@@ -158,7 +173,10 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
         if(editable!=null)...[
           OutlinedButton(onPressed:()=>Navigator.pop(context,'history'),child:const Text('History')),
           OutlinedButton.icon(onPressed:()=>Navigator.pop(context,'attachments'),icon:const Icon(Icons.attach_file),label:const Text('Attachments')),
-          FilledButton(onPressed:()=>Navigator.pop(context,'correct'),child:const Text('Correct entry')),
+          if(editable['is_void']!=true)...[
+            OutlinedButton.icon(onPressed:()=>Navigator.pop(context,'cancel'),icon:const Icon(Icons.delete_outline),label:const Text('Delete / cancel expense')),
+            FilledButton(onPressed:()=>Navigator.pop(context,'correct'),child:const Text('Edit expense')),
+          ]else const Text('Cancelled · history retained'),
         ],
       ],
     ));
@@ -166,6 +184,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     if(action=='history'){await history(editable);}
     else if(action=='attachments'){await attachments(editable);}
     else if(action=='correct'){await edit(row:editable);}
+    else if(action=='cancel'){await cancelExpense(editable);}
   }
   Widget register(List<ExpenseRow> list)=>LayoutBuilder(builder:(context,c){
     final headers=admin?adminHeaders:materialHeaders;
@@ -240,6 +259,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
       const SizedBox(height:18),
       if(projectMode)const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Only this project allocation is included in the totals; correcting an entry edits the original supplier invoice.')),
       TextField(controller:search,decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:admin?'Search expense or location':'Search supplier, invoice or project'),onChanged:(_)=>setState((){})),
+      if(!projectMode)Align(alignment:Alignment.centerLeft,child:FilterChip(label:const Text('Include cancelled expenses'),selected:showCancelled,onSelected:(v)=>setState(()=>showCancelled=v))),
       if(!admin&&!projectMode)Align(alignment:Alignment.centerLeft,child:FilterChip(label:const Text('Unallocated materials only'),selected:unallocatedOnly,onSelected:(v)=>setState(()=>unallocatedOnly=v))),
       const SizedBox(height:12),Text('Showing ${filtered.length} of ${visible.length} expenses',style:Theme.of(context).textTheme.bodySmall),
       const SizedBox(height:8),

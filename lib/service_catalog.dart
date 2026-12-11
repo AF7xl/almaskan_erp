@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
+import 'record_actions.dart';
 
 typedef ServiceRow=Map<String,dynamic>;
 const serviceUnits=['SQM','RM','NOS','L/S'];
@@ -52,8 +53,20 @@ class _ServicesPanelState extends State<ServicesPanel>{
   }
   Future<void> edit([ServiceRow? row]) async{
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>ServiceEditor(companyId:widget.companyId,row:row));
-    if(saved==true&&mounted)await load();
+    if(saved==true&&mounted){await load();if(mounted)actionFeedback(context,'Service saved successfully.');}
   }
+  bool deleting=false;
+  Future<void> deleteService(ServiceRow row) async{
+    if(deleting)return;
+    setState(()=>deleting=true);
+    try{
+      if(await deleteUnusedRecord(context,table:'erp_services',companyId:widget.companyId,id:row['id'] as String,label:'service')&&mounted)await load();
+    }finally{if(mounted)setState(()=>deleting=false);}
+  }
+  Widget actions(ServiceRow row)=>Row(mainAxisSize:MainAxisSize.min,children:[
+    IconButton(tooltip:'Edit service',onPressed:deleting?null:()=>edit(row),icon:const Icon(Icons.edit_outlined)),
+    IconButton(tooltip:'Delete service',onPressed:deleting?null:()=>deleteService(row),icon:const Icon(Icons.delete_outline)),
+  ]);
   @override
   Widget build(BuildContext context){
     final visible=rows.where((r)=>(filter=='all'||(filter=='active'&&r['active']==true)||(filter=='inactive'&&r['active']!=true))&&'${r['name']} ${r['description']} ${r['unit']}'.toLowerCase().contains(query.toLowerCase())).toList();
@@ -78,7 +91,7 @@ class _ServicesPanelState extends State<ServicesPanel>{
         else LayoutBuilder(builder:(context,c){
           if(c.maxWidth<650){return Column(children:[
             for(final r in visible)...[
-              ListTile(contentPadding:EdgeInsets.zero,title:Text(r['name'].toString()),subtitle:Text('${r['unit']} · AED ${quoteMoney((r['rate_fils'] as num).toInt())} · ${r['active']==true?'Active':'Inactive'}'),trailing:IconButton(tooltip:'Edit service',onPressed:()=>edit(r),icon:const Icon(Icons.edit_outlined))),
+              ListTile(contentPadding:EdgeInsets.zero,title:Text(r['name'].toString()),subtitle:Text('${r['unit']} · AED ${quoteMoney((r['rate_fils'] as num).toInt())} · ${r['active']==true?'Active':'Inactive'}'),trailing:actions(r)),
               const Divider(),
             ],
           ]);}
@@ -86,7 +99,7 @@ class _ServicesPanelState extends State<ServicesPanel>{
             columns:const [DataColumn(label:Text('Service')),DataColumn(label:Text('Unit')),DataColumn(label:Text('Default rate (AED)'),numeric:true),DataColumn(label:Text('Status')),DataColumn(label:Text(''))],
             rows:[for(final r in visible)DataRow(cells:[
               DataCell(SizedBox(width:220,child:Text(r['name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis))),DataCell(Text(r['unit'].toString())),DataCell(Text(quoteMoney((r['rate_fils'] as num).toInt()))),
-              DataCell(Text(r['active']==true?'Active':'Inactive',style:TextStyle(color:r['active']==true?Colors.teal:ErpStyle.muted))),DataCell(IconButton(tooltip:'Edit service',onPressed:()=>edit(r),icon:const Icon(Icons.edit_outlined))),
+              DataCell(Text(r['active']==true?'Active':'Inactive',style:TextStyle(color:r['active']==true?Colors.teal:ErpStyle.muted))),DataCell(actions(r)),
             ])],
           )));
         }),

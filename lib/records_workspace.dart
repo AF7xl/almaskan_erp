@@ -11,6 +11,7 @@ import 'report_export.dart';
 import 'quote_math.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
+import 'record_actions.dart';
 
 typedef Record = Map<String, dynamic>;
 const projectStatuses = <String,String>{
@@ -120,7 +121,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>RecordEditor(
       companyId:companyId,table:table,customers:customers,row:row,customerId:customerId,
     ));
-    if(saved==true&&mounted)await load();
+    if(saved==true&&mounted){await load();if(mounted)actionFeedback(context,'Record saved successfully.');}
   }
   Future<void> deleteRecord(Record row) async{
     if(deleting)return;
@@ -284,6 +285,13 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       ]),
     ]);
   }
+  Future<void> deleteContact(Record row) async{
+    if(deleting)return;
+    setState(()=>deleting=true);
+    try{
+      if(await deleteUnusedRecord(context,table:'erp_customer_contacts',companyId:companyId,id:row['id'] as String,label:'contact')&&mounted)await load();
+    }finally{if(mounted)setState(()=>deleting=false);}
+  }
   Widget contactsPanel(String id){
     final list=contacts.where((c)=>c['customer_id']==id).toList();
     return EditorPanel(title:'Contact persons',description:'Manage multiple contacts for this customer.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -292,7 +300,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       if(list.isEmpty)const Text('No contact persons yet.'),
       for(final c in list)...[
         ListTile(contentPadding:EdgeInsets.zero,leading:const CircleAvatar(child:Icon(Icons.person_outline)),title:Text(display(c['name'])),subtitle:Text([c['designation'],c['phone'],c['email']].where((v)=>v!=null&&v.toString().isNotEmpty).join(' · ')),
-          trailing:IconButton(tooltip:'Edit contact',icon:const Icon(Icons.edit_outlined),onPressed:()=>edit('erp_customer_contacts',row:c,customerId:id))),
+          trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Edit contact',icon:const Icon(Icons.edit_outlined),onPressed:deleting?null:()=>edit('erp_customer_contacts',row:c,customerId:id)),IconButton(tooltip:'Delete contact',icon:const Icon(Icons.delete_outline),onPressed:deleting?null:()=>deleteContact(c))])),
         const Divider(),
       ],
     ]));

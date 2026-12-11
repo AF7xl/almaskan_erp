@@ -9,6 +9,7 @@ import 'correction_editor.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_register.dart';
+import 'record_actions.dart';
 import 'commercial_document_format.dart';
 import 'save_commercial_document.dart';
 
@@ -137,6 +138,14 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     catch(_){if(mounted)setState((){failed=true;message='Credit PDF export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> deleteDraft(InvoiceRow row) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      final deleted=await deleteUnusedRecord(context,table:'erp_invoices',companyId:widget.companyId,id:row['id'] as String,label:'invoice draft',version:row['version'] as int);
+      if(deleted&&mounted)await load();
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
   Widget invoiceCard(InvoiceRow row){
     final draft=row['status']=='draft';
     final credit=credits.where((c)=>c['invoice_id']==row['id']).firstOrNull;
@@ -160,11 +169,12 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
         Wrap(spacing:8,runSpacing:8,children:[
           if(draft)...[
             OutlinedButton(onPressed:busy?null:()=>edit(row:row),child:const Text('Open incomplete save')),
+            OutlinedButton.icon(onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete draft')),
 
           ]else ...[
             OutlinedButton.icon(onPressed:busy?null:()=>showCommercialPreview(context,CommercialDocument(row,invoice:true),saved:true),icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
             OutlinedButton.icon(onPressed:busy?null:()=>pdf(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Original PDF')),
-            if(credit==null)OutlinedButton(onPressed:busy?null:()=>correctInvoice(row),child:const Text('Full credit'))
+            if(credit==null)OutlinedButton(onPressed:busy?null:()=>correctInvoice(row),child:const Text('Cancel / credit invoice'))
             else OutlinedButton.icon(onPressed:busy?null:()=>creditPdf(credit),icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(credit['credit_number'].toString())),
           ],
         ]),
@@ -334,7 +344,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
       }else{
         await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote['id'],'kind':widget.kind},expectedVersion:widget.draft?['version'] as int?,expectedNet:preview,expectedVat:previewVat!);
       }
-      if(mounted)Navigator.pop(context,true);
+      if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
     }catch(_){
       if(mounted){
         await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Refresh the document register before trying again. If a draft was saved, reopen it to complete the save. If already finalized, use the existing document.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
@@ -655,7 +665,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
     try{
       if(widget.draftSaver!=null){await widget.draftSaver!(id,values);}
       else{await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote?['id'],'kind':widget.kind},expectedVersion:widget.draft?['version'] as int?,expectedNet:n,expectedVat:v);}
-      if(mounted)Navigator.pop(context,true);
+      if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
     }catch(_){
       if(mounted){
         await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Return to the register and check for the saved invoice or incomplete save before entering it again.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));

@@ -8,6 +8,7 @@ import 'service_catalog.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_register.dart';
+import 'record_actions.dart';
 import 'commercial_document_format.dart';
 import 'save_commercial_document.dart';
 import 'dart:convert';
@@ -125,6 +126,14 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
   }
   bool latest(QuoteRow row)=>!rows.any((r)=>r['family_id']==row['family_id']&&(r['revision'] as num)>(row['revision'] as num));
   bool effective(QuoteRow row)=>row['status']=='approved'&&!rows.any((r)=>r['family_id']==row['family_id']&&r['status']=='approved'&&(r['revision'] as num)>(row['revision'] as num));
+  Future<void> deleteDraft(QuoteRow row) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      final deleted=await deleteUnusedRecord(context,table:'erp_quotes',companyId:widget.companyId,id:row['id'] as String,label:'quotation draft',version:row['version'] as int);
+      if(deleted&&mounted)await load();
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
   Widget card(QuoteRow row){
     final draft=row['status']=='draft',current=latest(row);
     return Card(child:ExpansionTile(
@@ -144,14 +153,15 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
         Wrap(spacing:8,runSpacing:8,children:[
           if(draft)...[
             OutlinedButton(onPressed:busy?null:()=>editor(source:row),child:const Text('Edit')),
+            OutlinedButton.icon(onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete draft')),
 
           ]else...[
             OutlinedButton.icon(onPressed:busy?null:()=>showCommercialPreview(context,CommercialDocument(row,invoice:false),saved:true),icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
             OutlinedButton.icon(onPressed:busy?null:()=>download(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('PDF')),
-            if(current)OutlinedButton(onPressed:busy?null:()=>editor(source:row,revise:true),child:const Text('Revise')),
+            if(current)OutlinedButton(onPressed:busy?null:()=>editor(source:row,revise:true),child:const Text('Edit / revise')),
             if(current&&row['status']=='issued')...[
               FilledButton(onPressed:busy?null:()=>transition(row,'approved'),child:const Text('Approve')),
-              OutlinedButton(onPressed:busy?null:()=>transition(row,'rejected'),child:const Text('Reject')),
+              OutlinedButton(onPressed:busy?null:()=>transition(row,'rejected'),child:const Text('Reject / cancel')),
             ],
             if(effective(row))...[
               FilledButton(onPressed:busy?null:()=>convert(row,'invoice'),child:const Text('Convert to invoice')),
@@ -277,7 +287,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
       }else{
         await saveCommercialDocument(table:'erp_quotes',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'kind':widget.kind,if(widget.revise)'previous_id':widget.source!['id']},expectedVersion:widget.source!=null&&!widget.revise?widget.source!['version'] as int:null,expectedNet:totals!.net,expectedVat:totals!.vat);
       }
-      if(mounted)Navigator.pop(context,true);
+      if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
     }catch(_){
       if(mounted){
         await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Refresh the document register before trying again. If a draft was saved, reopen it to complete the save. If already finalized, use the existing document.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
