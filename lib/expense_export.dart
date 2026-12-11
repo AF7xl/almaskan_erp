@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:excel/excel.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' show BuildContext;
+import 'dart:math' as math;
 import 'pdf_export_dialog.dart';
 
 typedef ExpenseRow=Map<String,dynamic>;
@@ -26,6 +27,45 @@ void _totals(Sheet sheet,List<ExpenseRow> rows,int prefix){
     for(final k in ['net_fils','vat_fils','gross_fils'])DoubleCellValue(rows.fold<int>(0,(s,r)=>s+expenseFils(r[k]))/100),
   ]);
 }
+/// Apply consistent accounting formatting without altering the register data.
+void _formatRegister(Sheet sheet,List<double> widths,int firstMoneyColumn){
+  final rowCount=sheet.maxRows;
+  final rows=sheet.rows;
+  final grid=Border(borderStyle:BorderStyle.Thin,borderColorHex:ExcelColor.fromHexString('FFD8DEE5'));
+  final accent=ExcelColor.fromHexString('FF70253B');
+  final pale=ExcelColor.fromHexString('FFF4E9ED');
+  final stripe=ExcelColor.fromHexString('FFF6F8FA');
+  for(var col=0;col<widths.length;col++){
+    sheet.setColumnWidth(col,widths[col]);
+  }
+  for(var row=0;row<rowCount;row++){
+    final header=row==0,total=row==rowCount-1;
+    var lines=1;
+    for(var col=0;col<widths.length;col++){
+      final cell=sheet.cell(CellIndex.indexByColumnRow(columnIndex:col,rowIndex:row));
+      final money=col>=firstMoneyColumn&&!header;
+      cell.cellStyle=CellStyle(
+        fontFamily:'Calibri',fontSize:11,bold:header||total,
+        fontColorHex:header?ExcelColor.white:total?accent:ExcelColor.black,
+        backgroundColorHex:header?accent:total?pale:row.isEven?stripe:ExcelColor.white,
+        horizontalAlign:header?HorizontalAlign.Center:money?HorizontalAlign.Right:col==0&&!total?HorizontalAlign.Center:HorizontalAlign.Left,
+        verticalAlign:VerticalAlign.Center,
+        textWrapping:TextWrapping.WrapText,
+        numberFormat:money?NumFormat.standard_4:NumFormat.standard_0,
+        leftBorder:grid,rightBorder:grid,topBorder:grid,bottomBorder:grid,
+      );
+      if(!money&&!total){
+        final value=rows[row][col]?.value?.toString()??'';
+        // Conservative character count leaves room for proportional fonts.
+        final capacity=math.max(1,(widths[col]*.80).floor());
+        final wrapped=value.split('\n').fold<int>(0,(n,line)=>n+math.max(1,(line.length/capacity).ceil()));
+        lines=math.max(lines,wrapped);
+      }
+    }
+    sheet.setRowHeight(row,header?34.0:total?27.0:math.min(409.0,math.max(23.0,lines*16.0+8)));
+  }
+}
+
 List<int> liveExpenseWorkbook(List<ExpenseRow> expenses,List<ExpenseRow> splits,{String? projectId}){
   final book=Excel.createExcel();
   if(projectId==null){
@@ -40,6 +80,8 @@ List<int> liveExpenseWorkbook(List<ExpenseRow> expenses,List<ExpenseRow> splits,
       material.appendRow([TextCellValue(r['expense_date'].toString()),TextCellValue(r['invoice_reference'].toString()),TextCellValue(r['supplier'].toString()),TextCellValue(materialRemarks(r)),..._moneyCells(r)]);
     }
     _totals(admin,a,3);_totals(material,m,4);
+    _formatRegister(admin,const [15,40,28,19,16,20],3);
+    _formatRegister(material,const [15,24,32,42,19,16,20],4);
   }
   final allocation=book['Project allocations'];
   _header(allocation,splitHeaders);
@@ -58,6 +100,7 @@ List<int> liveExpenseWorkbook(List<ExpenseRow> expenses,List<ExpenseRow> splits,
   }
   allocation.appendRow([TextCellValue('TOTAL'),TextCellValue(''),TextCellValue(''),TextCellValue(''),
     for(final k in ['net_fils','vat_fils','gross_fils','recoverable_vat_fils','cost_fils'])DoubleCellValue(detail.fold<int>(0,(s,r)=>s+expenseFils(r[k]))/100)]);
+  _formatRegister(allocation,const [15,24,32,40,19,16,20,24,22],4);
   book.setDefaultSheet(projectId==null?'Admin expenses':'Project allocations');
   book.delete('Sheet1');
   final bytes=book.encode();
