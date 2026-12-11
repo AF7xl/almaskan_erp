@@ -162,6 +162,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
       key:PageStorageKey('invoice-${row['id']}'),
       title:InvoiceCardHeading(row:row,credited:credit!=null),
       subtitle:InvoiceCardMetadata(row:row),
+      trailing:draft?Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Delete draft',onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline)),const Icon(Icons.expand_more)]):null,
       childrenPadding:const EdgeInsets.all(20),
       children:[
         if(credit!=null)Text('Full credit: ${credit['credit_number']} · ${credit['reason']}'),
@@ -169,9 +170,9 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
         const SizedBox(height:8),
         if(removed.contains(row['id']))const Text('Removed from active register · accounting history retained'),
         Wrap(spacing:8,runSpacing:8,children:[
-          if(!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>removeDocument(row),icon:const Icon(Icons.delete_outline),label:const Text('Remove from register')),
+          if(!draft&&!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>removeDocument(row),icon:const Icon(Icons.delete_outline),label:const Text('Remove from register')),
           if(draft)...[
-            OutlinedButton(onPressed:busy?null:()=>edit(row:row),child:const Text('Open incomplete save')),
+            OutlinedButton(onPressed:busy?null:()=>edit(row:row),child:const Text('Edit draft')),
             OutlinedButton.icon(onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete draft')),
 
           ]else ...[
@@ -278,6 +279,7 @@ class InvoiceEditor extends StatefulWidget{
 }
 class _InvoiceEditorState extends State<InvoiceEditor>{
   late final id=widget.draft?['id'] as String? ?? _id();
+  late int? retryVersion=widget.draft?['version'] as int?;
   late final subject=TextEditingController(text:widget.draft?['subject']?.toString()??widget.quote['subject'].toString());
   late final notes=TextEditingController(text:widget.draft?['notes']?.toString()??'');
   late final percent=TextEditingController(text:widget.draft?['installment_percent']?.toString()??'30');
@@ -346,9 +348,14 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
       if(widget.draftSaver!=null){
         await widget.draftSaver!(id,values);
       }else{
-        await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote['id'],'kind':widget.kind},expectedVersion:widget.draft?['version'] as int?,expectedNet:preview,expectedVat:previewVat!);
+        await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote['id'],'kind':widget.kind},expectedVersion:retryVersion,expectedNet:preview,expectedVat:previewVat!);
       }
       if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
+    }on CommercialSaveRejected catch(e){
+      if(e.draftVersion!=null)retryVersion=e.draftVersion;
+      if(mounted)setState(()=>error=e.message);
+    }on PostgrestException catch(e){
+      if(mounted)setState(()=>error='Save rejected: ${e.message}. Check the values and try again.');
     }catch(_){
       if(mounted){
         await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Refresh the document register before trying again. If a draft was saved, reopen it to complete the save. If already finalized, use the existing document.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
@@ -369,7 +376,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
   }
   Future<void> cancel() async{
     if(busy||closing)return;
-    if(!dirty){Navigator.pop(context,false);return;}
+    if(!dirty){Navigator.pop(context,retryVersion!=null);return;}
     setState(()=>closing=true);
     final discard=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Discard unsaved changes?'),
@@ -378,7 +385,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
     ));
     if(!mounted)return;
     setState(()=>closing=false);
-    if(discard==true)Navigator.pop(context,false);
+    if(discard==true)Navigator.pop(context,retryVersion!=null);
   }
   Widget info(String label,String value)=>Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
     Text(label,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,color:ErpStyle.muted)),
@@ -584,6 +591,7 @@ class SimpleInvoiceEditor extends StatefulWidget{
 }
 class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   late final id=widget.draft?['id'] as String? ?? _id();
+  late int? retryVersion=widget.draft?['version'] as int?;
   bool get tax=>widget.kind=='tax_invoice';
   bool get linked=>widget.quote!=null;
   late String mode=widget.draft?['billing_mode']?.toString()??(tax?'tax_percent':linked?(widget.history.isEmpty?'copy':'items'):'manual');
@@ -668,8 +676,13 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
     setState((){busy=true;error=null;});
     try{
       if(widget.draftSaver!=null){await widget.draftSaver!(id,values);}
-      else{await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote?['id'],'kind':widget.kind},expectedVersion:widget.draft?['version'] as int?,expectedNet:n,expectedVat:v);}
+      else{await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote?['id'],'kind':widget.kind},expectedVersion:retryVersion,expectedNet:n,expectedVat:v);}
       if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
+    }on CommercialSaveRejected catch(e){
+      if(e.draftVersion!=null)retryVersion=e.draftVersion;
+      if(mounted)setState(()=>error=e.message);
+    }on PostgrestException catch(e){
+      if(mounted)setState(()=>error='Save rejected: ${e.message}. Check the values and try again.');
     }catch(_){
       if(mounted){
         await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Return to the register and check for the saved invoice or incomplete save before entering it again.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
@@ -679,11 +692,11 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   }
   Future<void> cancel() async{
     if(busy||closing)return;
-    if(!dirty){Navigator.pop(context,false);return;}
+    if(!dirty){Navigator.pop(context,retryVersion!=null);return;}
     setState(()=>closing=true);
     final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:const Text('Discard unsaved changes?'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Keep editing')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Discard'))]));
     if(!mounted)return;
-    setState(()=>closing=false);if(ok==true)Navigator.pop(context,false);
+    setState(()=>closing=false);if(ok==true)Navigator.pop(context,retryVersion!=null);
   }
   Widget field(TextEditingController c,String label,{bool numeric=false,Key? key})=>TextField(key:key,controller:c,enabled:!busy,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState(()=>error=null));
   Widget info(String label,String value)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(label,style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:6),Text(value,style:const TextStyle(fontWeight:FontWeight.w700))]);

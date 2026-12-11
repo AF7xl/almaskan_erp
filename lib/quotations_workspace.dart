@@ -165,6 +165,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       key:PageStorageKey('quote-${row['id']}'),
       title:QuotationCardHeading(row:row,accepted:effective(row)),
       subtitle:QuotationCardMetadata(row:row,variation:widget.kind=='variation',lpo:lpos[row['id']]),
+      trailing:draft?Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Delete draft',onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline)),const Icon(Icons.expand_more)]):null,
       childrenPadding:const EdgeInsets.all(20),
       children:[
         if(widget.kind=='variation'&&(row['status']=='issued'||row['status']=='approved'))
@@ -173,7 +174,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
         const SizedBox(height:8),
         if(removed.contains(row['id']))const Text('Removed from active register · accounting history retained'),
         Wrap(spacing:8,runSpacing:8,children:[
-          if(!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>removeDocument(row),icon:const Icon(Icons.delete_outline),label:const Text('Remove from register')),
+          if(!draft&&!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>removeDocument(row),icon:const Icon(Icons.delete_outline),label:const Text('Remove from register')),
           if(draft)...[
             OutlinedButton(onPressed:busy?null:()=>editor(source:row),child:const Text('Edit')),
             OutlinedButton.icon(onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete draft')),
@@ -280,6 +281,7 @@ class QuoteEditor extends StatefulWidget{
 }
 class _QuoteEditorState extends State<QuoteEditor>{
   late final String id=widget.source!=null&&!widget.revise?widget.source!['id'] as String:_quoteId();
+  late int? retryVersion=widget.source!=null&&!widget.revise?widget.source!['version'] as int:null;
   late final fields={for(final key in ['subject','attention','introduction','notes','terms'])key:TextEditingController(text:widget.source?[key]?.toString()??(key=='terms'?widget.defaultTerms:''))};
   late final lines=widget.source==null?<_Line>[_Line()]:[for(final item in widget.source!['lines'] as List)_Line(item as Map)];
   late String discountKind=widget.source?['discount_kind'] as String? ?? 'none';
@@ -310,9 +312,14 @@ class _QuoteEditorState extends State<QuoteEditor>{
       if(widget.draftSaver!=null){
         await widget.draftSaver!(id,values);
       }else{
-        await saveCommercialDocument(table:'erp_quotes',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'kind':widget.kind,if(widget.revise)'previous_id':widget.source!['id']},expectedVersion:widget.source!=null&&!widget.revise?widget.source!['version'] as int:null,expectedNet:totals!.net,expectedVat:totals!.vat);
+        await saveCommercialDocument(table:'erp_quotes',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'kind':widget.kind,if(widget.revise)'previous_id':widget.source!['id']},expectedVersion:retryVersion,expectedNet:totals!.net,expectedVat:totals!.vat);
       }
       if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
+    }on CommercialSaveRejected catch(e){
+      if(e.draftVersion!=null)retryVersion=e.draftVersion;
+      if(mounted)setState(()=>error=e.message);
+    }on PostgrestException catch(e){
+      if(mounted)setState(()=>error='Save rejected: ${e.message}. Check the values and try again.');
     }catch(_){
       if(mounted){
         await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Refresh the document register before trying again. If a draft was saved, reopen it to complete the save. If already finalized, use the existing document.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
@@ -323,7 +330,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   }
   Future<void> cancel() async{
     if(busy||closing)return;
-    if(!dirty){Navigator.pop(context,false);return;}
+    if(!dirty){Navigator.pop(context,retryVersion!=null);return;}
     setState(()=>closing=true);
     final discard=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Discard unsaved changes?'),
@@ -332,7 +339,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
     ));
     if(!mounted)return;
     setState(()=>closing=false);
-    if(discard==true)Navigator.pop(context,false);
+    if(discard==true)Navigator.pop(context,retryVersion!=null);
   }
   Future<void> pickService(_Line line) async{
     final service=await showDialog<ServiceRow>(context:context,builder:(_)=>ServicePicker(services:widget.services));
