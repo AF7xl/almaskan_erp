@@ -63,7 +63,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   String activeTab='Overview',statusFilter='all',typeFilter='all';
   bool gridMode=true,deleting=false,showRemoved=false;
   Set<String> removedProjects={},removedCustomers={};
-  bool isRemoved(Record row)=> (widget.projectsMode?removedProjects:removedCustomers).contains(row['id']);
+  bool isRemoved(Record row)=>widget.projectsMode?(removedProjects.contains(row['id'])||removedCustomers.contains(row['customer_id'])):removedCustomers.contains(row['id']);
   Map<String,ReportRow> projectFinance={},customerFinance={};
   bool financialLoading=true,financialFailed=false;
   bool loading=true;
@@ -136,7 +136,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     try{
       final confirm=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
         title:Text('Delete $label?'),
-        content:Text('Permanently remove "${row['name']}" from the active register? Unused records are deleted. If this record has linked documents, payments, projects or files, it will remain in Removed records to preserve those links. Financial balances are unchanged. This cannot be undone from the app.'),
+        content:Text('Permanently remove "${row['name']}" from the active register? Unused records are deleted. Linked records are archived, and removing a customer also hides its projects from active registers. Zero-value archived records are excluded from current reports. Actual financial history remains until properly corrected.'),
         actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:()=>Navigator.pop(context,true),child:const Text('Delete permanently'))],
       ));
       if(confirm!=true||!mounted)return;
@@ -157,7 +157,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       if(!mounted)return;
       if(selectedId==id)setState(()=>selectedId=null);
       await load();
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(retained?'Removed from active register. Linked records retained.':'${project?'Project':'Customer'} deleted successfully.')));
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(retained?'Removed from active register and counts. Actual financial history retained.':'${project?'Project':'Customer'} deleted successfully.')));
     }on PostgrestException catch(e){
       if(mounted){
         final explanation=recordDeletionError(project,e);
@@ -185,7 +185,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     if(r==null||r[field]==null)return '—';
     return 'AED ${quoteMoney(reportFils(r[field]))}';
   }
-  List<Record> customerProjects(Record row)=>projects.where((p)=>p['customer_id']==row['id']).toList();
+  List<Record> customerProjects(Record row)=>projects.where((p)=>p['customer_id']==row['id']&&(removedCustomers.contains(row['id'])||!removedProjects.contains(p['id']))).toList();
   void open(Record row)=>setState((){selectedId=row['id'] as String;activeTab='Overview';});
   Widget statusChip(Object? value){
     final label=projectStatuses[value]??'Unknown';
@@ -306,7 +306,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   Widget contactsPanel(String id){
     final list=contacts.where((c)=>c['customer_id']==id).toList();
     return EditorPanel(title:'Contact persons',description:'Manage multiple contacts for this customer.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:()=>edit('erp_customer_contacts',customerId:id),icon:const Icon(Icons.add),label:const Text('Add contact'))),
+      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:removedCustomers.contains(id)?null:()=>edit('erp_customer_contacts',customerId:id),icon:const Icon(Icons.add),label:const Text('Add contact'))),
       const SizedBox(height:14),
       if(list.isEmpty)const Text('No contact persons yet.'),
       for(final c in list)...[
@@ -319,7 +319,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   Widget customerProjectPanel(Record row){
     final list=customerProjects(row);
     return EditorPanel(title:'Customer projects',description:'Projects linked to this customer.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:()=>edit('erp_projects',customerId:row['id'] as String),icon:const Icon(Icons.add),label:const Text('New project'))),
+      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:removedCustomers.contains(row['id'])?null:()=>edit('erp_projects',customerId:row['id'] as String),icon:const Icon(Icons.add),label:const Text('New project'))),
       const SizedBox(height:12),
       if(list.isEmpty)const Text('No projects yet.'),
       for(final p in list)...[

@@ -117,7 +117,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
       await client.from('erp_expenses').update({'is_void':true,'correction_reason':reason}).eq('company_id',widget.companyId).eq('id',row['id'] as String).eq('version',row['version'] as int).eq('is_void',false).select('id').single();
       if(!mounted)return;
       await load();
-      if(mounted)actionFeedback(context,'Expense cancelled successfully. Original amounts retained in history.');
+      if(mounted)actionFeedback(context,'Expense cancelled successfully. Removed from active expenses, allocations and financial totals.');
     }catch(_){
       if(mounted)actionFeedback(context,'Cancellation not confirmed. Refresh and review before retrying.');
     }finally{if(mounted)setState(()=>busy=false);}

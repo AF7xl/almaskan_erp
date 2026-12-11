@@ -259,3 +259,24 @@ rp = next(p for p in report_for()["projects"] if p["id"] == project["id"])
 assert rp["billed_net_fils"] == 1000000 and rp["outstanding_fils"] == 1050000
 assert rp["material_cost_fils"] == 262500
 print("LOCAL_ERP_FINAL_PASS: tax invoice, asset snapshot, corrections, expense allocations, all four private buckets, archive immutability and reconciliation")
+
+# Removed zero-value master records disappear from current reports and counts.
+empty_customer = insert("erp_customers", {"company_id": 1, "name": "CI removed customer"}, a)
+empty_project = insert("erp_projects", {"company_id": 1, "customer_id": empty_customer["id"], "name": "CI removed project"}, a)
+before = report_for()
+insert("erp_record_removals", {"company_id": 1, "entity": "erp_customers", "record_id": empty_customer["id"]}, a)
+after = report_for()
+assert after["current"]["project_count"] == before["current"]["project_count"] - 1
+assert not any(x["id"] == empty_project["id"] for x in after["projects"])
+assert not any(x["id"] == empty_customer["id"] for x in after["customers"])
+assert before["period"] == after["period"]
+# Removal must not erase actual accounts or change financial balances.
+before = report_for()
+insert("erp_record_removals", {"company_id": 1, "entity": "erp_projects", "record_id": project["id"]}, a)
+after = report_for()
+assert after["current"]["project_count"] == before["current"]["project_count"] - 1
+retained_project = next(x for x in after["projects"] if x["id"] == project["id"])
+assert retained_project["removed"] and retained_project["outstanding_fils"] == 1050000
+assert after["current"]["outstanding_fils"] == before["current"]["outstanding_fils"]
+assert after["period"] == before["period"]
+print("REMOVED_RECORD_REPORT_PASS")

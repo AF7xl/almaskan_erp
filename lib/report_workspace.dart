@@ -5,6 +5,7 @@ import 'report_export.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'monthly_document_chart.dart';
+import 'record_actions.dart';
 
 typedef ReportLoader=Future<ReportRow> Function(int companyId,String start,String end);
 Future<ReportRow> loadFinancialReport(int companyId,String start,String end) async{
@@ -36,14 +37,27 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
     }
     return result;
   }
+  final removed=await Future.wait([for(final table in ['erp_projects','erp_customers','erp_quotes','erp_invoices'])loadRemovedRecords(companyId,table)]);
+  final projectRows=await all('erp_projects','id,customer_id');
+  final inactiveProjects=<Object?>{...removed[0],for(final p in projectRows)if(removed[1].contains(p['customer_id']))p['id']};
+  bool activeDocument(ReportRow row,String table)=>!inactiveProjects.contains(row['project_id'])&&!removed[table=='erp_quotes'?2:3].contains(row['id'])&&row['status']!='cancelled';
+  Future<List<ReportRow>> recentDocuments(String table,String columns) async{
+    final result=<ReportRow>[];
+    for(var offset=0;;offset+=200){
+      final page=await client.from(table).select(columns).eq('company_id',companyId).not('issued_at','is',null)
+        .order('issued_at',ascending:false).order('id').range(offset,offset+199);
+      result.addAll(page.where((r)=>activeDocument(r,table)));
+      if(result.length>=2||page.length<200)return result.take(2).toList();
+    }
+  }
   final window=monthlySubmissionWindow(end);
   Future<List<ReportRow>> submissions(String table) async{
     final result=<ReportRow>[];
     for(var offset=0;;offset+=200){
-      final page=await client.from(table).select('id,issued_at').eq('company_id',companyId)
+      final page=await client.from(table).select('id,project_id,status,issued_at').eq('company_id',companyId)
         .gte('issued_at',window.$1.toIso8601String()).lt('issued_at',window.$2.toIso8601String())
         .order('id').range(offset,offset+199);
-      result.addAll(page);
+      result.addAll(page.where((r)=>activeDocument(r,table)));
       if(page.length<200)break;
     }
     return result;
@@ -52,11 +66,11 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
   final lists=await Future.wait([
     all('erp_invoice_balances','id,outstanding_fils'),
     all('erp_expenses','id,kind,unallocated_net_fils'),
-    client.from('erp_quotes').select('id,quote_number,subject,issued_at').eq('company_id',companyId).not('issued_at','is',null).order('issued_at',ascending:false).limit(2),
-    client.from('erp_invoices').select('id,invoice_number,subject,issued_at,kind').eq('company_id',companyId).eq('status','issued').order('issued_at',ascending:false).limit(2),
+    recentDocuments('erp_quotes','id,project_id,status,quote_number,subject,issued_at'),
+    recentDocuments('erp_invoices','id,project_id,status,invoice_number,subject,issued_at,kind'),
     client.from('erp_receipts').select('id,receipt_number,amount_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(2),
     client.from('erp_expenses').select('id,kind,description,supplier,gross_fils,created_at').eq('company_id',companyId).eq('is_void',false).order('created_at',ascending:false).limit(2),
-    all('erp_variations_without_lpo','id,project_name,quote_number,subject,total_fils'),
+    all('erp_variations_without_lpo','id,project_id,project_name,quote_number,subject,total_fils'),
     submissions('erp_quotes'),
     submissions('erp_invoices'),
   ]);
@@ -66,7 +80,7 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
     for(final r in lists[4]){'title':'Receipt recorded','detail':'${r['receipt_number']} · ${_money(r['amount_fils'])}','at':r['created_at']},
     for(final e in lists[5]){'title':e['kind']=='material'?'Material expense added':'Admin expense added','detail':'${e['kind']=='material'?e['supplier']:e['description']} · ${_money(e['gross_fils'])}','at':e['created_at']},
   ]..sort((a,b)=>b['at'].toString().compareTo(a['at'].toString()));
-  return {...report,'monthly_submissions':monthlyDocumentCounts(end,lists[7],lists[8]),'missing_variation_lpos':lists[6],'attention':{
+  return {...report,'monthly_submissions':monthlyDocumentCounts(end,lists[7],lists[8]),'missing_variation_lpos':lists[6].where((r)=>activeDocument(r,'erp_quotes')).toList(),'attention':{
     'unpaid_invoices':lists[0].where((i)=>reportFils(i['outstanding_fils'])>0).length,
     'unallocated_expenses':lists[1].where((e)=>e['kind']=='material'&&reportFils(e['unallocated_net_fils'])>0).length,
   },'activity':activity.take(2).toList()};
@@ -220,12 +234,12 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
         const SizedBox(height:12),Text('Invoice and expense amounts include VAT. Applicable credits and reversals are included.',style:Theme.of(context).textTheme.bodySmall),
       ])),
       const SizedBox(height:18),
-      EditorPanel(title:'Current position',description:'All dates · ${current['project_count']??0} total projects',child:summaryCards([
+      EditorPanel(title:'Current position',description:'All dates · ${current['project_count']??0} active projects',child:summaryCards([
         ('Ongoing projects','${current['ongoing_count']??0}',Icons.folder_open_outlined),
         ('Outstanding payments',_money(current['outstanding_fils']),Icons.account_balance_wallet_outlined),
       ])),
       const SizedBox(height:18),
-      EditorPanel(title:'Monthly document activity',description:'Number of saved / issued documents, not financial amounts.',child:MonthlyDocumentChart(
+      EditorPanel(title:'Monthly document activity',description:'Number of saved / issued documents in active registers, not financial amounts.',child:MonthlyDocumentChart(
         months:reportRows(r,'monthly_submissions'),end:end,
       )),
       const SizedBox(height:18),
@@ -375,13 +389,13 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
         ),
         const SizedBox(height:10),Text('Amounts include applicable credits and reversals.',style:Theme.of(context).textTheme.bodySmall),
       ]else if(tab=='Projects')...[
-        searchableTable('Project report','All dates · Approved contract includes variations. Material costs exclude company overhead.',projects,[
+        searchableTable('Project report','All dates · Includes retained financial balances of removed projects. Material costs exclude company overhead.',projects,[
           ('project_number','Project no.',false),('name','Project',false),('customer','Customer',false),('status','Status',false),
           ('contract_net_fils','Contract excl. VAT',true),('billed_gross_fils','Invoiced incl. VAT',true),
           ('allocated_fils','Received / allocated',true),('material_cost_fils','Material costs',true),('outstanding_fils','Outstanding',true),
         ]),
       ]else if(tab=='Customers')...[
-        searchableTable('Customer report','All dates · Account balance includes any unallocated customer credit.',customers,[
+        searchableTable('Customer report','All dates · Includes retained financial balances and unallocated customer credit.',customers,[
           ('name','Customer',false),('billed_gross_fils','Invoiced incl. VAT',true),
           ('received_fils','Received',true),('invoice_outstanding_fils','Unpaid invoices',true),('account_balance_fils','Account balance',true),
         ]),
