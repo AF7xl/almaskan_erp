@@ -16,6 +16,12 @@ String docDate(Object? value){
   final d=value.toString().length==10?parsed:parsed.toUtc().add(const Duration(hours:4));
   return '${d.day.toString().padLeft(2,'0')}/${d.month.toString().padLeft(2,'0')}/${d.year}';
 }
+String commercialDate(Object? value){
+  final parts=docDate(value).split('/');
+  if(parts.length!=3)return '';
+  const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return '${parts[0]} ${months[int.parse(parts[1])-1]} ${parts[2]}';
+}
 const bankFields={'bank_account_name':'Account Name','bank_name':'Bank','bank_account_number':'Account No.','iban':'IBAN','bank_branch':'Branch'};
 
 /// Document data shared by the on-screen preview and PDF export. No financial
@@ -30,7 +36,7 @@ class CommercialDocument{
   List get lines=>row['lines'] as List? ?? [];
   String get title=>invoice?(row['kind']=='tax_invoice'?'Tax Invoice':'Invoice'):(row['kind']=='variation'?'Variation Quote':'Quote');
   String get number=>docField(row,invoice?'invoice_number':'quote_number');
-  String get date=>docDate(row['issued_at']??row['created_at']);
+  String get date=>commercialDate(row['issued_at']??row['created_at']);
   bool get taxInvoice=>invoice&&row['kind']=='tax_invoice';
   bool get simpleTax=>taxInvoice&&row['billing_mode']=='tax_percent';
   List<String> get headers=>taxInvoice?['#','Description','Rate','Amount']:['#','Description','Qty','Unit','Rate','Amount'];
@@ -54,7 +60,7 @@ class CommercialDocument{
     (invoice?'Invoice Date':'Quote Date',date),
     if(invoice)...[
       ('P.O. / QTN No.',[docField(project,'lpo_number'),docField(row,'quote_number')].where((s)=>s.isNotEmpty).join(' / ')),
-      ('Supply date',docDate(row['supply_date'])),
+      ('Supply date',commercialDate(row['supply_date'])),
     ]else ('Kind Attn.',docField(row,'attention')),
     ('Project',docField(project,'name')),
   ];
@@ -69,6 +75,9 @@ class CommercialDocument{
   ];
   String get words=>amountWords((row['total_fils'] as num? ?? 0).toInt());
   String get subject=>docField(row,'subject');
+  double get metadataWidth=>invoice?250:225;
+  double get metadataLabelWidth=>invoice?92:70;
+  String get numberLabel=>number.isEmpty?'Number assigned on save':'# $number';
   List<String> get companyDetails=>[for(final k in ['address','trn','phone','email'])if(docField(company,k).isNotEmpty)k=='trn'?'TRN: ${docField(company,k)}':docField(company,k)];
   List<String> get customerDetails=>[for(final k in ['address','trn'])if(docField(customer,k).isNotEmpty)k=='trn'?'TRN: ${docField(customer,k)}':docField(customer,k)];
   String get billingNote=>invoice&&row['billing_mode']=='installment'?'Installment: ${row['installment_percent']}% of approved quotation value.':'';
@@ -97,7 +106,7 @@ pw.Widget commercialHeader(CommercialDocument doc,DocumentAssets assets)=>pw.Col
       :pw.SizedBox(height:38))),
     pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.end,children:[
       pw.Text(doc.title,style:pw.TextStyle(fontSize:25,fontWeight:pw.FontWeight.bold),textAlign:pw.TextAlign.right),
-      pw.SizedBox(height:4),pw.Text(doc.number.isEmpty?'Number assigned on save':'No. ${doc.number}',style:const pw.TextStyle(fontSize:12),textAlign:pw.TextAlign.right),
+      pw.SizedBox(height:4),pw.Text(doc.numberLabel,style:const pw.TextStyle(fontSize:12),textAlign:pw.TextAlign.right),
     ])),
   ]),
   pw.SizedBox(height:16),
@@ -106,17 +115,17 @@ pw.Widget commercialHeader(CommercialDocument doc,DocumentAssets assets)=>pw.Col
   for(final line in doc.companyDetails)pw.Padding(padding:const pw.EdgeInsets.only(top:2),child:pw.Text(line,style:_pdfBody)),
 ]);
 pw.Widget _pdfMetadata(CommercialDocument doc)=>pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
-  pw.Expanded(flex:5,child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+  pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
     pw.Text('To',style:_pdfBody),pw.SizedBox(height:4),
     pw.Text(docField(doc.customer,'name'),style:_pdfBold),
     for(final l in doc.customerDetails)pw.Padding(padding:const pw.EdgeInsets.only(top:2),child:pw.Text(l,style:_pdfBody)),
   ])),
   pw.SizedBox(width:20),
-  pw.Expanded(flex:4,child:pw.Table(
-    columnWidths:{0:const pw.FixedColumnWidth(92),1:const pw.FlexColumnWidth()},
+  pw.SizedBox(width:doc.metadataWidth,child:pw.Table(
+    columnWidths:{0:pw.FixedColumnWidth(doc.metadataLabelWidth),1:const pw.FlexColumnWidth()},
     children:[for(final m in doc.meta)pw.TableRow(verticalAlignment:pw.TableCellVerticalAlignment.top,children:[
-      pw.Padding(padding:const pw.EdgeInsets.only(bottom:5,right:5),child:pw.Text('${m.$1} :',style:_pdfBody)),
-      pw.Padding(padding:const pw.EdgeInsets.only(bottom:5),child:pw.Text(m.$2,style:_pdfBody)),
+      pw.Padding(padding:const pw.EdgeInsets.only(bottom:5,right:5),child:pw.Text('${m.$1} :',style:_pdfBody,textAlign:pw.TextAlign.left)),
+      pw.Padding(padding:const pw.EdgeInsets.only(bottom:5),child:pw.Text(m.$2,style:_pdfBody,textAlign:pw.TextAlign.left)),
     ])],
   )),
 ]);
@@ -127,7 +136,7 @@ pw.Widget _pdfTotals(CommercialDocument doc)=>pw.Container(child:pw.Column(cross
     pw.SizedBox(width:7),pw.SizedBox(width:100,child:pw.Text(doc.totals[i].$2,textAlign:pw.TextAlign.right,style:i==doc.totals.length-1?_pdfBold:_pdfBody)),
   ]))),
   pw.SizedBox(height:8),
-  pw.Align(alignment:pw.Alignment.centerRight,child:pw.SizedBox(width:330,child:pw.Text('Total In Words: ${doc.words}',textAlign:pw.TextAlign.right,style:_pdfBody))),
+  pw.Text('Total In Words: ${doc.words}',textAlign:pw.TextAlign.left,style:_pdfBold),
 ]));
 List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
   pw.SizedBox(height:24),
@@ -137,14 +146,25 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
   if(docField(doc.row,'introduction').isNotEmpty)pw.Text(docField(doc.row,'introduction'),style:_pdfBody),
   if(doc.billingNote.isNotEmpty)pw.Text(doc.billingNote,style:_pdfBody),
   pw.SizedBox(height:16),
-  pw.TableHelper.fromTextArray(
-    headers:doc.headers,data:doc.entries,
-    headerStyle:pw.TextStyle(color:PdfColors.white,fontWeight:pw.FontWeight.bold,fontSize:10),
-    headerDecoration:pw.BoxDecoration(color:documentPdfRed),cellStyle:const pw.TextStyle(fontSize:10,lineSpacing:2),
+  pw.Table(
     border:const pw.TableBorder(horizontalInside:pw.BorderSide(color:PdfColors.grey300,width:.4),bottom:pw.BorderSide(color:PdfColors.grey800,width:.6)),
     columnWidths:pdfColumnWidths(doc.taxInvoice),
-    cellAlignments:{0:pw.Alignment.center,1:pw.Alignment.centerLeft,2:doc.taxInvoice?pw.Alignment.centerRight:pw.Alignment.center,3:doc.taxInvoice?pw.Alignment.centerRight:pw.Alignment.center,4:pw.Alignment.centerRight,5:pw.Alignment.centerRight},
-    cellPadding:const pw.EdgeInsets.symmetric(horizontal:6,vertical:9),
+    children:[
+      pw.TableRow(repeat:false,decoration:pw.BoxDecoration(color:documentPdfRed),verticalAlignment:pw.TableCellVerticalAlignment.middle,children:[
+        for(var i=0;i<doc.headers.length;i++)pw.Padding(
+          padding:const pw.EdgeInsets.symmetric(horizontal:6,vertical:9),
+          child:pw.Text(doc.headers[i],textAlign:i==1?pw.TextAlign.left:pw.TextAlign.center,
+            style:pw.TextStyle(color:PdfColors.white,fontWeight:pw.FontWeight.bold,fontSize:10)),
+        ),
+      ]),
+      for(final r in doc.entries)pw.TableRow(verticalAlignment:pw.TableCellVerticalAlignment.middle,children:[
+        for(var i=0;i<r.length;i++)pw.Padding(
+          padding:const pw.EdgeInsets.symmetric(horizontal:6,vertical:9),
+          child:pw.Text(r[i],textAlign:i==1?pw.TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?pw.TextAlign.center:pw.TextAlign.right,
+            style:const pw.TextStyle(fontSize:10,lineSpacing:2)),
+        ),
+      ]),
+    ],
   ),
   _pdfTotals(doc),
   pw.SizedBox(height:24),
@@ -177,6 +197,34 @@ Future<Map<String,dynamic>> currentDocumentContext(int companyId,String projectI
   final assets=await client.rpc('erp_current_document_assets',params:{'p_company':companyId});
   return {'company_snapshot':{...company,'document_assets':assets},'project_snapshot':project,'customer_snapshot':customer};
 }
+/// Fill only blank contact fields on old quotations. Do not change the
+/// original snapshot, legal identity, company assets or financial amounts.
+Map<String,dynamic> supplementQuotationProfile(Map row,Map current){
+  final result=Map<String,dynamic>.from(row);
+  final company=Map<String,dynamic>.from(row['company_snapshot'] as Map? ?? {});
+  if(company['legal_name']!=current['legal_name'])return result;
+  var supplemented=false;
+  for(final key in ['address','trn','phone','email']){
+    if(docField(company,key).trim().isEmpty&&docField(current,key).trim().isNotEmpty){
+      company[key]=current[key];
+      supplemented=true;
+    }
+  }
+  if(supplemented){
+    result['company_snapshot']=company;
+    result['preview_profile_supplemented']=true;
+  }
+  return result;
+}
+Future<Map<String,dynamic>> quotationWithCurrentContactDetails(Map row) async{
+  final company=row['company_snapshot'] as Map? ?? {};
+  final id=row['company_id']??company['id'];
+  if(id==null||!['address','trn','phone','email'].any((k)=>docField(company,k).trim().isEmpty)){
+    return Map<String,dynamic>.from(row);
+  }
+  final current=await Supabase.instance.client.from('erp_company').select('legal_name,address,trn,phone,email').eq('id',id).single();
+  return supplementQuotationProfile(row,current);
+}
 Future<Map<String,Uint8List>> previewAssets(Map company) async{
   final paths=company['document_assets'] as Map? ?? {};
   final result=<String,Uint8List>{};
@@ -203,22 +251,22 @@ class CommercialPreviewSheet extends StatelessWidget{
           Expanded(child:Align(alignment:Alignment.topLeft,child:assets['logo']==null?const SizedBox(height:38):Image.memory(assets['logo']!,width:commercialLogoWidth,height:commercialLogoHeight,fit:BoxFit.contain))),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
             Text(doc.title,textAlign:TextAlign.right,style:const TextStyle(fontSize:25,fontWeight:FontWeight.bold)),
-            const SizedBox(height:4),Text(doc.number.isEmpty?'Number assigned on save':'No. ${doc.number}',textAlign:TextAlign.right,style:const TextStyle(fontSize:12)),
+            const SizedBox(height:4),Text(doc.numberLabel,textAlign:TextAlign.right,style:const TextStyle(fontSize:12)),
           ])),
         ]),
         const SizedBox(height:16),Text(docField(doc.company,'legal_name'),style:const TextStyle(fontSize:11.5,fontWeight:FontWeight.bold)),
         const SizedBox(height:3),for(final l in doc.companyDetails)Padding(padding:const EdgeInsets.only(top:2),child:Text(l)),
         const SizedBox(height:24),
         Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Expanded(flex:5,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             const Text('To'),const SizedBox(height:4),Text(docField(doc.customer,'name'),style:bold),
             for(final l in doc.customerDetails)Padding(padding:const EdgeInsets.only(top:2),child:Text(l)),
           ])),
           const SizedBox(width:20),
-          Expanded(flex:4,child:Table(columnWidths:const {0:FixedColumnWidth(92),1:FlexColumnWidth()},children:[
+          SizedBox(width:doc.metadataWidth,child:Table(columnWidths:{0:FixedColumnWidth(doc.metadataLabelWidth),1:const FlexColumnWidth()},children:[
             for(final m in doc.meta)TableRow(children:[
-              Padding(padding:const EdgeInsets.only(bottom:5,right:5),child:Text('${m.$1} :')),
-              Padding(padding:const EdgeInsets.only(bottom:5),child:Text(m.$2)),
+              Padding(padding:const EdgeInsets.only(bottom:5,right:5),child:Text('${m.$1} :',textAlign:TextAlign.left)),
+              Padding(padding:const EdgeInsets.only(bottom:5),child:Text(m.$2,textAlign:TextAlign.left,softWrap:true)),
             ]),
           ])),
         ]),
@@ -243,7 +291,7 @@ class CommercialPreviewSheet extends StatelessWidget{
           Expanded(child:Text(doc.totals[i].$1,style:i==doc.totals.length-1?bold:null)),
           const SizedBox(width:7),SizedBox(width:100,child:Text(doc.totals[i].$2,textAlign:TextAlign.right,style:i==doc.totals.length-1?bold:null)),
         ]))),
-        const SizedBox(height:8),Align(alignment:Alignment.centerRight,child:SizedBox(width:330,child:Text('Total In Words: ${doc.words}',textAlign:TextAlign.right))),
+        const SizedBox(height:8),Text('Total In Words: ${doc.words}',textAlign:TextAlign.left,style:bold),
         const SizedBox(height:24),
         for(final e in const {'notes':'Notes','terms':'Terms & Conditions'}.entries)if(docField(doc.row,e.key).isNotEmpty)...[
           Text(e.value,style:bold),const SizedBox(height:5),Text(docField(doc.row,e.key)),const SizedBox(height:16),
@@ -276,15 +324,29 @@ class CommercialPreviewSheet extends StatelessWidget{
 Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{bool saved=false}) async{
   Map<String,Uint8List> assets={};
   String? assetError;
-  try{assets=await previewAssets(doc.company);}catch(_){assetError='Some document images could not be loaded.';}
+  var displayDoc=doc;
+  String? profileNotice;
+  if(saved&&!doc.invoice){
+    try{
+      final row=await quotationWithCurrentContactDetails(doc.row);
+      displayDoc=CommercialDocument(row,invoice:false);
+      if(row['preview_profile_supplemented']==true){
+        profileNotice='Missing contact details supplied from the current company profile. Original saved quotation is unchanged.';
+      }
+    }catch(_){
+      profileNotice='Could not load current company contact details. Showing the original saved details.';
+    }
+  }
+  try{assets=await previewAssets(displayDoc.company);}catch(_){assetError='Some document images could not be loaded.';}
   if(!context.mounted)return;
   await showDialog<void>(context:context,builder:(context)=>AlertDialog(
     title:Text('${doc.title} preview'),
     content:SizedBox(width:commercialContentWidth+64,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
       if(!saved)const Text('Preview · number assigned when saved',style:TextStyle(color:Colors.grey,fontSize:12)),
       if(assetError!=null)Text(assetError,style:const TextStyle(color:Colors.red)),
+      if(profileNotice!=null)Text(profileNotice,style:const TextStyle(color:Colors.grey,fontSize:12)),
       const SizedBox(height:12),
-      SingleChildScrollView(scrollDirection:Axis.horizontal,child:CommercialPreviewSheet(doc:doc,assets:assets)),
+      SingleChildScrollView(scrollDirection:Axis.horizontal,child:CommercialPreviewSheet(doc:displayDoc,assets:assets)),
     ]))),
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:Text(saved?'Close':'Back to editing'))],
   ));

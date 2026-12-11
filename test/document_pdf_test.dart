@@ -92,4 +92,23 @@ void main(){
     expect(isPdfBytes(await buildQuotationPdf(row)),isTrue);
   });
 
+  test('commercial dates use day abbreviated month and year without changing register dates',(){
+    expect(commercialDate('2026-12-11'),'11 Dec 2026');
+    expect(commercialDate('2026-12-10T21:00:00Z'),'11 Dec 2026');
+    expect(commercialDate(null),'');
+    expect(docDate('2026-12-11'),'11/12/2026');
+  });
+  test('old quotation contact details are filled without changing snapshot or saved amounts',(){
+    final saved=<String,dynamic>{'company_snapshot':{'legal_name':'Synthetic Company','address':'','trn':'original TRN'},'total_fils':10500};
+    final current=<String,dynamic>{'legal_name':'Synthetic Company','address':'Current address','trn':'new TRN','phone':'0500000000','email':'test@example.invalid'};
+    final result=supplementQuotationProfile(saved,current);
+    expect(result['company_snapshot']['address'],'Current address');
+    expect(result['company_snapshot']['trn'],'original TRN');
+    expect(result['company_snapshot']['phone'],'0500000000');
+    expect(saved['company_snapshot']['address'],'');
+    expect(result['total_fils'],10500);
+    expect(result['preview_profile_supplemented'],isTrue);
+    expect(supplementQuotationProfile(saved,{...current,'legal_name':'Different company'})['preview_profile_supplemented'],isNull);
+  });
+
 }

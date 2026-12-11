@@ -16,7 +16,7 @@ Future<Uint8List> buildInvoicePdf(Map<String,dynamic> row,{DocumentAssets assets
   final bold=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Bold.ttf'));
   final pdf=pw.Document(theme:pw.ThemeData.withFont(base:normal,bold:bold));
   pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.fromLTRB(24,34,24,25),maxPages:100,
-    header:(c)=>c.pageNumber==1?commercialHeader(doc,assets):pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[pw.Text(docField(doc.company,'legal_name')),pw.Text(doc.number)]),
+    header:(c)=>c.pageNumber==1?commercialHeader(doc,assets):pw.SizedBox(),
     footer:(c)=>pw.Column(children:[pw.Divider(color:PdfColors.grey600),pw.Text('Page ${c.pageNumber} of ${c.pagesCount}',style:const pw.TextStyle(fontSize:8))]),
     build:(_)=>commercialBody(doc,assets),
   ));
