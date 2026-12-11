@@ -27,13 +27,15 @@ String newRecordId() {
   return '${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
 }
 
+typedef RecordDeleter=Future<void> Function(String table,int companyId,String id);
 typedef RecordsLoader=Future<List<Record>> Function(String table,int companyId);
 typedef RecordReportLoader=Future<ReportRow> Function(int companyId,String start,String end);
 class RecordsWorkspace extends StatefulWidget {
-  const RecordsWorkspace({super.key,required this.companyId,required this.projectsMode,this.loader,this.reportLoader=loadFinancialReport,this.initialProjectId,this.onOpenProject});
+  const RecordsWorkspace({super.key,required this.companyId,required this.projectsMode,this.loader,this.reportLoader=loadFinancialReport,this.initialProjectId,this.onOpenProject,this.deleter});
   final int companyId;
   final bool projectsMode;
   final RecordsLoader? loader;
+  final RecordDeleter? deleter;
   final RecordReportLoader reportLoader;
   final String? initialProjectId;
   final ValueChanged<String>? onOpenProject;
@@ -45,7 +47,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   List<Record> customers=[],projects=[],contacts=[];
   String? selectedId,error;
   String activeTab='Overview',statusFilter='all',typeFilter='all';
-  bool gridMode=false;
+  bool gridMode=true,deleting=false;
   Map<String,ReportRow> projectFinance={},customerFinance={};
   bool financialLoading=true,financialFailed=false;
   bool loading=true;
@@ -107,6 +109,44 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     ));
     if(saved==true&&mounted)await load();
   }
+  Future<void> deleteRecord(Record row) async{
+    if(deleting)return;
+    final project=widget.projectsMode;
+    final label=project?'project':'customer';
+    final table=project?'erp_projects':'erp_customers';
+    setState(()=>deleting=true);
+    try{
+      final confirm=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
+        title:Text('Delete $label?'),
+        content:Text('Permanently delete "${row['name']}"? ${project?'Projects with linked documents, materials, expense history or files cannot be deleted.':'Customers with linked projects or payments cannot be deleted. Any contact persons of an otherwise unused customer will also be deleted.'} This cannot be undone.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:()=>Navigator.pop(context,true),child:const Text('Delete permanently'))],
+      ));
+      if(confirm!=true||!mounted)return;
+      final id=row['id'] as String;
+      if(widget.deleter!=null){
+        await widget.deleter!(table,companyId,id);
+      }else{
+        final result=await Supabase.instance.client.from(table).delete().eq('company_id',companyId).eq('id',id).select('id').maybeSingle();
+        if(result==null)throw StateError('Deletion not confirmed');
+      }
+      if(!mounted)return;
+      if(selectedId==id)setState(()=>selectedId=null);
+      await load();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${project?'Project':'Customer'} deleted successfully.')));
+    }on PostgrestException catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.code=='23503'?'Cannot delete $label because linked records exist. Keep the financial history.':'Could not delete $label. Check your access and refresh.')));
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Deletion not confirmed. Refresh the register before retrying.')));
+    }finally{if(mounted)setState(()=>deleting=false);}
+  }
+  Widget recordActions(Record row)=>PopupMenuButton<String>(
+    tooltip:'Actions for ${row['name']}',enabled:!deleting,
+    onSelected:(action){if(action=='edit'){edit(widget.projectsMode?'erp_projects':'erp_customers',row:row);}else if(action=='delete'){deleteRecord(row);}},
+    itemBuilder:(context)=>[
+      const PopupMenuItem(value:'edit',child:Row(children:[Icon(Icons.edit_outlined,size:18),SizedBox(width:12),Text('Edit details')])),
+      PopupMenuItem(value:'delete',child:Row(children:[Icon(Icons.delete_outline,size:18,color:Theme.of(context).colorScheme.error),const SizedBox(width:12),Text(widget.projectsMode?'Delete project':'Delete customer',style:TextStyle(color:Theme.of(context).colorScheme.error))])),
+    ],
+  );
   String display(Object? value)=>value==null||value.toString().trim().isEmpty?'—':value.toString();
   String balance(Record row,String field,{required bool project}){
     final r=(project?projectFinance:customerFinance)[row['id'].toString()];
@@ -126,7 +166,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   Widget tile(Record row){
     final project=widget.projectsMode;
     return Card(child:InkWell(borderRadius:BorderRadius.circular(ErpStyle.radius),onTap:()=>open(row),child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[Icon(project?Icons.folder_open_outlined:Icons.business_outlined,color:ErpStyle.brand),const Spacer(),if(project)statusChip(row['status']) else Text(row['customer_type']=='company'?'Company':'Individual',style:Theme.of(context).textTheme.bodySmall)]),
+      Row(children:[Icon(project?Icons.folder_open_outlined:Icons.business_outlined,color:ErpStyle.brand),const Spacer(),if(project)statusChip(row['status']) else Text(row['customer_type']=='company'?'Company':'Individual',style:Theme.of(context).textTheme.bodySmall),recordActions(row)]),
       const SizedBox(height:14),Text(display(row['name']),style:Theme.of(context).textTheme.titleMedium),
       const SizedBox(height:5),Text(project?'${row['project_number']} · ${customerName(row['customer_id'])}':display(row['phone']),style:Theme.of(context).textTheme.bodySmall),
       const SizedBox(height:16),const Divider(),const SizedBox(height:14),
@@ -173,7 +213,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
               DataCell(Text('${customerProjects(row).length}')),
               DataCell(Text(balance(row,'invoice_outstanding_fils',project:false))),
             ],
-            DataCell(IconButton(tooltip:'Open ${row['name']}',onPressed:()=>open(row),icon:const Icon(Icons.arrow_forward))),
+            DataCell(Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Open ${row['name']}',onPressed:()=>open(row),icon:const Icon(Icons.arrow_forward)),recordActions(row)])),
           ])],
         ),
       )));
@@ -258,7 +298,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:(){setState(()=>selectedId=null);load();},icon:const Icon(Icons.arrow_back),label:Text(project?'All projects':'All customers'))),
       EditorPanel(title:display(row['name']),description:project?'${row['project_number']} · ${customerName(row['customer_id'])}':'Customer account',child:Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
         if(project)statusChip(row['status']) else Text(row['customer_type']=='company'?'Company':'Individual'),
-        OutlinedButton.icon(onPressed:()=>edit(project?'erp_projects':'erp_customers',row:row),icon:const Icon(Icons.edit_outlined),label:const Text('Edit details')),
+        Wrap(spacing:8,runSpacing:8,children:[OutlinedButton.icon(onPressed:deleting?null:()=>edit(project?'erp_projects':'erp_customers',row:row),icon:const Icon(Icons.edit_outlined),label:const Text('Edit details')),OutlinedButton.icon(onPressed:deleting?null:()=>deleteRecord(row),icon:const Icon(Icons.delete_outline),label:Text(project?'Delete project':'Delete customer'),style:OutlinedButton.styleFrom(foregroundColor:Theme.of(context).colorScheme.error))]),
       ])),
       const SizedBox(height:14),
       tabBar(project?projectTabs:const ['Overview','Contacts','Projects','Statement']),
