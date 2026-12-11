@@ -134,6 +134,22 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       if(deleted&&mounted)await load();
     }finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> cancelSavedQuote(QuoteRow row) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      final reason=await showDialog<String>(context:context,builder:(_)=>CancelQuoteDialog(number:row['quote_number'].toString()));
+      if(reason==null||!mounted)return;
+      await client.from('erp_quote_cancellations').insert({'company_id':widget.companyId,'family_id':row['family_id'],'quote_id':row['id'],'reason':reason}).select('family_id').single();
+      if(!mounted)return;
+      await load();
+      if(mounted)actionFeedback(context,'Quotation cancelled successfully.');
+    }on PostgrestException catch(e){
+      if(mounted)await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Cannot cancel quotation'),content:Text(e.message),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('OK'))]));
+    }catch(_){
+      if(mounted)actionFeedback(context,'Cancellation not confirmed. Refresh the register before retrying.');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
   Widget card(QuoteRow row){
     final draft=row['status']=='draft',current=latest(row);
     return Card(child:ExpansionTile(
@@ -158,11 +174,12 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
           ]else...[
             OutlinedButton.icon(onPressed:busy?null:()=>showCommercialPreview(context,CommercialDocument(row,invoice:false),saved:true),icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
             OutlinedButton.icon(onPressed:busy?null:()=>download(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('PDF')),
-            if(current)OutlinedButton(onPressed:busy?null:()=>editor(source:row,revise:true),child:const Text('Edit / revise')),
+            if(current&&row['status']!='cancelled')OutlinedButton(onPressed:busy?null:()=>editor(source:row,revise:true),child:const Text('Edit / revise')),
             if(current&&row['status']=='issued')...[
               FilledButton(onPressed:busy?null:()=>transition(row,'approved'),child:const Text('Approve')),
               OutlinedButton(onPressed:busy?null:()=>transition(row,'rejected'),child:const Text('Reject / cancel')),
             ],
+            if(row['status']!='cancelled')OutlinedButton.icon(onPressed:busy?null:()=>cancelSavedQuote(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete / cancel')),
             if(effective(row))...[
               FilledButton(onPressed:busy?null:()=>convert(row,'invoice'),child:const Text('Convert to invoice')),
               OutlinedButton(onPressed:busy?null:()=>convert(row,'tax_invoice'),child:const Text('Create tax invoice')),
@@ -176,9 +193,10 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
   Widget build(BuildContext context){
     if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
     if(!ready)return EditorPanel(title:'$label register unavailable',child:Column(children:[Text(message??'Could not load documents.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
-    final visible=filterDocuments(rows,search.text,statusFilter,searchable:(r)=>'${r['quote_number']??''} ${r['subject']} ${lpos[r['id']]??''}',state:(r)=>r['status'].toString());
+    final activeRows=statusFilter=='all'?rows.where((r)=>r['status']!='cancelled').toList():rows;
+    final visible=filterDocuments(activeRows,search.text,statusFilter,searchable:(r)=>'${r['quote_number']??''} ${r['subject']} ${lpos[r['id']]??''}',state:(r)=>r['status'].toString());
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      DocumentRegisterToolbar(title:'$label register',description:'Review saved versions and create new documents. Revisions retain earlier versions.',createLabel:'New $label',total:rows.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'All versions','draft':'Draft','issued':'Saved','approved':'Approved','rejected':'Rejected'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>editor(),disabled:busy),
+      DocumentRegisterToolbar(title:'$label register',description:'Review saved versions and create new documents. Revisions retain earlier versions.',createLabel:'New $label',total:rows.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'Active documents','draft':'Draft','issued':'Saved','approved':'Approved','rejected':'Rejected','cancelled':'Cancelled'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>editor(),disabled:busy),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
       if(busy)const LinearProgressIndicator(),
       const SizedBox(height:16),
@@ -198,10 +216,10 @@ class QuotationCardHeading extends StatelessWidget{
   Widget build(BuildContext context){
     final state=row['status'];
     final status=accepted?'Approved · Current':switch(state){
-      'approved'=>'Approved','issued'=>'Saved','rejected'=>'Rejected',_=>'Draft',
+      'approved'=>'Approved','issued'=>'Saved','rejected'=>'Rejected','cancelled'=>'Cancelled',_=>'Draft',
     };
     final color=switch(state){
-      'approved'=>const Color(0xFF176D54),'rejected'=>const Color(0xFF8A4545),
+      'approved'=>const Color(0xFF176D54),'rejected'||'cancelled'=>const Color(0xFF8A4545),
       'issued'=>const Color(0xFF315D91),_=>ErpStyle.muted,
     };
     return Wrap(spacing:14,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[

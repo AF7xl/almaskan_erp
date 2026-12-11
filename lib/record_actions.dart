@@ -42,3 +42,25 @@ class _CancelExpenseDialogState extends State<CancelExpenseDialog>{
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Keep record')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:controller.text.trim().length<3?null:()=>Navigator.pop(context,controller.text.trim()),child:const Text('Confirm cancellation'))],
   );
 }
+
+class CancelQuoteDialog extends StatefulWidget{
+  const CancelQuoteDialog({super.key,required this.number});
+  final String number;
+  @override
+  State<CancelQuoteDialog> createState()=>_CancelQuoteDialogState();
+}
+class _CancelQuoteDialogState extends State<CancelQuoteDialog>{
+  final reason=TextEditingController();
+  @override
+  void dispose(){reason.dispose();super.dispose();}
+  @override
+  Widget build(BuildContext context)=>AlertDialog(
+    title:Text('Delete / cancel ${widget.number}?'),
+    content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const Text('Cancel this quotation and all its saved revisions. It will disappear from active quotations and contract totals. Original documents remain in cancellation history. Delete unfinished revisions and cancel linked invoices first.'),
+      const SizedBox(height:12),
+      TextField(controller:reason,maxLines:3,maxLength:1500,decoration:const InputDecoration(labelText:'Reason for cancellation'),onChanged:(_)=>setState((){})),
+    ])),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Keep document')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:reason.text.trim().length<5?null:()=>Navigator.pop(context,reason.text.trim()),child:const Text('Confirm cancellation'))],
+  );
+}

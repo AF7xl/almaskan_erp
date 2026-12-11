@@ -128,7 +128,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     setState(()=>busy=true);
     try{
       final saved=await openCorrectionEditor(context,companyId:widget.companyId,kind:'credit',original:row);
-      if(saved&&mounted){await load();if(mounted)setState((){failed=false;message='Full credit recorded.';});}
+      if(saved&&mounted){await load();if(mounted)setState((){failed=false;message='Invoice cancelled by full credit.';});}
     }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> creditPdf(InvoiceRow row) async{
@@ -174,7 +174,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
           ]else ...[
             OutlinedButton.icon(onPressed:busy?null:()=>showCommercialPreview(context,CommercialDocument(row,invoice:true),saved:true),icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
             OutlinedButton.icon(onPressed:busy?null:()=>pdf(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Original PDF')),
-            if(credit==null)OutlinedButton(onPressed:busy?null:()=>correctInvoice(row),child:const Text('Cancel / credit invoice'))
+            if(credit==null)OutlinedButton.icon(onPressed:busy?null:()=>correctInvoice(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete / cancel invoice'))
             else OutlinedButton.icon(onPressed:busy?null:()=>creditPdf(credit),icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(credit['credit_number'].toString())),
           ],
         ]),
@@ -186,9 +186,10 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
     if(!ready)return EditorPanel(title:'Invoice register unavailable',child:Column(children:[Text(message??'Could not load invoices.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final all=rows.where((r)=>r['kind']==widget.kind).toList();
-    final visible=filterDocuments(all,search.text,statusFilter,searchable:(r)=>'${r['invoice_number']??''} ${r['quote_number']??''} ${r['subject']}',state:(r)=>credits.any((c)=>c['invoice_id']==r['id'])?'credited':r['status'].toString());
+    final activeRows=statusFilter=='all'?all.where((r)=>!credits.any((c)=>c['invoice_id']==r['id'])).toList():all;
+    final visible=filterDocuments(activeRows,search.text,statusFilter,searchable:(r)=>'${r['invoice_number']??''} ${r['quote_number']??''} ${r['subject']}',state:(r)=>credits.any((c)=>c['invoice_id']==r['id'])?'credited':r['status'].toString());
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      DocumentRegisterToolbar(title:'${invoiceLabel(widget.kind)} register',description:'Review saved invoices, incomplete saves and credited documents.',createLabel:'New ${invoiceLabel(widget.kind).toLowerCase()}',total:all.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'All documents','draft':'Draft','issued':'Saved','credited':'Fully credited'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>edit(),disabled:busy),
+      DocumentRegisterToolbar(title:'${invoiceLabel(widget.kind)} register',description:'Review saved invoices, incomplete saves and credited documents.',createLabel:'New ${invoiceLabel(widget.kind).toLowerCase()}',total:all.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'Active documents','draft':'Draft','issued':'Saved','credited':'Cancelled / credited'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>edit(),disabled:busy),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
       if(busy)const LinearProgressIndicator(),
       const SizedBox(height:16),
