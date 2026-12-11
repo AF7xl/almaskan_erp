@@ -148,7 +148,6 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
   pw.Text('Subject :',style:_pdfBold),pw.SizedBox(height:5),pw.Text(doc.subject,style:_pdfBody),
   if(docField(doc.row,'introduction').isNotEmpty)pw.Text(docField(doc.row,'introduction'),style:_pdfBody),
   if(doc.billingNote.isNotEmpty)pw.Text(doc.billingNote,style:_pdfBody),
-  pw.SizedBox(height:16),
   pw.Table(
     border:const pw.TableBorder(horizontalInside:pw.BorderSide(color:PdfColors.grey300,width:.4),bottom:pw.BorderSide(color:PdfColors.grey800,width:.6)),
     columnWidths:pdfColumnWidths(doc.taxInvoice),
@@ -276,7 +275,6 @@ class CommercialPreviewSheet extends StatelessWidget{
         const SizedBox(height:20),const Text('Subject :',style:bold),const SizedBox(height:5),Text(doc.subject),
         if(docField(doc.row,'introduction').isNotEmpty)Text(docField(doc.row,'introduction')),
         if(doc.billingNote.isNotEmpty)Text(doc.billingNote),
-        const SizedBox(height:16),
         Table(
           columnWidths:previewColumnWidths(doc.taxInvoice),defaultVerticalAlignment:TableCellVerticalAlignment.middle,
           border:const TableBorder(horizontalInside:BorderSide(color:Color(0xFFE0E0E0),width:.4),bottom:BorderSide(color:Color(0xFF555555),width:.6)),
