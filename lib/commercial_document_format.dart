@@ -85,8 +85,8 @@ class CommercialDocument{
 
 // A4 page content width: 595.28 - 2 × 24 = 547.28 points.
 const commercialContentWidth=547.0;
-const commercialLogoWidth=158.0;
-const commercialLogoHeight=120.0;
+const commercialLogoWidth=135.0;
+const commercialLogoHeight=103.0;
 Map<int,pw.TableColumnWidth> pdfColumnWidths(bool tax)=>tax?{
   0:const pw.FixedColumnWidth(24),1:const pw.FlexColumnWidth(),2:const pw.FixedColumnWidth(93),3:const pw.FixedColumnWidth(102),
 }:{
