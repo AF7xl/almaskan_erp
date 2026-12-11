@@ -5,6 +5,7 @@ import 'quote_math.dart';
 import 'quotation_pdf.dart';
 import 'invoices_workspace.dart';
 import 'service_catalog.dart';
+import 'service_description_field.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_section_headers.dart';
@@ -379,6 +380,10 @@ class _QuoteEditorState extends State<QuoteEditor>{
   Future<void> pickService(_Line line) async{
     final service=await showDialog<ServiceRow>(context:context,builder:(_)=>ServicePicker(services:widget.services));
     if(service==null||!mounted)return;
+    applyService(line,service);
+  }
+  void applyService(_Line line,ServiceRow service){
+    if(busy||!lines.contains(line))return;
     setState((){
       line.desc.text=service['description'].toString();
       line.unit=service['unit'] as String;
@@ -455,7 +460,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   Widget lineRow(int i,bool wide){
     final line=lines[i];
     final description=Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      field(line.desc,'Description *',maxLines:3,key:ObjectKey(line.desc)),
+      ServiceDescriptionField(fieldKey:ObjectKey(line.desc),controller:line.desc,services:widget.services,label:'Description *',enabled:!busy,onChanged:(_)=>setState((){}),onSelected:(s)=>applyService(line,s)),
       if(widget.services.isNotEmpty)TextButton.icon(onPressed:busy?null:()=>pickService(line),icon:const Icon(Icons.search,size:17),label:const Text('Choose saved service')),
     ]);
     final quantity=field(line.qty,'Qty',numeric:true,key:ObjectKey(line.qty));

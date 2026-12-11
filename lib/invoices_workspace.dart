@@ -10,6 +10,8 @@ import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_section_headers.dart';
 import 'document_defaults.dart';
+import 'service_catalog.dart';
+import 'service_description_field.dart';
 import 'document_register.dart';
 import 'record_actions.dart';
 import 'commercial_document_format.dart';
@@ -50,6 +52,7 @@ Future<List<InvoiceRow>> _projectRows(String table,int companyId,String projectI
 }
 Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,required String projectId,required String kind,InvoiceRow? quote,InvoiceRow? draft,String projectLabel='',String customerLabel=''}) async {
   final settings=await Supabase.instance.client.from('erp_company').select(documentDefaultFields).eq('id',companyId).single();
+  final services=kind=='tax_invoice'?<ServiceRow>[]:await loadServices(companyId,activeOnly:true);
   final history=await _projectRows('erp_invoices',companyId,projectId);
   final credits=await _projectRows('erp_invoice_credits',companyId,projectId);
   final credited=credits.map((r)=>r['invoice_id']).toSet();
@@ -58,7 +61,7 @@ Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,requ
   final legacy=draft!=null&&const ['full','installment','items'].contains(draft['billing_mode']);
   return await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog:true,builder:(_)=>legacy&&quote!=null
     ?InvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior)
-    :SimpleInvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior,defaultSubject:settings['invoice_subject'] as String? ?? '',defaultNotes:settings['invoice_notes'] as String? ?? '',extraUnits:parseDocumentUnits(settings['additional_units'] as String? ?? '')),
+    :SimpleInvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior,services:services,defaultSubject:settings['invoice_subject'] as String? ?? '',defaultNotes:settings['invoice_notes'] as String? ?? '',extraUnits:parseDocumentUnits(settings['additional_units'] as String? ?? '')),
   ))??false;
 }
 
@@ -599,11 +602,12 @@ class _SimpleInvoiceLine{
 
 /// New invoice workflow. Legacy incomplete saves retain their original editor.
 class SimpleInvoiceEditor extends StatefulWidget{
-  const SimpleInvoiceEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.history,this.quote,this.draft,this.projectLabel='',this.customerLabel='',this.defaultSubject='',this.defaultNotes='',this.extraUnits=const [],this.draftSaver});
+  const SimpleInvoiceEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.history,this.quote,this.draft,this.projectLabel='',this.customerLabel='',this.defaultSubject='',this.defaultNotes='',this.extraUnits=const [],this.services=const [],this.draftSaver});
   final int companyId;
   final String projectId,kind,projectLabel,customerLabel;
   final String defaultSubject,defaultNotes;
   final List<String> extraUnits;
+  final List<ServiceRow> services;
   final InvoiceRow? quote,draft;
   final List<InvoiceRow> history;
   final InvoiceDraftSaver? draftSaver;
@@ -747,7 +751,15 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
         Wrap(spacing:24,runSpacing:8,children:[info('Quotation amount','AED ${quoteMoney(l.base)}'),info('Previously billed','AED ${quoteMoney(l.prior)}')]),
         const SizedBox(height:12),field(l.percent,'Cumulative work completed (%)',numeric:true,key:ValueKey('simple-percent-$index')),
       ]else...[
-        field(l.description,'Description',key:ValueKey('simple-description-$index')),const SizedBox(height:12),
+        ServiceDescriptionField(fieldKey:ValueKey('simple-description-$index'),controller:l.description,services:widget.services,enabled:!busy,maxLines:2,onChanged:(_)=>setState(()=>error=null),onSelected:(s){
+          if(busy||!lines.contains(l))return;
+          setState((){
+            l.description.text=s['description'].toString();
+            // Linked quotation rates and quantities remain unchanged by a suggestion.
+            if(!linked){l.unit=s['unit'] as String;l.rate.text=serviceRateText(s);customUnits.add(l.unit);}
+            error=null;
+          });
+        }),const SizedBox(height:12),
         LayoutBuilder(builder:(context,c){
           final width=c.maxWidth>=640?(c.maxWidth-36)/4:c.maxWidth>=340?(c.maxWidth-12)/2:c.maxWidth;
           return Wrap(spacing:12,runSpacing:12,children:[
