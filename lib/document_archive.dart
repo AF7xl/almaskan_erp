@@ -27,12 +27,32 @@ bool isPdfBytes(Uint8List bytes)=>bytes.length>=5&&bytes[0]==37&&bytes[1]==80&&b
 
 // Preserves the first successfully exported client-rendered copy. Storage policy
 // prohibits authenticated replacement/deletion. It is not a server attestation.
-Future<void> exportArchivedPdf(BuildContext context,Map row,String kind,String number,Future<Uint8List> Function() render) async{
+Future<void> exportArchivedPdf(BuildContext context,Map row,String kind,String number,Future<Uint8List> Function() render,{bool allowUpdatedLayout=false}) async{
   final storage=Supabase.instance.client.storage.from('erp-issued-pdfs');
   final folder='${row['company_id']}/$kind',file='${row['id']}.pdf',path='$folder/$file';
   final existing=await storage.list(path:folder,searchOptions:SearchOptions(search:file,limit:100));
   Uint8List bytes;
   if(existing.any((f)=>f.name==file&&f.id!=null)){
+    if(allowUpdatedLayout){
+      if(!context.mounted)return;
+      final updated=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
+        title:const Text('Export PDF'),
+        content:const Text('Choose the current document format or the original archived PDF. The original archived file will not be changed.'),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),
+          OutlinedButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Original archived PDF')),
+          FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Updated layout')),
+        ],
+      ));
+      if(updated==null||!context.mounted)return;
+      if(updated){
+        final generated=await render();
+        if(!isPdfBytes(generated)||generated.length>15728640)throw StateError('Invalid PDF');
+        if(!context.mounted)return;
+        await showPdfExport(context,'$number-updated-layout',generated);
+        return;
+      }
+    }
     bytes=await storage.download(path);
   }else{
     final generated=await render();

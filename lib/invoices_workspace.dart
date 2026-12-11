@@ -170,7 +170,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
 
           ]else ...[
             OutlinedButton.icon(onPressed:busy?null:()=>showCommercialPreview(context,CommercialDocument(row,invoice:true),saved:true),icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
-            OutlinedButton.icon(onPressed:busy?null:()=>pdf(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Original PDF')),
+            OutlinedButton.icon(onPressed:busy?null:()=>pdf(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('PDF')),
             if(credit==null)OutlinedButton.icon(onPressed:busy?null:()=>correctInvoice(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete / cancel invoice'))
             else OutlinedButton.icon(onPressed:busy?null:()=>creditPdf(credit),icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(credit['credit_number'].toString())),
           ],

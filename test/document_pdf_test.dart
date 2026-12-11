@@ -3,6 +3,7 @@ import 'package:almaskan_erp/document_archive.dart';
 import 'package:almaskan_erp/quotation_pdf.dart';
 import 'package:almaskan_erp/invoice_pdf.dart';
 import 'package:almaskan_erp/payment_pdf.dart';
+import 'package:almaskan_erp/commercial_document_format.dart';
 
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -28,7 +29,7 @@ void main(){
     expect(isPdfBytes(bytes),isTrue);
     expect(bytes.length,greaterThan(1000));
   });
-  test('tax invoice renders real PDF bytes including per-line VAT',() async{
+  test('tax invoice renders real PDF bytes with aggregate VAT',() async{
     final bytes=await buildInvoicePdf({...snapshot,'kind':'tax_invoice','invoice_number':'INV-26-01',
       'quote_number':'QT-26-01','supply_date':'2026-12-09','billing_mode':'items',
       'net_fils':10000,'vat_fils':500,'total_fils':10500});
@@ -58,6 +59,37 @@ void main(){
         'lines':[{'invoice_number':'INV-26-01','amount_fils':-10000}]},
     );
     expect(isPdfBytes(bytes),isTrue);
+  });
+
+  test('reference layout keeps column count and saved amounts for all types',() async{
+    for(final kind in ['quotation','variation','invoice','tax_invoice']){
+      final invoice=kind=='invoice'||kind=='tax_invoice';
+      final row=<String,dynamic>{...snapshot,'kind':kind,'quote_number':'QT-26-01','invoice_number':'INV-26-01',
+        'subtotal_fils':20000,'net_fils':invoice?10000:20000,'vat_fils':invoice?500:1000,
+        'total_fils':invoice?10500:21000,'discount_fils':0,'notes':'Synthetic note','terms':'Synthetic terms'};
+      final doc=CommercialDocument(row,invoice:invoice);
+      expect(doc.headers.length,kind=='tax_invoice'?4:6);
+      expect(doc.entries.every((r)=>r.length==doc.headers.length),isTrue);
+      expect(doc.totals.last.$2,invoice?'105.00':'210.00');
+      final bytes=invoice?await buildInvoicePdf(row):await buildQuotationPdf(row);
+      expect(isPdfBytes(bytes),isTrue);
+    }
+  });
+  test('percentage tax invoice matches reference single row without changing totals',() async{
+    final row=<String,dynamic>{...snapshot,'kind':'tax_invoice','invoice_number':'INV-26-02','billing_mode':'tax_percent',
+      'taxable_base_fils':6001900,'installment_percent':30,'net_fils':1800570,'vat_fils':90029,'total_fils':1890599};
+    final doc=CommercialDocument(row,invoice:true);
+    expect(doc.entries.single.length,4);
+    expect(doc.entries.single.last,'18,005.70');
+    expect(doc.totals.last.$2,'18,905.99');
+    expect(isPdfBytes(await buildInvoicePdf(row)),isTrue);
+  });
+  test('long quotation table can paginate',() async{
+    final row=<String,dynamic>{...snapshot,'kind':'quotation','quote_number':'QT-26-02','subtotal_fils':1200000,
+      'discount_fils':0,'net_fils':1200000,'vat_fils':60000,'total_fils':1260000,
+      'lines':[for(var i=1;i<=60;i++)<String,dynamic>{...line,'line_no':i,'description':'Ceiling and partition work with detailed preparation and installation specifications for item $i.'}],
+      'notes':'Synthetic note','terms':'Synthetic terms'};
+    expect(isPdfBytes(await buildQuotationPdf(row)),isTrue);
   });
 
 }
