@@ -10,7 +10,16 @@ typedef ReportLoader=Future<ReportRow> Function(int companyId,String start,Strin
 Future<ReportRow> loadFinancialReport(int companyId,String start,String end) async{
   final r=await Supabase.instance.client.rpc('erp_financial_report',params:{'p_company':companyId,'p_start':start,'p_end':end});
   if(r==null)throw StateError('Report unavailable');
-  return Map<String,dynamic>.from(r as Map);
+  final report=Map<String,dynamic>.from(r as Map);
+  final balances=<ReportRow>[];
+  for(var offset=0;;offset+=200){
+    final page=await Supabase.instance.client.from('erp_invoice_balances')
+      .select('id,customer_id,project_id,invoice_number,kind,issued_at,effective_total_fils,paid_fils,outstanding_fils')
+      .eq('company_id',companyId).gt('outstanding_fils',0).order('id').range(offset,offset+199);
+    balances.addAll(page);
+    if(page.length<200)break;
+  }
+  return {...report,'unpaid_invoices':unpaidInvoiceRows(report,balances)};
 }
 DateTime _today()=>DateTime.now().toUtc().add(const Duration(hours:4));
 String _date(DateTime d)=>'${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
@@ -262,6 +271,51 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
       detailTable(filtered,columns),
     ]));
   }
+  Widget unpaidInvoices(ReportRow report){
+    if(!report.containsKey('unpaid_invoices'))return const EditorPanel(title:'Unpaid invoices',child:Text('Invoice balances unavailable. Refresh to retry.'));
+    final all=reportRows(report,'unpaid_invoices');
+    final q=search.text.trim().toLowerCase();
+    final rows=all.where((r)=>['customer','project','project_number','invoice_number'].map((k)=>r[k]??'').join(' ').toLowerCase().contains(q)).toList();
+    int outstanding(List<ReportRow> list)=>list.fold<int>(0,(sum,r)=>sum+reportFils(r['outstanding_fils']));
+    final groups=<String,List<ReportRow>>{};
+    for(final r in rows){
+      groups.putIfAbsent(r['customer_id'].toString(),()=>[]).add(r);
+    }
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      EditorPanel(title:'Unpaid invoices',description:'Current outstanding balances · all dates · includes partial payments and tax invoices.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        summaryCards([
+          ('Unpaid invoice count','${all.length}',Icons.description_outlined),
+          ('Total outstanding',_money(outstanding(all)),Icons.account_balance_wallet_outlined),
+        ]),
+        const SizedBox(height:16),
+        TextField(controller:search,onChanged:(_)=>setState((){}),decoration:InputDecoration(
+          prefixIcon:const Icon(Icons.search),labelText:'Search customer, project or invoice number',
+          suffixIcon:search.text.isEmpty?null:IconButton(tooltip:'Clear report search',onPressed:()=>setState(()=>search.clear()),icon:const Icon(Icons.close)),
+        )),
+        const SizedBox(height:10),
+        Text('Showing ${rows.length} of ${all.length} invoices · ${_money(outstanding(rows))} outstanding',style:Theme.of(context).textTheme.bodySmall),
+        if(rows.isEmpty)const Padding(padding:EdgeInsets.only(top:16),child:Text('No matching unpaid invoices.')),
+      ])),
+      for(final group in groups.values)...[
+        const SizedBox(height:16),
+        EditorPanel(title:group.first['customer'].toString(),description:'${group.length} unpaid invoices · ${_money(outstanding(group))} outstanding',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          for(final project in groupByProject(group))...[
+            Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Wrap(spacing:12,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
+              Text('${project.first['project_number']} · ${project.first['project']}',style:const TextStyle(fontWeight:FontWeight.w700)),
+              Text(_money(outstanding(project)),style:const TextStyle(color:ErpStyle.brand,fontWeight:FontWeight.w700)),
+            ])),
+            detailTable(project,[
+              ('invoice_number','Invoice no.',false),('invoice_date','Date',false),('kind','Type',false),
+              ('effective_total_fils','Invoice amount',true),('paid_fils','Paid',true),('outstanding_fils','Outstanding',true),
+            ]),
+            const Divider(),
+          ],
+        ])),
+      ],
+      const SizedBox(height:10),
+      const Text('Paid amounts are allocated receipts only. Unallocated customer credit is not deducted from individual invoices.',style:TextStyle(fontSize:12,color:ErpStyle.muted)),
+    ]);
+  }
   @override
   Widget build(BuildContext context){
     final r=data;
@@ -290,7 +344,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       EditorPanel(title:'Financial reports',description:'Choose a report. Excel includes the full company report and is not restricted by text search.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Wrap(spacing:8,runSpacing:8,children:[
-          for(final t in ['Summary','Projects','Customers','Expenses','VAT'])ChoiceChip(showCheckmark:false,label:Text(t),selected:tab==t,onSelected:exporting?null:(_)=>setState((){tab=t;search.clear();})),
+          for(final t in ['Summary','Projects','Customers','Unpaid Invoices','Expenses','VAT'])ChoiceChip(showCheckmark:false,label:Text(t),selected:tab==t,onSelected:exporting?null:(_)=>setState((){tab=t;search.clear();})),
         ]),
         const SizedBox(height:16),
         if(periodTab)rangeSelector()else const Text('Current balances · all dates'),
@@ -331,6 +385,8 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
           ('name','Customer',false),('billed_gross_fils','Invoiced incl. VAT',true),
           ('received_fils','Received',true),('invoice_outstanding_fils','Unpaid invoices',true),('account_balance_fils','Account balance',true),
         ]),
+      ]else if(tab=='Unpaid Invoices')...[
+        unpaidInvoices(r),
       ]else if(tab=='Expenses')...[
         pair(
           EditorPanel(title:'Expense report',description:'Selected period. Recorded cost excludes VAT marked recoverable.',child:valuesTable([
