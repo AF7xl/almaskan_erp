@@ -1,3 +1,4 @@
+import 'record_actions.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -75,7 +76,7 @@ class _CorrectionEditorState extends State<CorrectionEditor>{
           if(!credit)...{'receipt_id':widget.original['id'],'kind':widget.kind,'inputs':inputs},
         }).select('id').single();
       }
-      if(mounted)Navigator.pop(context,true);
+      if(mounted){actionFeedback(context,'Correction saved successfully.');Navigator.pop(context,true);}
     }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
     catch(_){if(mounted)setState(()=>error='Save not confirmed. Retry with the same form, or refresh the original record.');}
     finally{if(mounted)setState(()=>busy=false);}

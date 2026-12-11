@@ -1,3 +1,4 @@
+import 'record_actions.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -100,7 +101,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
         companyId:widget.companyId,customers:customers,invoices:invoices,projectId:widget.projectId,
         customerId:receipt?['customer_id'] as String? ?? filter,receipt:receipt,projects:projects,
       )));
-      if(ok==true&&mounted){setState((){failed=false;message=receipt==null?'Receipt recorded.':'Credit allocated.';});await load();}
+      if(ok==true&&mounted){setState((){failed=false;message=receipt==null?'Receipt recorded.':'Credit allocated.';});await load();if(mounted)actionFeedback(context,receipt==null?'Receipt recorded successfully.':'Credit allocated successfully.');}
     }catch(_){if(mounted)setState((){failed=true;message='Could not open receipt editor.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -118,7 +119,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     setState(()=>busy=true);
     try{
       final saved=await openCorrectionEditor(context,companyId:widget.companyId,kind:kind,original:r,allocations:activeReceiptAllocations(allocations,r['id'] as String));
-      if(saved&&mounted){await load();if(mounted)setState((){failed=false;message='Correction recorded.';});}
+      if(saved&&mounted){await load();if(mounted){setState((){failed=false;message='Correction recorded.';});actionFeedback(context,'Payment correction recorded successfully.');}}
     }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> correctionPdf(PaymentRow receipt,PaymentRow correction) async{

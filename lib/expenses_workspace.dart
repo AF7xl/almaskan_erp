@@ -351,7 +351,7 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
           if(existing==null)await client.from('erp_expenses').insert({...payload,'id':id,'company_id':widget.companyId,'kind':widget.kind}).select('id').single();
         }
       }
-      if(mounted)Navigator.pop(context,true);
+      if(mounted){actionFeedback(context,'Expense saved successfully.');Navigator.pop(context,true);}
     }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
     catch(_){if(mounted)setState(()=>error='Save not confirmed. Retry or refresh the register.');}
     finally{if(mounted)setState(()=>busy=false);}

@@ -1,3 +1,4 @@
+import 'record_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'private_files.dart';
@@ -93,6 +94,7 @@ class _CompanySettingsState extends State<CompanySettings> {
       if(!mounted)return;
       widget.onSaved(result);
       setState((){failed=false;message='Company details saved.';});
+      actionFeedback(context,'Company details saved successfully.');
     }catch(_){
       if(mounted)setState((){failed=true;message='Could not save company details. Check permissions and values.';});
     }finally{if(mounted)setState(()=>busy=false);}
@@ -119,6 +121,7 @@ class _CompanySettingsState extends State<CompanySettings> {
         numbers[kind]!.text=row['next_number'].toString();
         failed=false;message='${numberKinds[kind]} numbering saved.';
       });
+      actionFeedback(context,'${numberKinds[kind]} numbering saved successfully.');
     }catch(_){
       if(mounted)setState((){failed=true;message='Could not save numbering. Reload settings; a number may already have been issued.';});
     }finally{if(mounted)setState(()=>busy=false);}

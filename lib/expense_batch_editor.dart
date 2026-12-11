@@ -1,3 +1,4 @@
+import 'record_actions.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -123,7 +124,7 @@ class _ExpenseBatchEditorState extends State<ExpenseBatchEditor>{
     try{
       await (widget.saver??insertExpenseBatch)(entries);
       if(!mounted)return;
-      savedAny=true;Navigator.pop(context,true);
+      savedAny=true;actionFeedback(context,'${entries.length} expenses saved successfully.');Navigator.pop(context,true);
     }on PostgrestException catch(e){
       if(mounted)setState((){attempted=null;uncertain=false;error='Nothing saved: ${e.message}';});
     }catch(_){
