@@ -54,7 +54,15 @@ void main(){
     expect(exportedAlignment(bytes,'Material expenses','E2').getAttribute('horizontal'),'right');
     expect(material.rows[1][4]!.cellStyle!.numberFormat.formatCode,NumFormat.standard_4.formatCode);
     expect(material.rows.last[0]!.cellStyle!.isBold,true);
-    expect(material.rows.last[6]!.value,DoubleCellValue(105));
+    final totalCell=material.rows.last[6]!.value;
+    // XLSX stores whole numeric values without a decimal; either numeric
+    // representation is correct. The separate format assertion requires 0.00.
+    final totalValue=switch(totalCell){
+      IntCellValue(:final value)=>value.toDouble(),
+      DoubleCellValue(:final value)=>value,
+      _=>throw StateError('Total must remain numeric'),
+    };
+    expect(totalValue,105.0);
     final project=Excel.decodeBytes(liveExpenseWorkbook([row],[split],projectId:'a'));
     expect(project.tables.keys,contains('Project allocations'));
     expect(project.tables.keys,isNot(contains('Material expenses')));
