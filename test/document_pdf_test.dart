@@ -111,4 +111,18 @@ void main(){
     expect(supplementQuotationProfile(saved,{...current,'legal_name':'Different company'})['preview_profile_supplemented'],isNull);
   });
 
+  test('invoice and tax invoice metadata use the same right-side width as quotation',(){
+    for(final kind in ['quotation','variation','invoice','tax_invoice']){
+      final doc=CommercialDocument({...snapshot,'kind':kind},invoice:kind=='invoice'||kind=='tax_invoice');
+      expect(doc.metadataWidth,191);
+    }
+  });
+  test('rendered tax invoice retains saved legal address and TRN',(){
+    final saved=<String,dynamic>{'kind':'tax_invoice','company_snapshot':{'legal_name':'Synthetic Company','address':'','trn':'original TRN'}};
+    final result=supplementQuotationProfile(saved,{'legal_name':'Synthetic Company','address':'Current address','trn':'new TRN','phone':'0500000000'});
+    expect(result['company_snapshot']['address'],'');
+    expect(result['company_snapshot']['trn'],'original TRN');
+    expect(result['company_snapshot']['phone'],'0500000000');
+  });
+
 }

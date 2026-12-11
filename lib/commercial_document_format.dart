@@ -75,7 +75,7 @@ class CommercialDocument{
   ];
   String get words=>amountWords((row['total_fils'] as num? ?? 0).toInt());
   String get subject=>docField(row,'subject');
-  double get metadataWidth=>invoice?218:191;
+  double get metadataWidth=>191;
   String get numberLabel=>number.isEmpty?'Number assigned on save':'# $number';
   List<String> get companyDetails=>[for(final k in ['address','trn','phone','email'])if(docField(company,k).isNotEmpty)k=='trn'?'TRN: ${docField(company,k)}':docField(company,k)];
   List<String> get customerDetails=>[for(final k in ['address','trn'])if(docField(customer,k).isNotEmpty)k=='trn'?'TRN: ${docField(customer,k)}':docField(customer,k)];
@@ -197,14 +197,16 @@ Future<Map<String,dynamic>> currentDocumentContext(int companyId,String projectI
   final assets=await client.rpc('erp_current_document_assets',params:{'p_company':companyId});
   return {'company_snapshot':{...company,'document_assets':assets},'project_snapshot':project,'customer_snapshot':customer};
 }
-/// Fill only blank contact fields on old quotations. Do not change the
-/// original snapshot, legal identity, company assets or financial amounts.
+/// Fill only blank company contact fields for rendered copies. Tax invoices
+/// retain the original tax identity and address; only phone/email may be filled.
+/// Never change the persisted snapshot, assets or financial amounts.
+List<String> _supplementableFields(Map row)=>row['kind']=='tax_invoice'?['phone','email']:['address','trn','phone','email'];
 Map<String,dynamic> supplementQuotationProfile(Map row,Map current){
   final result=Map<String,dynamic>.from(row);
   final company=Map<String,dynamic>.from(row['company_snapshot'] as Map? ?? {});
   if(company['legal_name']!=current['legal_name'])return result;
   var supplemented=false;
-  for(final key in ['address','trn','phone','email']){
+  for(final key in _supplementableFields(row)){
     if(docField(company,key).trim().isEmpty&&docField(current,key).trim().isNotEmpty){
       company[key]=current[key];
       supplemented=true;
@@ -219,7 +221,7 @@ Map<String,dynamic> supplementQuotationProfile(Map row,Map current){
 Future<Map<String,dynamic>> quotationWithCurrentContactDetails(Map row) async{
   final company=row['company_snapshot'] as Map? ?? {};
   final id=row['company_id']??company['id'];
-  if(id==null||!['address','trn','phone','email'].any((k)=>docField(company,k).trim().isEmpty)){
+  if(id==null||!_supplementableFields(row).any((k)=>docField(company,k).trim().isEmpty)){
     return Map<String,dynamic>.from(row);
   }
   final current=await Supabase.instance.client.from('erp_company').select('legal_name,address,trn,phone,email').eq('id',id).single();
@@ -329,12 +331,12 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
   String? assetError;
   var displayDoc=doc;
   String? profileNotice;
-  if(saved&&!doc.invoice){
+  if(saved){
     try{
       final row=await quotationWithCurrentContactDetails(doc.row);
-      displayDoc=CommercialDocument(row,invoice:false);
+      displayDoc=CommercialDocument(row,invoice:doc.invoice);
       if(row['preview_profile_supplemented']==true){
-        profileNotice='Missing contact details supplied from the current company profile. Original saved quotation is unchanged.';
+        profileNotice='Missing contact details supplied from the current company profile. Original saved document is unchanged.';
       }
     }catch(_){
       profileNotice='Could not load current company contact details. Showing the original saved details.';

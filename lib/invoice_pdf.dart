@@ -7,7 +7,8 @@ import 'commercial_document_format.dart';
 
 Future<void> saveInvoicePdf(BuildContext context,Map<String,dynamic> row)=>exportArchivedPdf(context,row,'invoice',row['invoice_number'] as String,() async{
   final assets=await DocumentAssets.fromSnapshot(row['company_snapshot'] as Map);
-  return buildInvoicePdf(row,assets:assets);
+  final displayRow=await quotationWithCurrentContactDetails(row);
+  return buildInvoicePdf(displayRow,assets:assets);
 },allowUpdatedLayout:true);
 
 Future<Uint8List> buildInvoicePdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets()}) async{
