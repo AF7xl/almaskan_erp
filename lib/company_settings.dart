@@ -5,6 +5,7 @@ import 'private_files.dart';
 import 'service_catalog.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
+import 'document_defaults.dart';
 
 const profileFields = <String,String>{
   'short_name':'Company display name', 'legal_name':'Legal company name',
@@ -12,6 +13,9 @@ const profileFields = <String,String>{
   'bank_name':'Bank name', 'bank_account_name':'Account name',
   'bank_account_number':'Account number', 'iban':'IBAN', 'bank_branch':'Branch',
   'quotation_terms':'Default quotation terms',
+  'quotation_subject':'Default quotation subject', 'quotation_notes':'Default quotation notes',
+  'invoice_subject':'Default invoice subject', 'invoice_notes':'Default invoice notes',
+  'additional_units':'Additional units (comma separated)',
 };
 const numberKinds = <String,String>{
   'quotation':'Quotation', 'invoice':'Invoice / Tax invoice', 'project':'Project', 'receipt':'Receipt voucher',
@@ -127,11 +131,14 @@ class _CompanySettingsState extends State<CompanySettings> {
     }finally{if(mounted)setState(()=>busy=false);}
   }
   Widget profileField(String key)=>TextFormField(
-    controller:fields[key],enabled:!busy,decoration:InputDecoration(labelText:profileFields[key]),maxLines:key=='address'||key=='quotation_terms'?3:1,
+    controller:fields[key],enabled:!busy,decoration:InputDecoration(labelText:profileFields[key]),maxLines:key=='address'||key=='quotation_terms'||key.endsWith('_notes')?3:1,
     validator:(v){
       if((key=='short_name'||key=='legal_name')&&(v??'').trim().isEmpty)return 'Required';
       if(key=='short_name'&&(v??'').trim().length>100)return 'Maximum 100 characters';
       if(key=='trn'&&(v??'').trim().isNotEmpty&&!RegExp(r'^\d{15}$').hasMatch(v!.trim()))return 'Enter 15 digits or leave blank';
+      if(key.endsWith('_subject')&&(v??'').trim().length>250)return 'Maximum 250 characters';
+      if(key.endsWith('_notes')&&(v??'').trim().length>5000)return 'Maximum 5000 characters';
+      if(key=='additional_units'&&((v??'').length>1000||((v??'').trim().isNotEmpty&&v!.split(',').any((u)=>normalizeDocumentUnit(u)==null))))return 'Use comma-separated unit names, up to 20 characters each';
       return null;
     },
   );
@@ -148,6 +155,12 @@ class _CompanySettingsState extends State<CompanySettings> {
     EditorPanel(title:'Bank details',description:'Payment information printed on applicable documents.',child:fieldGrid(['bank_name','bank_account_name','bank_account_number','iban','bank_branch'])),
     const SizedBox(height:18),
     EditorPanel(title:'Default quotation terms',description:'Used when creating new quotations. Existing issued documents are not changed.',child:profileField('quotation_terms')),
+    const SizedBox(height:18),
+    EditorPanel(title:'Document defaults',description:'Automatically filled in new quotations and standalone invoices. Linked invoices keep their quotation subject; invoice notes can be set separately. Existing documents are unchanged.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      profileField('quotation_subject'),const SizedBox(height:12),profileField('quotation_notes'),const SizedBox(height:16),
+      profileField('invoice_subject'),const SizedBox(height:12),profileField('invoice_notes'),const SizedBox(height:16),
+      profileField('additional_units'),const SizedBox(height:8),const Text('Example: PCS, SET, KG, M2. SQM, RM, NOS and L/S are always available.'),
+    ])),
     const SizedBox(height:18),
     Align(alignment:Alignment.centerRight,child:FilledButton.icon(onPressed:busy?null:saveProfile,icon:const Icon(Icons.save_outlined),label:const Text('Save company details'))),
   ]));

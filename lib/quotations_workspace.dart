@@ -8,6 +8,7 @@ import 'service_catalog.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_section_headers.dart';
+import 'document_defaults.dart';
 import 'document_register.dart';
 import 'record_actions.dart';
 import 'commercial_document_format.dart';
@@ -68,12 +69,12 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     if(busy)return;
     setState(()=>busy=true);
     try{
-      final settings=await client.from('erp_company').select('quotation_terms,legal_name').eq('id',widget.companyId).single();
+      final settings=await client.from('erp_company').select('quotation_terms,legal_name,$documentDefaultFields').eq('id',widget.companyId).single();
       final services=await loadServices(widget.companyId,activeOnly:true);
       if(!mounted)return;
       final saved=await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog:true,builder:(_)=>QuoteEditor(
         companyId:widget.companyId,projectId:widget.projectId,kind:widget.kind,
-        source:source,revise:revise,defaultTerms:settings['quotation_terms'] as String? ?? '',services:services,
+        source:source,revise:revise,defaultTerms:settings['quotation_terms'] as String? ?? '',defaultSubject:settings['quotation_subject'] as String? ?? '',defaultNotes:settings['quotation_notes'] as String? ?? '',extraUnits:parseDocumentUnits(settings['additional_units'] as String? ?? ''),services:services,
         projectLabel:widget.projectLabel,customerLabel:widget.customerLabel,companyLabel:settings['legal_name'] as String? ?? '',
       )));
       if(saved==true&&mounted)await load();
@@ -301,9 +302,10 @@ class _Line{
 /// Draft persistence remains the existing company/project scoped optimistic write.
 typedef QuoteDraftSaver=Future<void> Function(String id,QuoteRow payload);
 class QuoteEditor extends StatefulWidget{
-  const QuoteEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.defaultTerms,this.source,required this.revise,this.services=const [],this.projectLabel='',this.customerLabel='',this.companyLabel='',this.draftSaver});
+  const QuoteEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.defaultTerms,this.source,required this.revise,this.defaultSubject='',this.defaultNotes='',this.extraUnits=const [],this.services=const [],this.projectLabel='',this.customerLabel='',this.companyLabel='',this.draftSaver});
   final int companyId;
-  final String projectId,kind,defaultTerms,projectLabel,customerLabel,companyLabel;
+  final String projectId,kind,defaultTerms,defaultSubject,defaultNotes,projectLabel,customerLabel,companyLabel;
+  final List<String> extraUnits;
   final QuoteRow? source;
   final bool revise;
   final List<ServiceRow> services;
@@ -314,7 +316,7 @@ class QuoteEditor extends StatefulWidget{
 class _QuoteEditorState extends State<QuoteEditor>{
   late final String id=widget.source!=null&&!widget.revise?widget.source!['id'] as String:_quoteId();
   late int? retryVersion=widget.source!=null&&!widget.revise?widget.source!['version'] as int:null;
-  late final fields={for(final key in ['subject','attention','introduction','notes','terms'])key:TextEditingController(text:widget.source?[key]?.toString()??(key=='terms'?widget.defaultTerms:''))};
+  late final fields={for(final key in ['subject','attention','introduction','notes','terms'])key:TextEditingController(text:widget.source?[key]?.toString()??(key=='terms'?widget.defaultTerms:key=='subject'?widget.defaultSubject:key=='notes'?widget.defaultNotes:''))};
   late final lines=widget.source==null?<_Line>[_Line()]:[for(final item in widget.source!['lines'] as List)_Line(item as Map)];
   late final sectionHeaders=DocumentSectionHeaders(widget.source?['section_headers']);
   late String discountKind=widget.source?['discount_kind'] as String? ?? 'none';
@@ -439,14 +441,8 @@ class _QuoteEditorState extends State<QuoteEditor>{
     Text(caption,style:const TextStyle(fontSize:10,fontWeight:FontWeight.w700,letterSpacing:0.8,color:ErpStyle.muted)),
     const SizedBox(height:5),Text(value,style:const TextStyle(fontWeight:FontWeight.w700)),
   ]);
-  Widget unitField(_Line line)=>InputDecorator(
-    decoration:const InputDecoration(labelText:'Unit'),
-    child:DropdownButtonHideUnderline(child:DropdownButton<String>(
-      value:line.unit,isDense:true,isExpanded:true,
-      items:serviceUnits.map((u)=>DropdownMenuItem(value:u,child:Text(u))).toList(),
-      onChanged:busy?null:(v)=>setState(()=>line.unit=v!),
-    )),
-  );
+  late final customUnits=<String>{...widget.extraUnits,...widget.services.map((s)=>s['unit'].toString())};
+  Widget unitField(_Line line)=>DocumentUnitField(value:line.unit,units:{...customUnits,...lines.map((l)=>l.unit)},onChanged:busy?null:(v)=>setState((){customUnits.add(v);line.unit=v;}));
   Widget lineActions(int i)=>Row(mainAxisSize:MainAxisSize.min,children:[
     IconButton(tooltip:'Duplicate item ${i+1}',onPressed:busy||lines.length>=200?null:()=>duplicateLine(i),icon:const Icon(Icons.copy_outlined,size:19)),
     IconButton(tooltip:'Remove item ${i+1}',onPressed:busy||lines.length==1?null:()=>removeLine(i),icon:const Icon(Icons.delete_outline,size:20)),

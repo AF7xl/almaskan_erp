@@ -120,6 +120,16 @@ for old in (uq, ur):
 deny(lambda: insert("erp_quote_unapprovals", unapprove_payload(ur), a))
 ur = patch("erp_quotes", ur["id"], {"status": "approved"}, a)
 print("QUOTE_UNAPPROVAL_PASS")
+# Custom units are valid in all three entry paths; invalid units remain rejected.
+custom_line = {"description": "Custom unit", "quantity": "2.5", "unit": "KG", "rate": "10"}
+custom_quote = insert("erp_quotes", {"company_id": 1, "project_id": project["id"], "kind": "quotation", "subject": "Custom unit", "lines": [custom_line]}, a)
+assert custom_quote["lines"][0]["unit"] == "KG" and custom_quote["net_fils"] == 2500
+deny(lambda: insert("erp_quotes", {"company_id": 1, "project_id": project["id"], "kind": "quotation", "subject": "Invalid unit", "lines": [{**custom_line, "unit": "???"}]}, a))
+custom_invoice = insert("erp_invoices", {"company_id": 1, "project_id": project["id"], "kind": "invoice", "billing_mode": "manual", "subject": "Custom unit", "inputs": [custom_line]}, a)
+assert custom_invoice["lines"][0]["unit"] == "KG" and custom_invoice["net_fils"] == 2500
+custom_service = insert("erp_services", {"company_id": 1, "name": "CI custom unit", "description": "Custom unit", "unit": "KG", "rate_fils": 1000}, a)
+assert custom_service["unit"] == "KG"
+print("CUSTOM_UNITS_PASS")
 def draft():
     return insert("erp_invoices", {"company_id": 1, "project_id": project["id"], "quote_id": q["id"], "kind": "invoice", "billing_mode": "full", "subject": "CI competing claim"}, a)
 i, j = draft(), draft()

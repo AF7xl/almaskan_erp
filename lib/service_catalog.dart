@@ -5,6 +5,7 @@ import 'quote_math.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'record_actions.dart';
+import 'document_defaults.dart';
 
 typedef ServiceRow=Map<String,dynamic>;
 const serviceUnits=['SQM','RM','NOS','L/S'];
@@ -39,6 +40,7 @@ class ServicesPanel extends StatefulWidget{
 }
 class _ServicesPanelState extends State<ServicesPanel>{
   List<ServiceRow> rows=[];
+  List<String> extraUnits=[];
   bool loading=true;
   String? error;
   String query='',filter='all';
@@ -48,11 +50,12 @@ class _ServicesPanelState extends State<ServicesPanel>{
     setState((){loading=true;error=null;});
     try{
       final result=await loadServices(widget.companyId);
-      if(mounted)setState((){rows=result;loading=false;});
+      final settings=await Supabase.instance.client.from('erp_company').select('additional_units').eq('id',widget.companyId).single();
+      if(mounted)setState((){rows=result;extraUnits=parseDocumentUnits(settings['additional_units'] as String? ?? '');loading=false;});
     }catch(_){if(mounted)setState((){loading=false;error='Unable to load services.';});}
   }
   Future<void> edit([ServiceRow? row]) async{
-    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>ServiceEditor(companyId:widget.companyId,row:row));
+    final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>ServiceEditor(companyId:widget.companyId,row:row,extraUnits:{...extraUnits,...rows.map((r)=>r['unit'].toString())}.toList()));
     if(saved==true&&mounted){await load();if(mounted)actionFeedback(context,'Service saved successfully.');}
   }
   bool deleting=false;
@@ -108,7 +111,8 @@ class _ServicesPanelState extends State<ServicesPanel>{
   }
 }
 class ServiceEditor extends StatefulWidget{
-  const ServiceEditor({super.key,required this.companyId,this.row});
+  const ServiceEditor({super.key,required this.companyId,this.row,this.extraUnits=const []});
+  final List<String> extraUnits;
   final int companyId;
   final ServiceRow? row;
   @override
@@ -155,7 +159,7 @@ class _ServiceEditorState extends State<ServiceEditor>{
       const SizedBox(height:12),
       TextField(controller:description,enabled:!busy,maxLines:3,maxLength:1500,decoration:const InputDecoration(labelText:'Quotation description (optional)')),
       const SizedBox(height:8),
-      DropdownButtonFormField<String>(value:unit,isExpanded:true,decoration:const InputDecoration(labelText:'Unit'),items:serviceUnits.map((u)=>DropdownMenuItem(value:u,child:Text(u))).toList(),onChanged:busy?null:(v)=>setState(()=>unit=v!)),
+      DocumentUnitField(value:unit,units:widget.extraUnits,onChanged:busy?null:(v)=>setState(()=>unit=v)),
       const SizedBox(height:12),
       TextField(controller:rate,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Default rate AED (excl. VAT)')),
       SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Available in quotations'),value:active,onChanged:busy?null:(v)=>setState(()=>active=v)),

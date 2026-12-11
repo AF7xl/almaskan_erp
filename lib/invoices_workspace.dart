@@ -9,6 +9,7 @@ import 'correction_editor.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_section_headers.dart';
+import 'document_defaults.dart';
 import 'document_register.dart';
 import 'record_actions.dart';
 import 'commercial_document_format.dart';
@@ -48,6 +49,7 @@ Future<List<InvoiceRow>> _projectRows(String table,int companyId,String projectI
   return result;
 }
 Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,required String projectId,required String kind,InvoiceRow? quote,InvoiceRow? draft,String projectLabel='',String customerLabel=''}) async {
+  final settings=await Supabase.instance.client.from('erp_company').select(documentDefaultFields).eq('id',companyId).single();
   final history=await _projectRows('erp_invoices',companyId,projectId);
   final credits=await _projectRows('erp_invoice_credits',companyId,projectId);
   final credited=credits.map((r)=>r['invoice_id']).toSet();
@@ -56,7 +58,7 @@ Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,requ
   final legacy=draft!=null&&const ['full','installment','items'].contains(draft['billing_mode']);
   return await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog:true,builder:(_)=>legacy&&quote!=null
     ?InvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior)
-    :SimpleInvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior),
+    :SimpleInvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior,defaultSubject:settings['invoice_subject'] as String? ?? '',defaultNotes:settings['invoice_notes'] as String? ?? '',extraUnits:parseDocumentUnits(settings['additional_units'] as String? ?? '')),
   ))??false;
 }
 
@@ -597,9 +599,11 @@ class _SimpleInvoiceLine{
 
 /// New invoice workflow. Legacy incomplete saves retain their original editor.
 class SimpleInvoiceEditor extends StatefulWidget{
-  const SimpleInvoiceEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.history,this.quote,this.draft,this.projectLabel='',this.customerLabel='',this.draftSaver});
+  const SimpleInvoiceEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.history,this.quote,this.draft,this.projectLabel='',this.customerLabel='',this.defaultSubject='',this.defaultNotes='',this.extraUnits=const [],this.draftSaver});
   final int companyId;
   final String projectId,kind,projectLabel,customerLabel;
+  final String defaultSubject,defaultNotes;
+  final List<String> extraUnits;
   final InvoiceRow? quote,draft;
   final List<InvoiceRow> history;
   final InvoiceDraftSaver? draftSaver;
@@ -612,12 +616,13 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   bool get tax=>widget.kind=='tax_invoice';
   bool get linked=>widget.quote!=null;
   late String mode=widget.draft?['billing_mode']?.toString()??(tax?'tax_percent':linked?(widget.history.isEmpty?'copy':'items'):'manual');
-  late final subject=TextEditingController(text:widget.draft?['subject']?.toString()??(tax?'Advance Amount':widget.quote?['subject']?.toString()??''));
-  late final notes=TextEditingController(text:widget.draft?['notes']?.toString()??widget.quote?['notes']?.toString()??'');
+  late final subject=TextEditingController(text:widget.draft?['subject']?.toString()??(tax?'Advance Amount':widget.quote?['subject']?.toString()??widget.defaultSubject));
+  late final notes=TextEditingController(text:widget.draft?['notes']?.toString()??(tax?(widget.quote?['notes']?.toString()??''):(widget.defaultNotes.isNotEmpty?widget.defaultNotes:widget.quote?['notes']?.toString()??'')));
   late final base=TextEditingController(text:_decimalFils(_fils(widget.draft?['taxable_base_fils']??widget.quote?['net_fils'])));
   late final percent=TextEditingController(text:widget.draft?['installment_percent']?.toString()??'30');
   late String supplyDate=widget.draft?['supply_date']?.toString()??_today();
   late final List<_SimpleInvoiceLine> lines=_makeLines();
+  late final customUnits=<String>{...widget.extraUnits};
   late final sectionHeaders=DocumentSectionHeaders(tax?null:widget.draft!=null?widget.draft!['section_headers']:widget.quote?['section_headers']);
   late final String initial;
   bool busy=false,closing=false;
@@ -747,7 +752,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
           final width=c.maxWidth>=640?(c.maxWidth-36)/4:c.maxWidth>=340?(c.maxWidth-12)/2:c.maxWidth;
           return Wrap(spacing:12,runSpacing:12,children:[
             SizedBox(width:width,child:field(l.quantity,'Qty',numeric:true,key:ValueKey('simple-qty-$index'))),
-            SizedBox(width:width,child:DropdownButtonFormField<String>(value:l.unit,isExpanded:true,decoration:const InputDecoration(labelText:'Unit'),items:const ['SQM','RM','NOS','L/S'].map((u)=>DropdownMenuItem(value:u,child:Text(u))).toList(),onChanged:busy?null:(v)=>setState(()=>l.unit=v!))),
+            SizedBox(width:width,child:DocumentUnitField(value:l.unit,units:{...customUnits,...lines.map((line)=>line.unit)},onChanged:busy?null:(v)=>setState((){customUnits.add(v);l.unit=v;}))),
             SizedBox(width:width,child:field(l.rate,'Rate AED',numeric:true,key:ValueKey('simple-rate-$index'))),
             SizedBox(width:width,child:field(l.discount,'Discount AED',numeric:true)),
           ]);
