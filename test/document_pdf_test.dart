@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/document_archive.dart';
 import 'package:almaskan_erp/quotation_pdf.dart';
@@ -136,6 +138,25 @@ void main(){
     expect(doc.bankDetails,contains(('Bank','Test Bank')));
     expect(doc.bankDetails,contains(('Account Name','Test account')));
     expect(doc.bankDetails,contains(('IBAN','Not configured')));
+  });
+
+  test('standard percentage tax invoice fits one A4 page with bank details and branding',() async{
+    // Synthetic image used in all branding slots to exercise maximum layout height.
+    final image=base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=');
+    final row=<String,dynamic>{...snapshot,'kind':'tax_invoice','invoice_number':'INV-26-03','quote_number':'QT-26-01','billing_mode':'tax_percent',
+      'supply_date':'2026-12-08','taxable_base_fils':6001900,'installment_percent':30,'net_fils':1800570,'vat_fils':90029,'total_fils':1890599,
+      'company_snapshot':{...company,'legal_name':'Synthetic Technical Services L.L.C.','address':'Industrial area, Sharjah, United Arab Emirates','bank_account_number':'000000000000','iban':'AE000000000000000000000','bank_branch':'Sharjah'},
+      'customer_snapshot':{...customer,'name':'Synthetic General Contracting LLC','address':'Business district, Dubai, United Arab Emirates','trn':'123456789012345'},
+      'project_snapshot':{...project,'name':'Supply and installation of gypsum ceiling and partition works at the villa project'},
+      'subject':'30% advance payment against approved quotation for supply and installation of gypsum ceiling and partition works.',
+      'notes':'Payment as per agreed conditions.','terms':'Payment by bank transfer.'};
+    final assets=DocumentAssets(logo:pw.MemoryImage(image),stamp:pw.MemoryImage(image),signature:pw.MemoryImage(image));
+    final bytes=await buildInvoicePdf(row,assets:assets);
+    expect(isPdfBytes(bytes),isTrue);
+    expect(RegExp(r'/Type\s*/Page\b').allMatches(latin1.decode(bytes)).length,1);
+    final doc=CommercialDocument(row,invoice:true);
+    expect(doc.logoWidth,110);
+    expect(CommercialDocument({...row,'kind':'invoice'},invoice:true).logoWidth,commercialLogoWidth);
   });
 
 }

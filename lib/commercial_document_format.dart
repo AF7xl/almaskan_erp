@@ -81,6 +81,9 @@ class CommercialDocument{
   String get words=>amountWords((row['total_fils'] as num? ?? 0).toInt());
   String get subject=>docField(row,'subject');
   double get metadataWidth=>191;
+  double get logoWidth=>taxInvoice?110:commercialLogoWidth;
+  double get logoHeight=>taxInvoice?84:commercialLogoHeight;
+  double spacing(double standard,double compact)=>taxInvoice?compact:standard;
   String get numberLabel=>number.isEmpty?'Number assigned on save':'# $number';
   List<String> get companyDetails=>[for(final k in ['address','trn','phone','email'])if(docField(company,k).isNotEmpty)k=='trn'?'TRN: ${docField(company,k)}':docField(company,k)];
   List<String> get customerDetails=>[for(final k in ['address','trn'])if(docField(customer,k).isNotEmpty)k=='trn'?'TRN: ${docField(customer,k)}':docField(customer,k)];
@@ -106,49 +109,49 @@ pw.TextStyle get _pdfBold=>pw.TextStyle(fontSize:10.5,fontWeight:pw.FontWeight.b
 pw.Widget commercialHeader(CommercialDocument doc,DocumentAssets assets)=>pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
   pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
     pw.Expanded(child:pw.Align(alignment:pw.Alignment.topLeft,child:assets.logo!=null
-      ?pw.Image(assets.logo!,width:commercialLogoWidth,height:commercialLogoHeight,fit:pw.BoxFit.contain)
+      ?pw.Image(assets.logo!,width:doc.logoWidth,height:doc.logoHeight,fit:pw.BoxFit.contain)
       :pw.SizedBox(height:38))),
     pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.end,children:[
       pw.Text(doc.title,style:pw.TextStyle(fontSize:25,fontWeight:pw.FontWeight.bold),textAlign:pw.TextAlign.right),
       pw.SizedBox(height:4),pw.Text(doc.numberLabel,style:const pw.TextStyle(fontSize:12),textAlign:pw.TextAlign.right),
     ])),
   ]),
-  pw.SizedBox(height:16),
+  pw.SizedBox(height:doc.spacing(16,6)),
   pw.Text(docField(doc.company,'legal_name'),style:pw.TextStyle(fontSize:11.5,fontWeight:pw.FontWeight.bold)),
   pw.SizedBox(height:3),
-  for(final line in doc.companyDetails)pw.Padding(padding:const pw.EdgeInsets.only(top:2),child:pw.Text(line,style:_pdfBody)),
+  for(final line in doc.companyDetails)pw.Padding(padding:pw.EdgeInsets.only(top:doc.spacing(2,0)),child:pw.Text(line,style:_pdfBody)),
 ]);
 pw.Widget _pdfMetadata(CommercialDocument doc)=>pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
   pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
     pw.Text('To',style:_pdfBody),pw.SizedBox(height:4),
     pw.Text(docField(doc.customer,'name'),style:_pdfBold),
-    for(final l in doc.customerDetails)pw.Padding(padding:const pw.EdgeInsets.only(top:2),child:pw.Text(l,style:_pdfBody)),
+    for(final l in doc.customerDetails)pw.Padding(padding:pw.EdgeInsets.only(top:doc.spacing(2,0)),child:pw.Text(l,style:_pdfBody)),
   ])),
   pw.SizedBox(width:20),
   pw.SizedBox(width:doc.metadataWidth,child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
     for(final m in doc.meta)pw.Padding(
-      padding:const pw.EdgeInsets.only(bottom:5),
+      padding:pw.EdgeInsets.only(bottom:doc.spacing(5,2)),
       child:pw.Text('${m.$1}: ${m.$2}',style:_pdfBody,textAlign:pw.TextAlign.left),
     ),
   ])),
 ]);
 pw.Widget _pdfTotals(CommercialDocument doc)=>pw.Container(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
-  pw.SizedBox(height:8),
-  for(var i=0;i<doc.totals.length;i++)pw.Align(alignment:pw.Alignment.centerRight,child:pw.Container(width:280,color:i==doc.totals.length-1?PdfColors.grey200:PdfColors.white,padding:const pw.EdgeInsets.symmetric(horizontal:7,vertical:5),child:pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+  pw.SizedBox(height:doc.spacing(8,4)),
+  for(var i=0;i<doc.totals.length;i++)pw.Align(alignment:pw.Alignment.centerRight,child:pw.Container(width:280,color:i==doc.totals.length-1?PdfColors.grey200:PdfColors.white,padding:pw.EdgeInsets.symmetric(horizontal:7,vertical:doc.spacing(5,3)),child:pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
     pw.Expanded(child:pw.Text(doc.totals[i].$1,style:i==doc.totals.length-1?_pdfBold:_pdfBody)),
     pw.SizedBox(width:7),pw.SizedBox(width:100,child:pw.Text(doc.totals[i].$2,textAlign:pw.TextAlign.right,style:i==doc.totals.length-1?_pdfBold:_pdfBody)),
   ]))),
-  pw.SizedBox(height:8),
+  pw.SizedBox(height:doc.spacing(8,4)),
   pw.RichText(textAlign:pw.TextAlign.left,text:pw.TextSpan(style:_pdfBody,children:[
     const pw.TextSpan(text:'Total In Words:'),
     pw.TextSpan(text:' ${doc.words}',style:pw.TextStyle(fontWeight:pw.FontWeight.bold,decoration:pw.TextDecoration.underline)),
   ])),
 ]));
 List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
-  pw.SizedBox(height:24),
+  pw.SizedBox(height:doc.spacing(24,10)),
   _pdfMetadata(doc),
-  pw.SizedBox(height:20),
-  pw.Text('Subject :',style:_pdfBold),pw.SizedBox(height:5),pw.Text(doc.subject,style:_pdfBody),
+  pw.SizedBox(height:doc.spacing(20,8)),
+  pw.Text('Subject :',style:_pdfBold),pw.SizedBox(height:doc.spacing(5,3)),pw.Text(doc.subject,style:_pdfBody),
   if(docField(doc.row,'introduction').isNotEmpty)pw.Text(docField(doc.row,'introduction'),style:_pdfBody),
   if(doc.billingNote.isNotEmpty)pw.Text(doc.billingNote,style:_pdfBody),
   pw.Table(
@@ -157,14 +160,14 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
     children:[
       pw.TableRow(repeat:false,decoration:pw.BoxDecoration(color:documentPdfRed),verticalAlignment:pw.TableCellVerticalAlignment.middle,children:[
         for(var i=0;i<doc.headers.length;i++)pw.Padding(
-          padding:const pw.EdgeInsets.symmetric(horizontal:6,vertical:9),
+          padding:pw.EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),
           child:pw.Text(doc.headers[i],textAlign:i==1?pw.TextAlign.left:pw.TextAlign.center,
             style:pw.TextStyle(color:PdfColors.white,fontWeight:pw.FontWeight.bold,fontSize:10)),
         ),
       ]),
       for(final r in doc.entries)pw.TableRow(verticalAlignment:pw.TableCellVerticalAlignment.middle,children:[
         for(var i=0;i<r.length;i++)pw.Padding(
-          padding:const pw.EdgeInsets.symmetric(horizontal:6,vertical:9),
+          padding:pw.EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),
           child:pw.Text(r[i],textAlign:i==1?pw.TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?pw.TextAlign.center:pw.TextAlign.right,
             style:const pw.TextStyle(fontSize:10,lineSpacing:2)),
         ),
@@ -172,24 +175,24 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
     ],
   ),
   _pdfTotals(doc),
-  pw.SizedBox(height:24),
-  if(docField(doc.row,'notes').isNotEmpty)...[pw.Text('Notes',style:_pdfBold),pw.SizedBox(height:5),pw.Text(docField(doc.row,'notes'),style:_pdfBody),pw.SizedBox(height:16)],
-  if(docField(doc.row,'terms').isNotEmpty)...[pw.Text('Terms & Conditions',style:_pdfBold),pw.SizedBox(height:5),pw.Text(docField(doc.row,'terms'),style:_pdfBody),pw.SizedBox(height:16)],
+  pw.SizedBox(height:doc.spacing(24,10)),
+  if(docField(doc.row,'notes').isNotEmpty)...[pw.Text('Notes',style:_pdfBold),pw.SizedBox(height:doc.spacing(5,3)),pw.Text(docField(doc.row,'notes'),style:_pdfBody),pw.SizedBox(height:doc.spacing(16,6))],
+  if(docField(doc.row,'terms').isNotEmpty)...[pw.Text('Terms & Conditions',style:_pdfBold),pw.SizedBox(height:doc.spacing(5,3)),pw.Text(docField(doc.row,'terms'),style:_pdfBody),pw.SizedBox(height:doc.spacing(16,6))],
   if(doc.invoice)...[
-    pw.Text('Bank Details:',style:_pdfBold),pw.SizedBox(height:6),
+    pw.Text('Bank Details:',style:_pdfBold),pw.SizedBox(height:doc.spacing(6,3)),
     pw.Align(alignment:pw.Alignment.centerLeft,child:pw.SizedBox(width:340,child:pw.Table(
       columnWidths:{0:const pw.FixedColumnWidth(108),1:const pw.FlexColumnWidth()},
       border:pw.TableBorder.all(color:PdfColors.grey600,width:.5),children:[
         for(final e in doc.bankDetails)pw.TableRow(children:[
-          pw.Padding(padding:const pw.EdgeInsets.all(5),child:pw.Text(e.$1,style:_pdfBody)),
-          pw.Padding(padding:const pw.EdgeInsets.all(5),child:pw.Text(e.$2,style:_pdfBody)),
+          pw.Padding(padding:pw.EdgeInsets.symmetric(horizontal:5,vertical:doc.spacing(5,2.5)),child:pw.Text(e.$1,style:_pdfBody)),
+          pw.Padding(padding:pw.EdgeInsets.symmetric(horizontal:5,vertical:doc.spacing(5,2.5)),child:pw.Text(e.$2,style:_pdfBody)),
         ]),
       ],
     ))),
-    pw.SizedBox(height:16),
+    pw.SizedBox(height:doc.spacing(16,6)),
   ],
   pw.Container(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
-    pw.SizedBox(height:12),assets.signatureBlock(),pw.SizedBox(height:8),
+    pw.SizedBox(height:doc.spacing(12,4)),assets.signatureBlock(compact:doc.taxInvoice),pw.SizedBox(height:doc.spacing(8,4)),
     pw.Container(width:155,decoration:const pw.BoxDecoration(border:pw.Border(top:pw.BorderSide(color:PdfColors.grey600,width:.5))),padding:const pw.EdgeInsets.only(top:5),child:pw.Text('Authorized Signature',style:_pdfBold)),
   ])),
 ];
@@ -251,33 +254,33 @@ class CommercialPreviewSheet extends StatelessWidget{
   static const bold=TextStyle(fontWeight:FontWeight.bold);
   @override
   Widget build(BuildContext context)=>Container(
-    width:commercialContentWidth+48,color:Colors.white,padding:const EdgeInsets.fromLTRB(24,34,24,24),
-    child:DefaultTextStyle(style:const TextStyle(color:Colors.black,fontSize:10.5,height:1.35),child:Column(
+    width:commercialContentWidth+48,color:Colors.white,padding:EdgeInsets.fromLTRB(24,doc.spacing(34,24),24,doc.spacing(24,18)),
+    child:DefaultTextStyle(style:TextStyle(color:Colors.black,fontSize:10.5,height:doc.spacing(1.35,1.2)),child:Column(
       crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
         Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Expanded(child:Align(alignment:Alignment.topLeft,child:assets['logo']==null?const SizedBox(height:38):Image.memory(assets['logo']!,width:commercialLogoWidth,height:commercialLogoHeight,fit:BoxFit.contain))),
+          Expanded(child:Align(alignment:Alignment.topLeft,child:assets['logo']==null?const SizedBox(height:38):Image.memory(assets['logo']!,width:doc.logoWidth,height:doc.logoHeight,fit:BoxFit.contain))),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
             Text(doc.title,textAlign:TextAlign.right,style:const TextStyle(fontSize:25,fontWeight:FontWeight.bold)),
             const SizedBox(height:4),Text(doc.numberLabel,textAlign:TextAlign.right,style:const TextStyle(fontSize:12)),
           ])),
         ]),
-        const SizedBox(height:16),Text(docField(doc.company,'legal_name'),style:const TextStyle(fontSize:11.5,fontWeight:FontWeight.bold)),
-        const SizedBox(height:3),for(final l in doc.companyDetails)Padding(padding:const EdgeInsets.only(top:2),child:Text(l)),
-        const SizedBox(height:24),
+        SizedBox(height:doc.spacing(16,6)),Text(docField(doc.company,'legal_name'),style:const TextStyle(fontSize:11.5,fontWeight:FontWeight.bold)),
+        const SizedBox(height:3),for(final l in doc.companyDetails)Padding(padding:EdgeInsets.only(top:doc.spacing(2,0)),child:Text(l)),
+        SizedBox(height:doc.spacing(24,10)),
         Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             const Text('To'),const SizedBox(height:4),Text(docField(doc.customer,'name'),style:bold),
-            for(final l in doc.customerDetails)Padding(padding:const EdgeInsets.only(top:2),child:Text(l)),
+            for(final l in doc.customerDetails)Padding(padding:EdgeInsets.only(top:doc.spacing(2,0)),child:Text(l)),
           ])),
           const SizedBox(width:20),
           SizedBox(width:doc.metadataWidth,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             for(final m in doc.meta)Padding(
-              padding:const EdgeInsets.only(bottom:5),
+              padding:EdgeInsets.only(bottom:doc.spacing(5,2)),
               child:Text('${m.$1}: ${m.$2}',textAlign:TextAlign.left,softWrap:true),
             ),
           ])),
         ]),
-        const SizedBox(height:20),const Text('Subject :',style:bold),const SizedBox(height:5),Text(doc.subject),
+        SizedBox(height:doc.spacing(20,8)),const Text('Subject :',style:bold),SizedBox(height:doc.spacing(5,3)),Text(doc.subject),
         if(docField(doc.row,'introduction').isNotEmpty)Text(docField(doc.row,'introduction')),
         if(doc.billingNote.isNotEmpty)Text(doc.billingNote),
         Table(
@@ -285,47 +288,47 @@ class CommercialPreviewSheet extends StatelessWidget{
           border:const TableBorder(horizontalInside:BorderSide(color:Color(0xFFE0E0E0),width:.4),bottom:BorderSide(color:Color(0xFF555555),width:.6)),
           children:[
             TableRow(decoration:const BoxDecoration(color:documentRed),children:[
-              for(var i=0;i<doc.headers.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:6,vertical:9),child:Text(doc.headers[i],textAlign:i==1?TextAlign.left:TextAlign.center,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:10))),
+              for(var i=0;i<doc.headers.length;i++)Padding(padding:EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),child:Text(doc.headers[i],textAlign:i==1?TextAlign.left:TextAlign.center,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:10))),
             ]),
             for(final r in doc.entries)TableRow(children:[
-              for(var i=0;i<r.length;i++)Padding(padding:const EdgeInsets.symmetric(horizontal:6,vertical:9),child:Text(r[i],textAlign:i==1?TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?TextAlign.center:TextAlign.right,style:const TextStyle(fontSize:10))),
+              for(var i=0;i<r.length;i++)Padding(padding:EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),child:Text(r[i],textAlign:i==1?TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?TextAlign.center:TextAlign.right,style:const TextStyle(fontSize:10))),
             ]),
           ],
         ),
-        const SizedBox(height:8),
-        for(var i=0;i<doc.totals.length;i++)Align(alignment:Alignment.centerRight,child:Container(width:280,color:i==doc.totals.length-1?const Color(0xFFF0F0F0):Colors.white,padding:const EdgeInsets.symmetric(horizontal:7,vertical:5),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        SizedBox(height:doc.spacing(8,4)),
+        for(var i=0;i<doc.totals.length;i++)Align(alignment:Alignment.centerRight,child:Container(width:280,color:i==doc.totals.length-1?const Color(0xFFF0F0F0):Colors.white,padding:EdgeInsets.symmetric(horizontal:7,vertical:doc.spacing(5,3)),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Expanded(child:Text(doc.totals[i].$1,style:i==doc.totals.length-1?bold:null)),
           const SizedBox(width:7),SizedBox(width:100,child:Text(doc.totals[i].$2,textAlign:TextAlign.right,style:i==doc.totals.length-1?bold:null)),
         ]))),
-        const SizedBox(height:8),
+        SizedBox(height:doc.spacing(8,4)),
         Text.rich(TextSpan(children:[
           const TextSpan(text:'Total In Words:',style:TextStyle(fontWeight:FontWeight.normal)),
           TextSpan(text:' ${doc.words}',style:const TextStyle(fontWeight:FontWeight.bold,decoration:TextDecoration.underline)),
         ]),textAlign:TextAlign.left),
-        const SizedBox(height:24),
+        SizedBox(height:doc.spacing(24,10)),
         for(final e in const {'notes':'Notes','terms':'Terms & Conditions'}.entries)if(docField(doc.row,e.key).isNotEmpty)...[
-          Text(e.value,style:bold),const SizedBox(height:5),Text(docField(doc.row,e.key)),const SizedBox(height:16),
+          Text(e.value,style:bold),SizedBox(height:doc.spacing(5,3)),Text(docField(doc.row,e.key)),SizedBox(height:doc.spacing(16,6)),
         ],
         if(doc.invoice)...[
-          const Text('Bank Details:',style:bold),const SizedBox(height:6),
+          const Text('Bank Details:',style:bold),SizedBox(height:doc.spacing(6,3)),
           Align(alignment:Alignment.centerLeft,child:SizedBox(width:340,child:Table(
             columnWidths:const {0:FixedColumnWidth(108),1:FlexColumnWidth()},
             border:TableBorder.all(color:Colors.grey,width:.5),children:[
               for(final e in doc.bankDetails)TableRow(children:[
-                Padding(padding:const EdgeInsets.all(5),child:Text(e.$1)),
-                Padding(padding:const EdgeInsets.all(5),child:Text(e.$2)),
+                Padding(padding:EdgeInsets.symmetric(horizontal:5,vertical:doc.spacing(5,2.5)),child:Text(e.$1)),
+                Padding(padding:EdgeInsets.symmetric(horizontal:5,vertical:doc.spacing(5,2.5)),child:Text(e.$2)),
               ]),
             ],
           ))),
-          const SizedBox(height:16),
+          SizedBox(height:doc.spacing(16,6)),
         ],
-        const SizedBox(height:12),
+        SizedBox(height:doc.spacing(12,4)),
         Row(children:[
-          if(assets['signature']!=null)Image.memory(assets['signature']!,width:100,height:45,fit:BoxFit.contain),
-          if(assets['stamp']!=null)Image.memory(assets['stamp']!,width:75,height:75,fit:BoxFit.contain),
-          if(assets['signature']==null&&assets['stamp']==null)const SizedBox(height:42),
+          if(assets['signature']!=null)Image.memory(assets['signature']!,width:doc.spacing(100,80),height:doc.spacing(45,36),fit:BoxFit.contain),
+          if(assets['stamp']!=null)Image.memory(assets['stamp']!,width:doc.spacing(75,60),height:doc.spacing(75,60),fit:BoxFit.contain),
+          if(assets['signature']==null&&assets['stamp']==null)SizedBox(height:doc.spacing(42,30)),
         ]),
-        const SizedBox(height:8),
+        SizedBox(height:doc.spacing(8,4)),
         Align(alignment:Alignment.centerLeft,child:Container(width:155,decoration:const BoxDecoration(border:Border(top:BorderSide(color:Colors.grey,width:.5))),padding:const EdgeInsets.only(top:5),child:const Text('Authorized Signature',style:bold))),
       ],
     )),

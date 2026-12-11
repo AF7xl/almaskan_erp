@@ -17,10 +17,10 @@ class DocumentAssets {
     }
     return DocumentAssets(logo:await image('logo'),stamp:await image('stamp'),signature:await image('signature'));
   }
-  pw.Widget signatureBlock()=>pw.Row(mainAxisAlignment:pw.MainAxisAlignment.start,children:[
-    if(signature!=null)pw.Image(signature!,width:100,height:45,fit:pw.BoxFit.contain),
-    if(stamp!=null)pw.Image(stamp!,width:75,height:75,fit:pw.BoxFit.contain),
-    if(signature==null&&stamp==null)pw.SizedBox(height:42),
+  pw.Widget signatureBlock({bool compact=false})=>pw.Row(mainAxisAlignment:pw.MainAxisAlignment.start,children:[
+    if(signature!=null)pw.Image(signature!,width:compact?80:100,height:compact?36:45,fit:pw.BoxFit.contain),
+    if(stamp!=null)pw.Image(stamp!,width:compact?60:75,height:compact?60:75,fit:pw.BoxFit.contain),
+    if(signature==null&&stamp==null)pw.SizedBox(height:compact?30:42),
   ]);
 }
 bool isPdfBytes(Uint8List bytes)=>bytes.length>=5&&bytes[0]==37&&bytes[1]==80&&bytes[2]==68&&bytes[3]==70&&bytes[4]==45;
