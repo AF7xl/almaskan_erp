@@ -75,7 +75,7 @@ class CommercialDocument{
   ];
   String get words=>amountWords((row['total_fils'] as num? ?? 0).toInt());
   String get subject=>docField(row,'subject');
-  double get metadataWidth=>invoice?250:225;
+  double get metadataWidth=>invoice?230:205;
   double get metadataLabelWidth=>invoice?92:70;
   String get numberLabel=>number.isEmpty?'Number assigned on save':'# $number';
   List<String> get companyDetails=>[for(final k in ['address','trn','phone','email'])if(docField(company,k).isNotEmpty)k=='trn'?'TRN: ${docField(company,k)}':docField(company,k)];
@@ -136,7 +136,10 @@ pw.Widget _pdfTotals(CommercialDocument doc)=>pw.Container(child:pw.Column(cross
     pw.SizedBox(width:7),pw.SizedBox(width:100,child:pw.Text(doc.totals[i].$2,textAlign:pw.TextAlign.right,style:i==doc.totals.length-1?_pdfBold:_pdfBody)),
   ]))),
   pw.SizedBox(height:8),
-  pw.Text('Total In Words: ${doc.words}',textAlign:pw.TextAlign.left,style:_pdfBold),
+  pw.RichText(textAlign:pw.TextAlign.left,text:pw.TextSpan(style:_pdfBody,children:[
+    pw.TextSpan(text:'Total In Words:',style:pw.TextStyle(fontWeight:pw.FontWeight.bold,decoration:pw.TextDecoration.underline)),
+    pw.TextSpan(text:' ${doc.words}'),
+  ])),
 ]));
 List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
   pw.SizedBox(height:24),
@@ -291,7 +294,11 @@ class CommercialPreviewSheet extends StatelessWidget{
           Expanded(child:Text(doc.totals[i].$1,style:i==doc.totals.length-1?bold:null)),
           const SizedBox(width:7),SizedBox(width:100,child:Text(doc.totals[i].$2,textAlign:TextAlign.right,style:i==doc.totals.length-1?bold:null)),
         ]))),
-        const SizedBox(height:8),Text('Total In Words: ${doc.words}',textAlign:TextAlign.left,style:bold),
+        const SizedBox(height:8),
+        Text.rich(TextSpan(children:[
+          const TextSpan(text:'Total In Words:',style:TextStyle(fontWeight:FontWeight.bold,decoration:TextDecoration.underline)),
+          TextSpan(text:' ${doc.words}',style:const TextStyle(fontWeight:FontWeight.normal)),
+        ]),textAlign:TextAlign.left),
         const SizedBox(height:24),
         for(final e in const {'notes':'Notes','terms':'Terms & Conditions'}.entries)if(docField(doc.row,e.key).isNotEmpty)...[
           Text(e.value,style:bold),const SizedBox(height:5),Text(docField(doc.row,e.key)),const SizedBox(height:16),
