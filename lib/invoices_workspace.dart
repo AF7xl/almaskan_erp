@@ -8,6 +8,7 @@ import 'payment_pdf.dart';
 import 'correction_editor.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
+import 'document_section_headers.dart';
 import 'document_register.dart';
 import 'record_actions.dart';
 import 'commercial_document_format.dart';
@@ -617,6 +618,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   late final percent=TextEditingController(text:widget.draft?['installment_percent']?.toString()??'30');
   late String supplyDate=widget.draft?['supply_date']?.toString()??_today();
   late final List<_SimpleInvoiceLine> lines=_makeLines();
+  late final sectionHeaders=DocumentSectionHeaders(tax?null:widget.draft!=null?widget.draft!['section_headers']:widget.quote?['section_headers']);
   late final String initial;
   bool busy=false,closing=false;
   String? error;
@@ -629,7 +631,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   }
   InvoiceRow get payload=>{'billing_mode':mode,'subject':subject.text.trim(),'notes':notes.text.trim(),'supply_date':supplyDate,
     'installment_percent':tax?percent.text.trim():'0','taxable_base_fils':tax?decimalScaled(base.text,2):0,
-    'inputs':tax?[]:lines.map((l)=>mode=='items'?l.itemInput:l.copyInput).toList()};
+    'inputs':tax?[]:lines.map((l)=>mode=='items'?l.itemInput:l.copyInput).toList(),'section_headers':sectionHeaders.payload};
   bool get dirty=>jsonEncode([payload,for(final l in lines)l.copyInput,for(final l in lines)l.itemInput])!=initial;
   @override
   void initState(){super.initState();initial=jsonEncode([payload,for(final l in lines)l.copyInput,for(final l in lines)l.itemInput]);}
@@ -734,7 +736,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   Widget line(int index){
     final l=lines[index],c=charges?[index];
     return Container(key:ObjectKey(l),padding:const EdgeInsets.symmetric(vertical:16),decoration:const BoxDecoration(border:Border(bottom:BorderSide(color:ErpStyle.line))),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Row(children:[Expanded(child:Text('Item ${index+1}',style:const TextStyle(fontWeight:FontWeight.w700))),if(!linked)IconButton(tooltip:'Remove item ${index+1}',onPressed:busy||lines.length==1?null:(){setState(()=>lines.removeAt(index));WidgetsBinding.instance.addPostFrameCallback((_)=>l.dispose());},icon:const Icon(Icons.delete_outline))]),
+      Row(children:[Expanded(child:Text('Item ${index+1}',style:const TextStyle(fontWeight:FontWeight.w700))),if(!linked)IconButton(tooltip:'Remove item ${index+1}',onPressed:busy||lines.length==1?null:(){setState((){sectionHeaders.removeItem(index);lines.removeAt(index);});WidgetsBinding.instance.addPostFrameCallback((_)=>l.dispose());},icon:const Icon(Icons.delete_outline))]),
       if(mode=='items')...[
         Text(l.original['description'].toString()),const SizedBox(height:8),
         Wrap(spacing:24,runSpacing:8,children:[info('Quotation amount','AED ${quoteMoney(l.base)}'),info('Previously billed','AED ${quoteMoney(l.prior)}')]),
@@ -755,6 +757,26 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
       const SizedBox(height:12),Align(alignment:Alignment.centerRight,child:Text('Amount: ${c==null?'Check values':'AED ${quoteMoney(c)}'}',style:const TextStyle(fontWeight:FontWeight.w700))),
     ]));
   }
+  void insertLine(int i,{DocumentSectionHeading? after})=>setState((){
+    sectionHeaders.insertItem(i,after:after);lines.insert(i,_SimpleInvoiceLine(null,null,0));
+  });
+  Future<void> addHeading(int i,{DocumentSectionHeading? after}) async{
+    final value=await editDocumentHeading(context);
+    if(value!=null&&mounted)setState(()=>sectionHeaders.add(i,value,after:after));
+  }
+  Future<void> editHeading(DocumentSectionHeading h) async{
+    final value=await editDocumentHeading(context,initial:h.text);
+    if(value!=null&&mounted)setState(()=>h.text=value);
+  }
+  Widget insertControls(int i)=>InsertDocumentRowActions(
+    onRow:busy||linked||lines.length>=200?null:()=>insertLine(i),
+    onHeader:busy||sectionHeaders.headings.length>=200?null:()=>addHeading(i),
+  );
+  Widget headingRow(DocumentSectionHeading h)=>DocumentHeadingRow(key:ObjectKey(h),heading:h,
+    onEdit:busy?null:()=>editHeading(h),onRemove:busy?null:()=>setState(()=>sectionHeaders.headings.remove(h)),
+    onRow:busy||linked||lines.length>=200?null:()=>insertLine(h.before,after:h),
+    onHeader:busy||sectionHeaders.headings.length>=200?null:()=>addHeading(h.before,after:h),
+  );
   Widget items()=>EditorPanel(title:linked?'Convert quotation to invoice':'Invoice line items',description:linked?'Copy the original quotation or switch to item-wise percentage billing. Edits never change the quotation.':'Enter descriptions, quantities, units and rates as in a quotation.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     if(linked)...[
       Wrap(spacing:12,runSpacing:8,children:[
@@ -763,8 +785,13 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
       ]),
       if(mode=='items')const Padding(padding:EdgeInsets.only(top:12),child:Text('Enter total work completed to date for each row. Previously billed amounts are deducted automatically.')),
     ],
-    for(var i=0;i<lines.length;i++)line(i),
-    if(!linked)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy||lines.length>=200?null:()=>setState(()=>lines.add(_SimpleInvoiceLine(null,null,0))),icon:const Icon(Icons.add),label:const Text('Add item'))),
+    if(linked)const Padding(padding:EdgeInsets.only(top:8),child:Text('Headers can be added anywhere. Extra billable items require a separate approved quotation or variation.')),
+    insertControls(0),
+    for(var i=0;i<=lines.length;i++)...[
+      for(final h in sectionHeaders.at(i))headingRow(h),
+      if(i<lines.length)...[line(i),insertControls(i+1)],
+    ],
+    if(!linked)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy||lines.length>=200?null:()=>insertLine(lines.length,after:sectionHeaders.at(lines.length).lastOrNull),icon:const Icon(Icons.add),label:const Text('Add item'))),
   ]));
   Widget summary()=>EditorPanel(title:'Invoice summary',description:'AED',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     info('Taxable amount',net==null?'—':'AED ${quoteMoney(net!)}'),const SizedBox(height:16),

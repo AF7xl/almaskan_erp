@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'document_archive.dart';
 import 'quote_math.dart';
+import 'document_section_headers.dart';
 
 const documentRed=Color(0xFFC52527);
 final documentPdfRed=PdfColor.fromHex('#C52527');
@@ -66,6 +67,19 @@ class CommercialDocument{
           docField(l,'quantity'),docField(l,'unit'),docMoney(((l['rate'] as num? ?? 0)*100).round()),docMoney(invoice?l['charge_fils']:l['gross_fils']),
         ],
   ];
+  List<List<String>> get displayEntries{
+    final headings=DocumentSectionHeaders(row['section_headers']).headings;
+    final result=<List<String>>[];
+    var h=0;
+    List<String> headingRow(DocumentSectionHeading heading)=>['',heading.text,...List.filled(headers.length-2,'')];
+    for(final entry in entries){
+      final index=(int.tryParse(entry.first)??1)-1;
+      while(h<headings.length&&headings[h].before<=index){result.add(headingRow(headings[h++]));}
+      result.add(entry);
+    }
+    while(h<headings.length){result.add(headingRow(headings[h++]));}
+    return result;
+  }
   List<(String,String)> get meta=>[
     (invoice?'Invoice Date':'Quote Date',date),
     if(invoice)...[
@@ -175,7 +189,7 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
             style:pw.TextStyle(color:PdfColors.white,fontWeight:pw.FontWeight.bold,fontSize:10)),
         ),
       ]),
-      for(final r in doc.entries)pw.TableRow(verticalAlignment:pw.TableCellVerticalAlignment.middle,children:[
+      for(final r in doc.displayEntries)pw.TableRow(decoration:r.first.isEmpty?const pw.BoxDecoration(color:PdfColors.grey200):null,verticalAlignment:pw.TableCellVerticalAlignment.middle,children:[
         for(var i=0;i<r.length;i++)pw.Padding(
           padding:pw.EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),
           child:doc.simpleTax&&i==1
@@ -184,7 +198,7 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
               pw.TextSpan(text:['',...r[i].split('\n').skip(1)].join('\n')),
             ]))
             :pw.Text(r[i],textAlign:i==1?pw.TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?pw.TextAlign.center:pw.TextAlign.right,
-              style:const pw.TextStyle(fontSize:10,lineSpacing:2)),
+              style:r.first.isEmpty?pw.TextStyle(fontSize:10,lineSpacing:2,fontWeight:pw.FontWeight.bold):const pw.TextStyle(fontSize:10,lineSpacing:2)),
         ),
       ]),
     ],
@@ -305,7 +319,7 @@ class CommercialPreviewSheet extends StatelessWidget{
             TableRow(decoration:const BoxDecoration(color:documentRed),children:[
               for(var i=0;i<doc.headers.length;i++)Padding(padding:EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),child:Text(doc.headers[i],textAlign:i==1?TextAlign.left:TextAlign.center,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:10))),
             ]),
-            for(final r in doc.entries)TableRow(children:[
+            for(final r in doc.displayEntries)TableRow(decoration:r.first.isEmpty?const BoxDecoration(color:Color(0xFFF0F0F0)):null,children:[
               for(var i=0;i<r.length;i++)Padding(
                 padding:EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),
                 child:doc.simpleTax&&i==1
@@ -313,7 +327,7 @@ class CommercialPreviewSheet extends StatelessWidget{
                     TextSpan(text:r[i].split('\n').first,style:const TextStyle(fontWeight:FontWeight.bold)),
                     TextSpan(text:['',...r[i].split('\n').skip(1)].join('\n'),style:const TextStyle(fontWeight:FontWeight.normal)),
                   ]),textAlign:TextAlign.left)
-                  :Text(r[i],textAlign:i==1?TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?TextAlign.center:TextAlign.right,style:const TextStyle(fontSize:10)),
+                  :Text(r[i],textAlign:i==1?TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?TextAlign.center:TextAlign.right,style:TextStyle(fontSize:10,fontWeight:r.first.isEmpty?FontWeight.bold:FontWeight.normal)),
               ),
             ]),
           ],

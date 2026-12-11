@@ -7,6 +7,7 @@ import 'invoices_workspace.dart';
 import 'service_catalog.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
+import 'document_section_headers.dart';
 import 'document_register.dart';
 import 'record_actions.dart';
 import 'commercial_document_format.dart';
@@ -284,6 +285,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   late int? retryVersion=widget.source!=null&&!widget.revise?widget.source!['version'] as int:null;
   late final fields={for(final key in ['subject','attention','introduction','notes','terms'])key:TextEditingController(text:widget.source?[key]?.toString()??(key=='terms'?widget.defaultTerms:''))};
   late final lines=widget.source==null?<_Line>[_Line()]:[for(final item in widget.source!['lines'] as List)_Line(item as Map)];
+  late final sectionHeaders=DocumentSectionHeaders(widget.source?['section_headers']);
   late String discountKind=widget.source?['discount_kind'] as String? ?? 'none';
   late final discount=TextEditingController(text:widget.source?['discount_value']?.toString()??'0');
   late final String initialPayload;
@@ -292,7 +294,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   String get label=>widget.kind=='variation'?'variation':'quotation';
   String get title=>widget.revise?'Revise $label':widget.source==null?'New $label':'Edit $label draft';
   QuoteTotals? get totals=>lines.any((l)=>l.amount==null)?null:calculateQuote(lines.map((l)=>l.amount!).toList(),discountKind,discount.text);
-  QuoteRow get payload=>{for(final e in fields.entries)e.key:e.value.text.trim(),'lines':lines.map((l)=>l.payload).toList(),'discount_kind':discountKind,'discount_value':discountKind=='none'?'0':discount.text.trim()};
+  QuoteRow get payload=>{for(final e in fields.entries)e.key:e.value.text.trim(),'lines':lines.map((l)=>l.payload).toList(),'section_headers':sectionHeaders.payload,'discount_kind':discountKind,'discount_value':discountKind=='none'?'0':discount.text.trim()};
   bool get dirty=>jsonEncode(payload)!=initialPayload;
   @override
   void initState(){super.initState();initialPayload=jsonEncode(payload);}
@@ -350,11 +352,31 @@ class _QuoteEditorState extends State<QuoteEditor>{
       line.rate.text=serviceRateText(service);
     });
   }
-  void addLine()=>setState(()=>lines.add(_Line()));
-  void duplicateLine(int i)=>setState(()=>lines.insert(i+1,_Line(lines[i].payload)));
+  void insertLine(int i,{DocumentSectionHeading? after})=>setState((){
+    sectionHeaders.insertItem(i,after:after);lines.insert(i,_Line());
+  });
+  Future<void> addHeading(int i,{DocumentSectionHeading? after}) async{
+    final value=await editDocumentHeading(context);
+    if(value!=null&&mounted)setState(()=>sectionHeaders.add(i,value,after:after));
+  }
+  Future<void> editHeading(DocumentSectionHeading h) async{
+    final value=await editDocumentHeading(context,initial:h.text);
+    if(value!=null&&mounted)setState(()=>h.text=value);
+  }
+  Widget insertControls(int i)=>InsertDocumentRowActions(
+    onRow:busy||lines.length>=200?null:()=>insertLine(i),
+    onHeader:busy||sectionHeaders.headings.length>=200?null:()=>addHeading(i),
+  );
+  Widget headingRow(DocumentSectionHeading h)=>DocumentHeadingRow(key:ObjectKey(h),heading:h,
+    onEdit:busy?null:()=>editHeading(h),onRemove:busy?null:()=>setState(()=>sectionHeaders.headings.remove(h)),
+    onRow:busy||lines.length>=200?null:()=>insertLine(h.before,after:h),
+    onHeader:busy||sectionHeaders.headings.length>=200?null:()=>addHeading(h.before,after:h),
+  );
+  void addLine()=>insertLine(lines.length,after:sectionHeaders.at(lines.length).lastOrNull);
+  void duplicateLine(int i)=>setState((){sectionHeaders.insertItem(i+1);lines.insert(i+1,_Line(lines[i].payload));});
   void removeLine(int i){
     final removed=lines[i];
-    setState(()=>lines.removeAt(i));
+    setState((){sectionHeaders.removeItem(i);lines.removeAt(i);});
     // Dispose after the removed TextFields have been unmounted.
     WidgetsBinding.instance.addPostFrameCallback((_)=>removed.dispose());
   }
@@ -435,7 +457,11 @@ class _QuoteEditorState extends State<QuoteEditor>{
   Widget items()=>section('Line items','Choose a saved service or enter a custom description. Rates are editable for this document.',LayoutBuilder(builder:(context,c){
     final wide=c.maxWidth>=840;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      for(var i=0;i<lines.length;i++)lineRow(i,wide),
+      insertControls(0),
+      for(var i=0;i<=lines.length;i++)...[
+        for(final h in sectionHeaders.at(i))headingRow(h),
+        if(i<lines.length)...[lineRow(i,wide),insertControls(i+1)],
+      ],
       const SizedBox(height:16),
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:8,runSpacing:8,children:[
         OutlinedButton.icon(onPressed:busy||lines.length>=200?null:addLine,icon:const Icon(Icons.add),label:const Text('Add item')),
