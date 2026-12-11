@@ -178,8 +178,13 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
       for(final r in doc.entries)pw.TableRow(verticalAlignment:pw.TableCellVerticalAlignment.middle,children:[
         for(var i=0;i<r.length;i++)pw.Padding(
           padding:pw.EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),
-          child:pw.Text(r[i],textAlign:i==1?pw.TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?pw.TextAlign.center:pw.TextAlign.right,
-            style:const pw.TextStyle(fontSize:10,lineSpacing:2)),
+          child:doc.simpleTax&&i==1
+            ?pw.RichText(textAlign:pw.TextAlign.left,text:pw.TextSpan(style:const pw.TextStyle(fontSize:10,lineSpacing:2),children:[
+              pw.TextSpan(text:r[i].split('\n').first,style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),
+              pw.TextSpan(text:['',...r[i].split('\n').skip(1)].join('\n')),
+            ]))
+            :pw.Text(r[i],textAlign:i==1?pw.TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?pw.TextAlign.center:pw.TextAlign.right,
+              style:const pw.TextStyle(fontSize:10,lineSpacing:2)),
         ),
       ]),
     ],
@@ -301,7 +306,15 @@ class CommercialPreviewSheet extends StatelessWidget{
               for(var i=0;i<doc.headers.length;i++)Padding(padding:EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),child:Text(doc.headers[i],textAlign:i==1?TextAlign.left:TextAlign.center,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:10))),
             ]),
             for(final r in doc.entries)TableRow(children:[
-              for(var i=0;i<r.length;i++)Padding(padding:EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),child:Text(r[i],textAlign:i==1?TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?TextAlign.center:TextAlign.right,style:const TextStyle(fontSize:10))),
+              for(var i=0;i<r.length;i++)Padding(
+                padding:EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),
+                child:doc.simpleTax&&i==1
+                  ?Text.rich(TextSpan(style:const TextStyle(fontSize:10),children:[
+                    TextSpan(text:r[i].split('\n').first,style:const TextStyle(fontWeight:FontWeight.bold)),
+                    TextSpan(text:['',...r[i].split('\n').skip(1)].join('\n'),style:const TextStyle(fontWeight:FontWeight.normal)),
+                  ]),textAlign:TextAlign.left)
+                  :Text(r[i],textAlign:i==1?TextAlign.left:i==0||(!doc.taxInvoice&&i<4)?TextAlign.center:TextAlign.right,style:const TextStyle(fontSize:10)),
+              ),
             ]),
           ],
         ),
