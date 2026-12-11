@@ -76,7 +76,6 @@ class CommercialDocument{
   String get words=>amountWords((row['total_fils'] as num? ?? 0).toInt());
   String get subject=>docField(row,'subject');
   double get metadataWidth=>invoice?218:191;
-  double get metadataLabelWidth=>invoice?80:56;
   String get numberLabel=>number.isEmpty?'Number assigned on save':'# $number';
   List<String> get companyDetails=>[for(final k in ['address','trn','phone','email'])if(docField(company,k).isNotEmpty)k=='trn'?'TRN: ${docField(company,k)}':docField(company,k)];
   List<String> get customerDetails=>[for(final k in ['address','trn'])if(docField(customer,k).isNotEmpty)k=='trn'?'TRN: ${docField(customer,k)}':docField(customer,k)];
@@ -121,13 +120,12 @@ pw.Widget _pdfMetadata(CommercialDocument doc)=>pw.Row(crossAxisAlignment:pw.Cro
     for(final l in doc.customerDetails)pw.Padding(padding:const pw.EdgeInsets.only(top:2),child:pw.Text(l,style:_pdfBody)),
   ])),
   pw.SizedBox(width:20),
-  pw.SizedBox(width:doc.metadataWidth,child:pw.Table(
-    columnWidths:{0:pw.FixedColumnWidth(doc.metadataLabelWidth),1:const pw.FlexColumnWidth()},
-    children:[for(final m in doc.meta)pw.TableRow(verticalAlignment:pw.TableCellVerticalAlignment.top,children:[
-      pw.Padding(padding:const pw.EdgeInsets.only(bottom:5),child:pw.Text('${m.$1}:',style:_pdfBody,textAlign:pw.TextAlign.left)),
-      pw.Padding(padding:const pw.EdgeInsets.only(bottom:5),child:pw.Text(m.$2,style:_pdfBody,textAlign:pw.TextAlign.left)),
-    ])],
-  )),
+  pw.SizedBox(width:doc.metadataWidth,child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+    for(final m in doc.meta)pw.Padding(
+      padding:const pw.EdgeInsets.only(bottom:5),
+      child:pw.Text('${m.$1}: ${m.$2}',style:_pdfBody,textAlign:pw.TextAlign.left),
+    ),
+  ])),
 ]);
 pw.Widget _pdfTotals(CommercialDocument doc)=>pw.Container(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
   pw.SizedBox(height:8),
@@ -265,11 +263,11 @@ class CommercialPreviewSheet extends StatelessWidget{
             for(final l in doc.customerDetails)Padding(padding:const EdgeInsets.only(top:2),child:Text(l)),
           ])),
           const SizedBox(width:20),
-          SizedBox(width:doc.metadataWidth,child:Table(columnWidths:{0:FixedColumnWidth(doc.metadataLabelWidth),1:const FlexColumnWidth()},children:[
-            for(final m in doc.meta)TableRow(children:[
-              Padding(padding:const EdgeInsets.only(bottom:5),child:Text('${m.$1}:',textAlign:TextAlign.left)),
-              Padding(padding:const EdgeInsets.only(bottom:5),child:Text(m.$2,textAlign:TextAlign.left,softWrap:true)),
-            ]),
+          SizedBox(width:doc.metadataWidth,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            for(final m in doc.meta)Padding(
+              padding:const EdgeInsets.only(bottom:5),
+              child:Text('${m.$1}: ${m.$2}',textAlign:TextAlign.left,softWrap:true),
+            ),
           ])),
         ]),
         const SizedBox(height:20),const Text('Subject :',style:bold),const SizedBox(height:5),Text(doc.subject),
