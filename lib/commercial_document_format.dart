@@ -39,10 +39,20 @@ class CommercialDocument{
   String get date=>commercialDate(row['issued_at']??row['created_at']);
   bool get taxInvoice=>invoice&&row['kind']=='tax_invoice';
   bool get simpleTax=>taxInvoice&&row['billing_mode']=='tax_percent';
+  String get percentageTaxDescription{
+    final raw=docField(row,'installment_percent').trim();
+    final percent=raw.contains('.')?raw.replaceFirst(RegExp(r'0+$'),'').replaceFirst(RegExp(r'\.$'),''):raw;
+    var description=docField(row,'subject').trim().replaceFirst(RegExp(r'^\d+(?:\.\d+)?\s*%\s*'),'');
+    if(description.toLowerCase()=='work progress invoice'){
+      description='Work in Progress Amount';
+    }
+    if(description.isEmpty)description='Invoice Amount';
+    return '$percent% $description\nSubtotal Taxable amount: AED ${docMoney(row['taxable_base_fils'])}';
+  }
   List<String> get headers=>taxInvoice?['#','Description','Rate','Amount']:['#','Description','Qty','Unit','Rate','Amount'];
   List<List<String>> get entries=>[
     if(simpleTax)[
-      '1','${docField(row,'subject')}\n${row['installment_percent']}% of AED ${docMoney(row['taxable_base_fils'])}',
+      '1',percentageTaxDescription,
       docMoney(row['net_fils']),docMoney(row['net_fils']),
     ]else for(final l in lines)
       if(!invoice||(l['charge_fils'] as num? ?? 0)>0||l['work_percent']!=null)

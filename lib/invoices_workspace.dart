@@ -611,7 +611,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   bool get tax=>widget.kind=='tax_invoice';
   bool get linked=>widget.quote!=null;
   late String mode=widget.draft?['billing_mode']?.toString()??(tax?'tax_percent':linked?(widget.history.isEmpty?'copy':'items'):'manual');
-  late final subject=TextEditingController(text:widget.draft?['subject']?.toString()??(tax?'Work progress invoice':widget.quote?['subject']?.toString()??''));
+  late final subject=TextEditingController(text:widget.draft?['subject']?.toString()??(tax?'Advance Amount':widget.quote?['subject']?.toString()??''));
   late final notes=TextEditingController(text:widget.draft?['notes']?.toString()??widget.quote?['notes']?.toString()??'');
   late final base=TextEditingController(text:_decimalFils(_fils(widget.draft?['taxable_base_fils']??widget.quote?['net_fils'])));
   late final percent=TextEditingController(text:widget.draft?['installment_percent']?.toString()??'30');
@@ -718,7 +718,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   Widget info(String label,String value)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(label,style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:6),Text(value,style:const TextStyle(fontWeight:FontWeight.w700))]);
   Widget details()=>EditorPanel(title:tax?'Tax invoice details':'Invoice details',description:linked?'Quotation ${widget.quote!['quote_number']} · ${widget.projectLabel}':widget.projectLabel,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     if(widget.customerLabel.isNotEmpty)Text(widget.customerLabel),
-    const SizedBox(height:12),field(subject,tax?'Billing description (advance / work progress)':'Subject',key:const ValueKey('simple-invoice-subject')),
+    const SizedBox(height:12),field(subject,tax?'Billing description (e.g. Advance Amount)':'Subject',key:const ValueKey('simple-invoice-subject')),
     const SizedBox(height:12),Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:()async{
       final date=await showDatePicker(context:context,initialDate:DateTime.parse(supplyDate),firstDate:DateTime(2000),lastDate:DateTime(2099,12,31));
       if(date!=null&&mounted)setState(()=>supplyDate=date.toIso8601String().split('T').first);

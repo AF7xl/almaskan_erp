@@ -142,7 +142,7 @@ void main(){
 
   test('standard percentage tax invoice fits one A4 page with bank details and branding',() async{
     // Synthetic image used in all branding slots to exercise maximum layout height.
-    final image=base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=');
+    final image=base64Decode('iVBORw0KGgoAAAANSUhEUgAAABQAAAAPCAIAAABr+ngCAAAAGklEQVR4nGOcJmfEQC5gIlvnqOZRzaOasQMAbgcBBJkaGDAAAAAASUVORK5CYII=');
     final row=<String,dynamic>{...snapshot,'kind':'tax_invoice','invoice_number':'INV-26-03','quote_number':'QT-26-01','billing_mode':'tax_percent',
       'supply_date':'2026-12-08','taxable_base_fils':6001900,'installment_percent':30,'net_fils':1800570,'vat_fils':90029,'total_fils':1890599,
       'company_snapshot':{...company,'legal_name':'Synthetic Technical Services L.L.C.','address':'Industrial area, Sharjah, United Arab Emirates','bank_account_number':'000000000000','iban':'AE000000000000000000000','bank_branch':'Sharjah'},
@@ -157,6 +157,18 @@ void main(){
     final doc=CommercialDocument(row,invoice:true);
     expect(doc.logoWidth,110);
     expect(CommercialDocument({...row,'kind':'invoice'},invoice:true).logoWidth,commercialLogoWidth);
+  });
+
+  test('tax description shows percentage and original subtotal on separate lines',(){
+    final row=<String,dynamic>{...snapshot,'kind':'tax_invoice','billing_mode':'tax_percent',
+      'subject':'Advance Amount','installment_percent':'30.00','taxable_base_fils':1000000,'net_fils':300000,'vat_fils':15000,'total_fils':315000};
+    final doc=CommercialDocument(row,invoice:true);
+    expect(doc.entries.single[1],'30% Advance Amount\nSubtotal Taxable amount: AED 10,000.00');
+    expect(doc.entries.single.last,'3,000.00');
+    final progress=CommercialDocument({...row,'subject':'50% Work in Progress Amount','installment_percent':50},invoice:true);
+    expect(progress.entries.single[1],'50% Work in Progress Amount\nSubtotal Taxable amount: AED 10,000.00');
+    final finalClaim=CommercialDocument({...row,'subject':'Final Amount','installment_percent':'20.50'},invoice:true);
+    expect(finalClaim.entries.single[1],startsWith('20.5% Final Amount\n'));
   });
 
 }
