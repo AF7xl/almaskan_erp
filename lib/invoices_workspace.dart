@@ -158,19 +158,12 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
   Widget invoiceCard(InvoiceRow row){
     final draft=row['status']=='draft';
     final credit=credits.where((c)=>c['invoice_id']==row['id']).firstOrNull;
-    return Card(child:ExpansionTile(
+    return InvoiceRegisterCard(
       key:PageStorageKey('invoice-${row['id']}'),
-      title:InvoiceCardHeading(row:row,credited:credit!=null),
-      subtitle:InvoiceCardMetadata(row:row),
-      trailing:draft?Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Delete draft',onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline)),const Icon(Icons.expand_more)]):null,
-      childrenPadding:const EdgeInsets.all(20),
-      children:[
-        if(credit!=null)Text('Full credit: ${credit['credit_number']} · ${credit['reason']}'),
-        Align(alignment:Alignment.centerRight,child:Text('Net AED ${quoteMoney(_fils(row['net_fils']))} · VAT AED ${quoteMoney(_fils(row['vat_fils']))}')),
-        const SizedBox(height:8),
-        if(removed.contains(row['id']))const Text('Removed from active register · accounting history retained'),
-        Wrap(spacing:8,runSpacing:8,children:[
-          if(!draft&&!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>removeDocument(row),icon:const Icon(Icons.delete_outline),label:const Text('Remove from register')),
+      row:row,credited:credit!=null,
+      onDeleteDraft:draft&&!busy?()=>deleteDraft(row):null,
+      actions:[
+        if(!draft&&!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>removeDocument(row),icon:const Icon(Icons.delete_outline),label:const Text('Remove from register')),
           if(draft)...[
             OutlinedButton(onPressed:busy?null:()=>edit(row:row),child:const Text('Edit draft')),
             OutlinedButton.icon(onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete draft')),
@@ -181,9 +174,8 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
             if(credit==null)OutlinedButton.icon(onPressed:busy?null:()=>correctInvoice(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete / cancel invoice'))
             else OutlinedButton.icon(onPressed:busy?null:()=>creditPdf(credit),icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(credit['credit_number'].toString())),
           ],
-        ]),
       ],
-    ));
+    );
   }
   @override
   Widget build(BuildContext context){
@@ -201,6 +193,30 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
       else for(final row in visible)invoiceCard(row),
     ]);
   }
+}
+
+/// The register never renders document line items or long descriptions.
+/// Full document content belongs to Preview and PDF, not the expanded card.
+class InvoiceRegisterCard extends StatelessWidget{
+  const InvoiceRegisterCard({super.key,required this.row,required this.actions,this.credited=false,this.onDeleteDraft});
+  final InvoiceRow row;
+  final List<Widget> actions;
+  final bool credited;
+  final VoidCallback? onDeleteDraft;
+  @override
+  Widget build(BuildContext context)=>Card(child:ExpansionTile(
+    key:PageStorageKey('invoice-actions-${row['id']}'),
+    title:InvoiceCardHeading(row:row,credited:credited),
+    subtitle:InvoiceCardMetadata(row:row),
+    trailing:row['status']=='draft'?Row(mainAxisSize:MainAxisSize.min,children:[
+      IconButton(tooltip:'Delete draft',onPressed:onDeleteDraft,icon:const Icon(Icons.delete_outline)),
+      const Icon(Icons.expand_more),
+    ]):null,
+    childrenPadding:const EdgeInsets.fromLTRB(16,4,16,16),
+    children:[
+      Align(alignment:Alignment.centerLeft,child:Wrap(spacing:8,runSpacing:8,children:actions)),
+    ],
+  ));
 }
 
 class InvoiceCardHeading extends StatelessWidget{
