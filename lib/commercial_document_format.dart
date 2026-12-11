@@ -46,7 +46,7 @@ class CommercialDocument{
           docMoney(l['charge_fils']),docMoney(l['charge_fils']),docMoney(l['line_vat_fils']),
         ]else[
           docField(l,'line_no'),
-          [docField(l,'description'),if(invoice&&l['work_percent']!=null)'Work completed: ${l['work_percent']}%${l['billing_mode']=='display'?' (information only)':''}',if(invoice&&((l['discount_fils'] as num? ?? 0)>0))'Discount AED ${docMoney(l['discount_fils'])}'].join('\n'),
+          [docField(l,'description'),if(invoice&&l['work_percent']!=null)'Work completed: ${l['work_percent']}%${l['billing_mode']=='display'?' (information only)':''}',if(invoice&&((l['discount_fils'] as num? ?? 0)>0))'Discount AED ${docMoney(l['discount_fils'])}',if(invoice&&((l['previous_billed_fils'] as num? ?? 0)>0))'Previously billed AED ${docMoney(l['previous_billed_fils'])}'].join('\n'),
           docField(l,'quantity'),docField(l,'unit'),docMoney(((l['rate'] as num? ?? 0)*100).round()),docMoney(invoice?l['charge_fils']:l['gross_fils']),
         ],
   ];
