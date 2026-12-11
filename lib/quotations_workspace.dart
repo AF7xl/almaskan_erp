@@ -10,6 +10,7 @@ import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_section_headers.dart';
 import 'document_defaults.dart';
+import 'document_wording_field.dart';
 import 'document_register.dart';
 import 'record_actions.dart';
 import 'commercial_document_format.dart';
@@ -72,10 +73,11 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     try{
       final settings=await client.from('erp_company').select('quotation_terms,legal_name,$documentDefaultFields').eq('id',widget.companyId).single();
       final services=await loadServices(widget.companyId,activeOnly:true);
+      final wording=await loadDocumentWording(widget.companyId,widget.kind);
       if(!mounted)return;
       final saved=await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog:true,builder:(_)=>QuoteEditor(
         companyId:widget.companyId,projectId:widget.projectId,kind:widget.kind,
-        source:source,revise:revise,defaultTerms:settings['quotation_terms'] as String? ?? '',defaultSubject:settings['quotation_subject'] as String? ?? '',defaultNotes:settings['quotation_notes'] as String? ?? '',extraUnits:parseDocumentUnits(settings['additional_units'] as String? ?? ''),services:services,
+        source:source,revise:revise,defaultTerms:settings['quotation_terms'] as String? ?? '',defaultSubject:settings['quotation_subject'] as String? ?? '',defaultNotes:settings['quotation_notes'] as String? ?? '',extraUnits:parseDocumentUnits(settings['additional_units'] as String? ?? ''),services:services,subjectSuggestions:wordingOptions([settings['quotation_subject'],...wording.map((r)=>r['subject'])]),termsSuggestions:wordingOptions([settings['quotation_terms'],...wording.map((r)=>r['terms'])]),
         projectLabel:widget.projectLabel,customerLabel:widget.customerLabel,companyLabel:settings['legal_name'] as String? ?? '',
       )));
       if(saved==true&&mounted)await load();
@@ -303,13 +305,14 @@ class _Line{
 /// Draft persistence remains the existing company/project scoped optimistic write.
 typedef QuoteDraftSaver=Future<void> Function(String id,QuoteRow payload);
 class QuoteEditor extends StatefulWidget{
-  const QuoteEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.defaultTerms,this.source,required this.revise,this.defaultSubject='',this.defaultNotes='',this.extraUnits=const [],this.services=const [],this.projectLabel='',this.customerLabel='',this.companyLabel='',this.draftSaver});
+  const QuoteEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.defaultTerms,this.source,required this.revise,this.defaultSubject='',this.defaultNotes='',this.extraUnits=const [],this.services=const [],this.subjectSuggestions=const [],this.termsSuggestions=const [],this.projectLabel='',this.customerLabel='',this.companyLabel='',this.draftSaver});
   final int companyId;
   final String projectId,kind,defaultTerms,defaultSubject,defaultNotes,projectLabel,customerLabel,companyLabel;
   final List<String> extraUnits;
   final QuoteRow? source;
   final bool revise;
   final List<ServiceRow> services;
+  final List<String> subjectSuggestions,termsSuggestions;
   final QuoteDraftSaver? draftSaver;
   @override
   State<QuoteEditor> createState()=>_QuoteEditorState();
@@ -434,7 +437,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
       const SizedBox(height:20),
     ],
     LayoutBuilder(builder:(context,c){
-      final subject=field(fields['subject']!,'Subject *',key:const ValueKey('quote-subject'));
+      final subject=DocumentWordingField(fieldKey:const ValueKey('quote-subject'),controller:fields['subject']!,suggestions:wordingOptions([widget.defaultSubject,...widget.subjectSuggestions]),label:'Subject *',enabled:!busy,onChanged:()=>setState((){}));
       final attention=field(fields['attention']!,'Kind attention');
       if(c.maxWidth<560)return Column(children:[subject,const SizedBox(height:16),attention]);
       return Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(flex:3,child:subject),const SizedBox(width:16),Expanded(flex:2,child:attention)]);
@@ -504,7 +507,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   Widget notes()=>section('Notes & terms','Optional notes and the terms included in the document.',Column(children:[
     field(fields['notes']!,'Notes',maxLines:3),
     const SizedBox(height:16),
-    field(fields['terms']!,'Terms & conditions',maxLines:5),
+    DocumentWordingField(fieldKey:const ValueKey('quote-terms'),controller:fields['terms']!,suggestions:wordingOptions([widget.defaultTerms,...widget.termsSuggestions]),label:'Terms & conditions',maxLines:5,enabled:!busy,onChanged:()=>setState((){})),
   ]));
   Widget totalLine(String name,int value)=>Padding(padding:const EdgeInsets.symmetric(vertical:7),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Expanded(child:Text(name)),const SizedBox(width:8),Flexible(child:Text('AED ${quoteMoney(value)}',textAlign:TextAlign.right,style:const TextStyle(fontWeight:FontWeight.w700))),
