@@ -35,6 +35,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
   bool loading=true,busy=false,failed=false,ready=false;
   final search=TextEditingController();
   String statusFilter='all';
+  Set<String> removed={};
   @override
   void dispose(){search.dispose();super.dispose();}
   String? message;
@@ -58,7 +59,8 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
           for(final r in records){orders[r['quote_id'] as String]=r['lpo_number'] as String;}
         }
       }
-      if(mounted)setState((){rows=out;lpos=orders;loading=false;ready=true;});
+      final archived=await loadRemovedRecords(widget.companyId,'erp_quotes');
+      if(mounted)setState((){removed=archived;rows=out;lpos=orders;loading=false;ready=true;});
     }catch(_){if(mounted)setState((){loading=false;failed=true;message='Unable to load quotations.';});}
   }
   Future<void> editor({QuoteRow? source,bool revise=false}) async {
@@ -150,6 +152,13 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       if(mounted)actionFeedback(context,'Cancellation not confirmed. Refresh the register before retrying.');
     }finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> removeDocument(QuoteRow row) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      if(await removeFromRegister(context,companyId:widget.companyId,entity:'erp_quotes',id:row['id'] as String,label:'quotation')&&mounted)await load();
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
   Widget card(QuoteRow row){
     final draft=row['status']=='draft',current=latest(row);
     return Card(child:ExpansionTile(
@@ -166,7 +175,9 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
           ListTile(contentPadding:EdgeInsets.zero,title:Text(item['description'].toString()),subtitle:Text('${item['quantity']} ${item['unit']} × AED ${item['rate']}'),trailing:Text(quoteMoney((item['gross_fils'] as num).toInt()))),
         Align(alignment:Alignment.centerRight,child:Text('Discount AED ${quoteMoney((row['discount_fils'] as num).toInt())} · VAT AED ${quoteMoney((row['vat_fils'] as num).toInt())}')),
         const SizedBox(height:8),
+        if(removed.contains(row['id']))const Text('Removed from active register · accounting history retained'),
         Wrap(spacing:8,runSpacing:8,children:[
+          if(!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>removeDocument(row),icon:const Icon(Icons.delete_outline),label:const Text('Remove from register')),
           if(draft)...[
             OutlinedButton(onPressed:busy?null:()=>editor(source:row),child:const Text('Edit')),
             OutlinedButton.icon(onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete draft')),
@@ -193,10 +204,10 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
   Widget build(BuildContext context){
     if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
     if(!ready)return EditorPanel(title:'$label register unavailable',child:Column(children:[Text(message??'Could not load documents.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
-    final activeRows=statusFilter=='all'?rows.where((r)=>r['status']!='cancelled').toList():rows;
-    final visible=filterDocuments(activeRows,search.text,statusFilter,searchable:(r)=>'${r['quote_number']??''} ${r['subject']} ${lpos[r['id']]??''}',state:(r)=>r['status'].toString());
+    final activeRows=rows.where((r)=>statusFilter=='removed'?removed.contains(r['id']):!removed.contains(r['id'])&&(statusFilter!='all'||r['status']!='cancelled')).toList();
+    final visible=filterDocuments(activeRows,search.text,statusFilter,searchable:(r)=>'${r['quote_number']??''} ${r['subject']} ${lpos[r['id']]??''}',state:(r)=>removed.contains(r['id'])?'removed':r['status'].toString());
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      DocumentRegisterToolbar(title:'$label register',description:'Review saved versions and create new documents. Revisions retain earlier versions.',createLabel:'New $label',total:rows.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'Active documents','draft':'Draft','issued':'Saved','approved':'Approved','rejected':'Rejected','cancelled':'Cancelled'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>editor(),disabled:busy),
+      DocumentRegisterToolbar(title:'$label register',description:'Review saved versions and create new documents. Revisions retain earlier versions.',createLabel:'New $label',total:rows.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'Active documents','draft':'Draft','issued':'Saved','approved':'Approved','rejected':'Rejected','cancelled':'Cancelled','removed':'Removed records'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>editor(),disabled:busy),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
       if(busy)const LinearProgressIndicator(),
       const SizedBox(height:16),

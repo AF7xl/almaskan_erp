@@ -64,3 +64,37 @@ class _CancelQuoteDialogState extends State<CancelQuoteDialog>{
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Keep document')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:reason.text.trim().length<5?null:()=>Navigator.pop(context,reason.text.trim()),child:const Text('Confirm cancellation'))],
   );
 }
+
+Future<Set<String>> loadRemovedRecords(int companyId,String entity) async{
+  final ids=<String>{};
+  for(var offset=0;;offset+=500){
+    final page=await Supabase.instance.client.from('erp_record_removals').select('record_id').eq('company_id',companyId).eq('entity',entity).order('record_id').range(offset,offset+499);
+    ids.addAll(page.map((r)=>r['record_id'] as String));
+    if(page.length<500)return ids;
+  }
+}
+Future<void> retainRemovedRecord(int companyId,String entity,String id) async{
+  final client=Supabase.instance.client;
+  try{
+    await client.from('erp_record_removals').insert({'company_id':companyId,'entity':entity,'record_id':id}).select('record_id').single();
+  }catch(_){
+    final existing=await client.from('erp_record_removals').select('record_id').eq('company_id',companyId).eq('entity',entity).eq('record_id',id).maybeSingle();
+    if(existing==null)rethrow;
+  }
+}
+Future<bool> removeFromRegister(BuildContext context,{required int companyId,required String entity,required String id,required String label}) async{
+  final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
+    title:Text('Remove $label from active register?'),
+    content:const Text('This cannot be undone from the app. The record and linked files will remain in Removed records for accounting history. Existing balances and payment obligations will not change. Use financial cancellation if the amount itself is incorrect.'),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:()=>Navigator.pop(context,true),child:const Text('Remove permanently from register'))],
+  ));
+  if(ok!=true||!context.mounted)return false;
+  try{
+    await retainRemovedRecord(companyId,entity,id);
+    if(context.mounted)actionFeedback(context,'Removed from active register. Linked records retained.');
+    return true;
+  }catch(_){
+    if(context.mounted)actionFeedback(context,'Removal not confirmed. Refresh and retry.');
+    return false;
+  }
+}

@@ -61,7 +61,9 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   List<Record> customers=[],projects=[],contacts=[];
   String? selectedId,error;
   String activeTab='Overview',statusFilter='all',typeFilter='all';
-  bool gridMode=true,deleting=false;
+  bool gridMode=true,deleting=false,showRemoved=false;
+  Set<String> removedProjects={},removedCustomers={};
+  bool isRemoved(Record row)=> (widget.projectsMode?removedProjects:removedCustomers).contains(row['id']);
   Map<String,ReportRow> projectFinance={},customerFinance={};
   bool financialLoading=true,financialFailed=false;
   bool loading=true;
@@ -87,7 +89,9 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     setState((){loading=true;error=null;financialLoading=true;financialFailed=false;projectFinance={};customerFinance={};});
     try{
       final lists=await Future.wait([fetchAll('erp_customers'),fetchAll('erp_projects'),fetchAll('erp_customer_contacts')]);
+      final removed=widget.loader!=null?<Set<String>>[{},{}]:await Future.wait([loadRemovedRecords(companyId,'erp_projects'),loadRemovedRecords(companyId,'erp_customers')]);
       if(!mounted||run!=generation)return;
+      removedProjects=removed[0];removedCustomers=removed[1];
       for(var i=0;i<lists.length;i++){lists[i]=List<Record>.of(lists[i]);}
       for(final rows in lists){rows.sort((a,b)=>(a['name'] as String).toLowerCase().compareTo((b['name'] as String).toLowerCase()));}
       setState((){customers=lists[0];projects=lists[1];contacts=lists[2];loading=false;});
@@ -119,7 +123,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   }
   Future<void> edit(String table,{Record? row,String? customerId}) async {
     final saved=await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>RecordEditor(
-      companyId:companyId,table:table,customers:customers,row:row,customerId:customerId,
+      companyId:companyId,table:table,customers:customers.where((c)=>!removedCustomers.contains(c['id'])||c['id']==row?['customer_id']).toList(),row:row,customerId:customerId,
     ));
     if(saved==true&&mounted){await load();if(mounted)actionFeedback(context,'Record saved successfully.');}
   }
@@ -132,21 +136,28 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     try{
       final confirm=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
         title:Text('Delete $label?'),
-        content:Text('Permanently delete "${row['name']}"? ${project?'Projects with linked documents, materials, expense history or files cannot be deleted.':'Customers with linked projects or payments cannot be deleted. Any contact persons of an otherwise unused customer will also be deleted.'} This cannot be undone.'),
+        content:Text('Permanently remove "${row['name']}" from the active register? Unused records are deleted. If this record has linked documents, payments, projects or files, it will remain in Removed records to preserve those links. Financial balances are unchanged. This cannot be undone from the app.'),
         actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:()=>Navigator.pop(context,true),child:const Text('Delete permanently'))],
       ));
       if(confirm!=true||!mounted)return;
       final id=row['id'] as String;
+      bool retained=false;
       if(widget.deleter!=null){
         await widget.deleter!(table,companyId,id);
       }else{
-        final result=await Supabase.instance.client.from(table).delete().eq('company_id',companyId).eq('id',id).select('id').maybeSingle();
-        if(result==null)throw StateError('Deletion not confirmed');
+        try{
+          final result=await Supabase.instance.client.from(table).delete().eq('company_id',companyId).eq('id',id).select('id').maybeSingle();
+          if(result==null)throw StateError('Deletion not confirmed');
+        }on PostgrestException catch(e){
+          if(e.code!='23503'&&e.code!='409'&&!e.message.toLowerCase().contains('linked'))rethrow;
+          await retainRemovedRecord(companyId,table,id);
+          retained=true;
+        }
       }
       if(!mounted)return;
       if(selectedId==id)setState(()=>selectedId=null);
       await load();
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${project?'Project':'Customer'} deleted successfully.')));
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(retained?'Removed from active register. Linked records retained.':'${project?'Project':'Customer'} deleted successfully.')));
     }on PostgrestException catch(e){
       if(mounted){
         final explanation=recordDeletionError(project,e);
@@ -164,8 +175,8 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     tooltip:'Actions for ${row['name']}',enabled:!deleting,
     onSelected:(action){if(action=='edit'){edit(widget.projectsMode?'erp_projects':'erp_customers',row:row);}else if(action=='delete'){deleteRecord(row);}},
     itemBuilder:(context)=>[
-      const PopupMenuItem(value:'edit',child:Row(children:[Icon(Icons.edit_outlined,size:18),SizedBox(width:12),Text('Edit details')])),
-      PopupMenuItem(value:'delete',child:Row(children:[Icon(Icons.delete_outline,size:18,color:Theme.of(context).colorScheme.error),const SizedBox(width:12),Text(widget.projectsMode?'Delete project':'Delete customer',style:TextStyle(color:Theme.of(context).colorScheme.error))])),
+      if(!isRemoved(row))const PopupMenuItem(value:'edit',child:Row(children:[Icon(Icons.edit_outlined,size:18),SizedBox(width:12),Text('Edit details')])),
+      if(!isRemoved(row))PopupMenuItem(value:'delete',child:Row(children:[Icon(Icons.delete_outline,size:18,color:Theme.of(context).colorScheme.error),const SizedBox(width:12),Text(widget.projectsMode?'Delete project':'Delete customer',style:TextStyle(color:Theme.of(context).colorScheme.error))])),
     ],
   );
   String display(Object? value)=>value==null||value.toString().trim().isEmpty?'—':value.toString();
@@ -187,7 +198,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   Widget tile(Record row){
     final project=widget.projectsMode;
     return Card(child:InkWell(borderRadius:BorderRadius.circular(ErpStyle.radius),onTap:()=>open(row),child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[Icon(project?Icons.folder_open_outlined:Icons.business_outlined,color:ErpStyle.brand),const Spacer(),if(project)statusChip(row['status']) else Text(row['customer_type']=='company'?'Company':'Individual',style:Theme.of(context).textTheme.bodySmall),recordActions(row)]),
+      Row(children:[Icon(project?Icons.folder_open_outlined:Icons.business_outlined,color:ErpStyle.brand),const Spacer(),if(project)statusChip(row['status']) else Text(row['customer_type']=='company'?'Company':'Individual',style:Theme.of(context).textTheme.bodySmall),if(!isRemoved(row))recordActions(row)]),
       const SizedBox(height:14),Text(display(row['name']),style:Theme.of(context).textTheme.titleMedium),
       const SizedBox(height:5),Text(project?'${row['project_number']} · ${customerName(row['customer_id'])}':display(row['phone']),style:Theme.of(context).textTheme.bodySmall),
       const SizedBox(height:16),const Divider(),const SizedBox(height:14),
@@ -326,7 +337,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:(){setState(()=>selectedId=null);load();},icon:const Icon(Icons.arrow_back),label:Text(project?'All projects':'All customers'))),
       EditorPanel(title:display(row['name']),description:project?'${row['project_number']} · ${customerName(row['customer_id'])}':'Customer account',child:Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
         if(project)statusChip(row['status']) else Text(row['customer_type']=='company'?'Company':'Individual'),
-        Wrap(spacing:8,runSpacing:8,children:[OutlinedButton.icon(onPressed:deleting?null:()=>edit(project?'erp_projects':'erp_customers',row:row),icon:const Icon(Icons.edit_outlined),label:const Text('Edit details')),OutlinedButton.icon(onPressed:deleting?null:()=>deleteRecord(row),icon:const Icon(Icons.delete_outline),label:Text(project?'Delete project':'Delete customer'),style:OutlinedButton.styleFrom(foregroundColor:Theme.of(context).colorScheme.error))]),
+        Wrap(spacing:8,runSpacing:8,children:[OutlinedButton.icon(onPressed:deleting||isRemoved(row)?null:()=>edit(project?'erp_projects':'erp_customers',row:row),icon:const Icon(Icons.edit_outlined),label:const Text('Edit details')),OutlinedButton.icon(onPressed:deleting||isRemoved(row)?null:()=>deleteRecord(row),icon:const Icon(Icons.delete_outline),label:Text(project?'Delete project':'Delete customer'),style:OutlinedButton.styleFrom(foregroundColor:Theme.of(context).colorScheme.error))]),
       ])),
       const SizedBox(height:14),
       tabBar(project?projectTabs:const ['Overview','Contacts','Projects','Statement']),
@@ -352,14 +363,15 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     if(error!=null)return Column(children:[Text(error!),OutlinedButton(onPressed:load,child:const Text('Retry'))]);
     final project=widget.projectsMode;
     final row=selected;
-    final list=project?projects:customers;
+    final allRecords=project?projects:customers;
+    final list=allRecords.where((r)=>isRemoved(r)==showRemoved).toList();
     final query=search.text.trim().toLowerCase();
     final visible=list.where((r){
       if(project&&statusFilter!='all'&&r['status']!=statusFilter)return false;
       if(!project&&typeFilter!='all'&&r['customer_type']!=typeFilter)return false;
       return '${r['name']} ${r['project_number']??''} ${project?customerName(r['customer_id']):r['phone']??''} ${r['email']??''} ${r['lpo_number']??''}'.toLowerCase().contains(query);
     }).toList();
-    final canCreate=!project||customers.isNotEmpty;
+    final canCreate=!showRemoved&&(!project||customers.any((c)=>!removedCustomers.contains(c['id'])));
     final createLabel=project?'New project':'New customer';
     void create(){edit(project?'erp_projects':'erp_customers');}
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -378,6 +390,8 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
             ]),
           ]),
           const SizedBox(height:16),
+          FilterChip(label:const Text('Removed records'),selected:showRemoved,onSelected:(v)=>setState((){showRemoved=v;statusFilter='all';typeFilter='all';})),
+          const SizedBox(height:12),
           if(project)Wrap(spacing:8,runSpacing:8,children:[
             ChoiceChip(label:Text('All (${list.length})'),selected:statusFilter=='all',onSelected:(_)=>setState(()=>statusFilter='all')),
             for(final e in projectStatuses.entries)ChoiceChip(label:Text('${e.value} (${list.where((r)=>r['status']==e.key).length})'),selected:statusFilter==e.key,onSelected:(_)=>setState(()=>statusFilter=e.key)),
@@ -395,12 +409,12 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
           }),
         ])),
         const SizedBox(height:12),
-        if(!canCreate)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text('Create a customer in Customers before adding a project.')),
+        if(!canCreate&&!showRemoved)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text('Create a customer in Customers before adding a project.')),
         Text('Showing ${visible.length} of ${list.length}',style:Theme.of(context).textTheme.bodySmall),
         const SizedBox(height:8),
         if(visible.isEmpty)EditorPanel(title:list.isEmpty?'No ${project?'projects':'customers'} yet':'No matching records',child:Column(children:[
           Icon(project?Icons.folder_open_outlined:Icons.groups_outlined,size:44,color:ErpStyle.muted),const SizedBox(height:12),
-          Text(list.isEmpty?'Create your first ${project?'project':'customer'} to get started.':'Try another search or reset the filters.'),
+          Text(showRemoved?'No matching removed records.':list.isEmpty?'Create your first ${project?'project':'customer'} to get started.':'Try another search or reset the filters.'),
           const SizedBox(height:16),
           if(list.isEmpty&&canCreate)FilledButton.icon(onPressed:create,icon:const Icon(Icons.add),label:Text(createLabel))
           else if(list.isNotEmpty)OutlinedButton(onPressed:()=>setState((){search.clear();statusFilter='all';typeFilter='all';}),child:const Text('Reset filters')),

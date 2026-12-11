@@ -72,6 +72,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
   bool loading=true,busy=false,ready=false;
   final search=TextEditingController();
   String statusFilter='all';
+  Set<String> removed={};
   @override
   void dispose(){search.dispose();super.dispose();}
   String? message;
@@ -83,8 +84,9 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     setState((){loading=true;ready=false;});
     try{
       final data=await Future.wait([_projectRows('erp_invoices',widget.companyId,widget.projectId),_projectRows('erp_quotes',widget.companyId,widget.projectId),_projectRows('erp_invoice_credits',widget.companyId,widget.projectId)]);
+      final archived=await loadRemovedRecords(widget.companyId,'erp_invoices');
       if(!mounted)return;
-      setState((){rows=data[0];quotes=data[1];credits=data[2];loading=false;ready=true;});
+      setState((){removed=archived;rows=data[0];quotes=data[1];credits=data[2];loading=false;ready=true;});
     }catch(_){if(mounted)setState((){loading=false;failed=true;message='Could not load invoice records.';});}
   }
   Future<void> edit({InvoiceRow? row}) async{
@@ -146,6 +148,13 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
       if(deleted&&mounted)await load();
     }finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> removeDocument(InvoiceRow row) async{
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      if(await removeFromRegister(context,companyId:widget.companyId,entity:'erp_invoices',id:row['id'] as String,label:'invoice')&&mounted)await load();
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
   Widget invoiceCard(InvoiceRow row){
     final draft=row['status']=='draft';
     final credit=credits.where((c)=>c['invoice_id']==row['id']).firstOrNull;
@@ -166,7 +175,9 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
             trailing:Text(quoteMoney(_fils(item['charge_fils'])))),
         Align(alignment:Alignment.centerRight,child:Text('Net AED ${quoteMoney(_fils(row['net_fils']))} · VAT AED ${quoteMoney(_fils(row['vat_fils']))}')),
         const SizedBox(height:8),
+        if(removed.contains(row['id']))const Text('Removed from active register · accounting history retained'),
         Wrap(spacing:8,runSpacing:8,children:[
+          if(!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>removeDocument(row),icon:const Icon(Icons.delete_outline),label:const Text('Remove from register')),
           if(draft)...[
             OutlinedButton(onPressed:busy?null:()=>edit(row:row),child:const Text('Open incomplete save')),
             OutlinedButton.icon(onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete draft')),
@@ -186,10 +197,10 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
     if(!ready)return EditorPanel(title:'Invoice register unavailable',child:Column(children:[Text(message??'Could not load invoices.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final all=rows.where((r)=>r['kind']==widget.kind).toList();
-    final activeRows=statusFilter=='all'?all.where((r)=>!credits.any((c)=>c['invoice_id']==r['id'])).toList():all;
-    final visible=filterDocuments(activeRows,search.text,statusFilter,searchable:(r)=>'${r['invoice_number']??''} ${r['quote_number']??''} ${r['subject']}',state:(r)=>credits.any((c)=>c['invoice_id']==r['id'])?'credited':r['status'].toString());
+    final activeRows=all.where((r)=>statusFilter=='removed'?removed.contains(r['id']):!removed.contains(r['id'])&&(statusFilter!='all'||!credits.any((c)=>c['invoice_id']==r['id']))).toList();
+    final visible=filterDocuments(activeRows,search.text,statusFilter,searchable:(r)=>'${r['invoice_number']??''} ${r['quote_number']??''} ${r['subject']}',state:(r)=>removed.contains(r['id'])?'removed':credits.any((c)=>c['invoice_id']==r['id'])?'credited':r['status'].toString());
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      DocumentRegisterToolbar(title:'${invoiceLabel(widget.kind)} register',description:'Review saved invoices, incomplete saves and credited documents.',createLabel:'New ${invoiceLabel(widget.kind).toLowerCase()}',total:all.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'Active documents','draft':'Draft','issued':'Saved','credited':'Cancelled / credited'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>edit(),disabled:busy),
+      DocumentRegisterToolbar(title:'${invoiceLabel(widget.kind)} register',description:'Review saved invoices, incomplete saves and credited documents.',createLabel:'New ${invoiceLabel(widget.kind).toLowerCase()}',total:all.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'Active documents','draft':'Draft','issued':'Saved','credited':'Cancelled / credited','removed':'Removed records'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>edit(),disabled:busy),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
       if(busy)const LinearProgressIndicator(),
       const SizedBox(height:16),
