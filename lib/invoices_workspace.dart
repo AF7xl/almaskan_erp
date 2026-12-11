@@ -164,15 +164,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
       subtitle:InvoiceCardMetadata(row:row),
       childrenPadding:const EdgeInsets.all(20),
       children:[
-        if((row['subject']?.toString().trim()??'').isNotEmpty)Align(alignment:Alignment.centerLeft,child:Padding(padding:const EdgeInsets.only(bottom:12),child:Text('Subject: ${row['subject']}'))),
         if(credit!=null)Text('Full credit: ${credit['credit_number']} · ${credit['reason']}'),
-        for(final item in row['lines'] as List)
-          ListTile(contentPadding:EdgeInsets.zero,title:Text(item['description'].toString()),subtitle:Text(
-            '${item['quantity']} ${item['unit']} × AED ${item['rate']}\n'
-            'Previous work: ${item['previous_work_percent']??'—'}% · Current: ${item['work_percent']??'—'}%\n'
-            'Previously billed AED ${quoteMoney(_fils(item['previous_billed_fils']))} · Remaining AED ${quoteMoney(_fils(item['remaining_fils']))}'
-            '${item['billing_mode']=='display'?' · Informational only':''}'),
-            trailing:Text(quoteMoney(_fils(item['charge_fils'])))),
         Align(alignment:Alignment.centerRight,child:Text('Net AED ${quoteMoney(_fils(row['net_fils']))} · VAT AED ${quoteMoney(_fils(row['vat_fils']))}')),
         const SizedBox(height:8),
         if(removed.contains(row['id']))const Text('Removed from active register · accounting history retained'),
