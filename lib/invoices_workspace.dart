@@ -45,15 +45,17 @@ Future<List<InvoiceRow>> _projectRows(String table,int companyId,String projectI
   }
   return result;
 }
-Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,required String projectId,required String kind,required InvoiceRow quote,InvoiceRow? draft,String projectLabel='',String customerLabel=''}) async {
+Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,required String projectId,required String kind,InvoiceRow? quote,InvoiceRow? draft,String projectLabel='',String customerLabel=''}) async {
   final history=await _projectRows('erp_invoices',companyId,projectId);
   final credits=await _projectRows('erp_invoice_credits',companyId,projectId);
   final credited=credits.map((r)=>r['invoice_id']).toSet();
   if(!context.mounted)return false;
-  return await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog:true,builder:(_)=>InvoiceEditor(
-    companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,
-    history:history.where((r)=>r['quote_id']==quote['id']&&r['status']=='issued'&&!credited.contains(r['id'])).toList(),
-  )))??false;
+  final prior=quote==null?<InvoiceRow>[]:history.where((r)=>r['quote_id']==quote['id']&&r['status']=='issued'&&!credited.contains(r['id'])).toList();
+  final legacy=draft!=null&&const ['full','installment','items'].contains(draft['billing_mode']);
+  return await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog:true,builder:(_)=>legacy&&quote!=null
+    ?InvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior)
+    :SimpleInvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior),
+  ))??false;
 }
 
 class InvoicesWorkspace extends StatefulWidget {
@@ -90,19 +92,25 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     try{
       InvoiceRow? quote;
       if(row!=null){
-        for(final q in quotes){if(q['id']==row['quote_id'])quote=q;}
+        quote=quotes.where((q)=>q['id']==row['quote_id']).firstOrNull;
+        if(row['quote_id']!=null&&quote==null){setState((){failed=true;message='Original quotation unavailable.';});return;}
       }else{
         final candidates=effectiveQuotes(quotes).where((q){
           final billed=rows.where((r)=>r['family_id']==q['family_id']&&r['status']=='issued'&&!credits.any((c)=>c['invoice_id']==r['id'])).fold<int>(0,(s,r)=>s+_fils(r['net_fils']));
           return billed<_fils(q['net_fils']);
         }).toList();
-        if(candidates.isEmpty){setState((){failed=true;message='No approved quotation with remaining billable value.';});return;}
-        quote=await showDialog<InvoiceRow>(context:context,builder:(context)=>SimpleDialog(
-          title:const Text('Select approved quotation or variation'),
-          children:[for(final q in candidates)SimpleDialogOption(onPressed:()=>Navigator.pop(context,q),child:Text('${q['quote_number']} · ${q['subject']}'))],
+        final choice=await showDialog<String>(context:context,builder:(context)=>SimpleDialog(
+          title:Text(widget.kind=='tax_invoice'?'New tax invoice':'Create invoice'),
+          children:[
+            for(final q in candidates)SimpleDialogOption(onPressed:()=>Navigator.pop(context,q['id'].toString()),child:ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.description_outlined),title:Text(q['quote_number'].toString()),subtitle:Text('Approved value AED ${quoteMoney(_fils(q['net_fils']))}'))),
+            const Divider(),
+            SimpleDialogOption(onPressed:()=>Navigator.pop(context,'manual'),child:ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.add),title:Text(widget.kind=='tax_invoice'?'Enter taxable amount manually':'Create invoice from scratch'),subtitle:const Text('For unquoted work only. Not a second claim for already billed work.'))),
+          ],
         ));
+        if(!mounted||choice==null)return;
+        if(choice!='manual')quote=candidates.firstWhere((q)=>q['id']==choice);
       }
-      if(!mounted||quote==null)return;
+      if(!mounted)return;
       if(await openInvoiceEditor(context,companyId:widget.companyId,projectId:widget.projectId,kind:widget.kind,quote:quote,draft:row,projectLabel:widget.projectLabel,customerLabel:widget.customerLabel)&&mounted)await load();
     }catch(_){if(mounted)setState((){failed=true;message='Could not open invoice editor.';});}
     finally{if(mounted)setState(()=>busy=false);}
@@ -174,7 +182,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
       if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
       if(busy)const LinearProgressIndicator(),
       const SizedBox(height:16),
-      if(visible.isEmpty)EditorPanel(title:all.isEmpty?'No invoices yet':'No matching invoices',child:Text(all.isEmpty?'Create an invoice from an approved quotation or variation.':'Try another search or status filter.'))
+      if(visible.isEmpty)EditorPanel(title:all.isEmpty?'No invoices yet':'No matching invoices',child:Text(all.isEmpty?'Convert an approved quotation or create an invoice from scratch.':'Try another search or status filter.'))
       else for(final row in visible)invoiceCard(row),
     ]);
   }
@@ -208,6 +216,9 @@ class InvoiceCardMetadata extends StatelessWidget{
       'full'=>'Full remaining value',
       'installment'=>'${row['installment_percent']}% installment',
       'items'=>'Item-wise billing',
+      'copy'=>'Converted quotation',
+      'manual'=>'Manual invoice',
+      'tax_percent'=>'${row['installment_percent']}% tax invoice',
       _=>'',
     };
     return Padding(padding:const EdgeInsets.only(top:6),child:Text([
@@ -514,4 +525,234 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
       summary:summary(),
     ),
   );
+}
+
+String _decimalFils(int value)=>'${value~/100}.${(value%100).toString().padLeft(2,'0')}';
+class _SimpleInvoiceLine{
+  _SimpleInvoiceLine(Map? original,Map? saved,this.prior):original=original??{},
+    description=TextEditingController(text:(saved??original)?['description']?.toString()??''),
+    quantity=TextEditingController(text:(saved??original)?['quantity']?.toString()??'1'),
+    rate=TextEditingController(text:(saved??original)?['rate']?.toString()??'0'),
+    discount=TextEditingController(text:_decimalFils(saved!=null?_fils(saved['discount_fils']):max(0,_fils(original?['gross_fils'])-_fils(original?['net_fils'])))),
+    percent=TextEditingController(text:saved?['work_percent']?.toString()??'0'),
+    unit=(saved??original)?['unit']?.toString()??'SQM';
+  final Map original;
+  final int prior;
+  final TextEditingController description,quantity,rate,discount,percent;
+  String unit;
+  int get base=>_fils(original['net_fils']);
+  int? get gross=>quoteLineFils(quantity.text,rate.text,unit);
+  int? get net{
+    final g=gross,d=decimalScaled(discount.text,2);
+    if(g==null||d==null||d>g)return null;
+    return g-d;
+  }
+  int? get progressCharge{
+    final p=decimalScaled(percent.text,2);
+    if(p==null||p>10000)return null;
+    return max(0,roundRatio(BigInt.from(base)*BigInt.from(p),BigInt.from(10000))-prior);
+  }
+  Map<String,dynamic> get copyInput=>{'line_no':original['line_no'],'description':description.text.trim(),'quantity':quantity.text.trim(),'unit':unit,'rate':rate.text.trim(),'discount_fils':decimalScaled(discount.text,2)};
+  Map<String,dynamic> get itemInput=>{'line_no':original['line_no'],'mode':'apply','work_percent':percent.text.trim()};
+  void dispose(){for(final c in [description,quantity,rate,discount,percent]){c.dispose();}}
+}
+
+/// New invoice workflow. Legacy incomplete saves retain their original editor.
+class SimpleInvoiceEditor extends StatefulWidget{
+  const SimpleInvoiceEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.history,this.quote,this.draft,this.projectLabel='',this.customerLabel='',this.draftSaver});
+  final int companyId;
+  final String projectId,kind,projectLabel,customerLabel;
+  final InvoiceRow? quote,draft;
+  final List<InvoiceRow> history;
+  final InvoiceDraftSaver? draftSaver;
+  @override
+  State<SimpleInvoiceEditor> createState()=>_SimpleInvoiceEditorState();
+}
+class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
+  late final id=widget.draft?['id'] as String? ?? _id();
+  bool get tax=>widget.kind=='tax_invoice';
+  bool get linked=>widget.quote!=null;
+  late String mode=widget.draft?['billing_mode']?.toString()??(tax?'tax_percent':linked?(widget.history.isEmpty?'copy':'items'):'manual');
+  late final subject=TextEditingController(text:widget.draft?['subject']?.toString()??(tax?'Work progress invoice':widget.quote?['subject']?.toString()??''));
+  late final notes=TextEditingController(text:widget.draft?['notes']?.toString()??widget.quote?['notes']?.toString()??'');
+  late final base=TextEditingController(text:_decimalFils(_fils(widget.draft?['taxable_base_fils']??widget.quote?['net_fils'])));
+  late final percent=TextEditingController(text:widget.draft?['installment_percent']?.toString()??'30');
+  late String supplyDate=widget.draft?['supply_date']?.toString()??_today();
+  late final List<_SimpleInvoiceLine> lines=_makeLines();
+  late final String initial;
+  bool busy=false,closing=false;
+  String? error;
+  int prior(Map line)=>widget.history.fold<int>(0,(sum,r)=>sum+(r['lines'] as List).where((l)=>l['line_no']==line['line_no']).fold<int>(0,(s,l)=>s+_fils(l['charge_fils'])));
+  List<_SimpleInvoiceLine> _makeLines(){
+    if(tax)return [];
+    final saved=widget.draft?['inputs'] as List? ?? [];
+    if(!linked)return saved.isEmpty?[_SimpleInvoiceLine(null,null,0)]:[for(final l in saved)_SimpleInvoiceLine(null,l as Map,0)];
+    return [for(final l in widget.quote!['lines'] as List)_SimpleInvoiceLine(l as Map,saved.where((i)=>i['line_no']==l['line_no']).firstOrNull as Map?,prior(l))];
+  }
+  InvoiceRow get payload=>{'billing_mode':mode,'subject':subject.text.trim(),'notes':notes.text.trim(),'supply_date':supplyDate,
+    'installment_percent':tax?percent.text.trim():'0','taxable_base_fils':tax?decimalScaled(base.text,2):0,
+    'inputs':tax?[]:lines.map((l)=>mode=='items'?l.itemInput:l.copyInput).toList()};
+  bool get dirty=>jsonEncode([payload,for(final l in lines)l.copyInput,for(final l in lines)l.itemInput])!=initial;
+  @override
+  void initState(){super.initState();initial=jsonEncode([payload,for(final l in lines)l.copyInput,for(final l in lines)l.itemInput]);}
+  @override
+  void dispose(){for(final c in [subject,notes,base,percent]){c.dispose();}for(final l in lines){l.dispose();}super.dispose();}
+  int get previouslyBilled=>widget.history.fold<int>(0,(s,r)=>s+_fils(r['net_fils']));
+  List<int>? get charges{
+    if(tax){
+      final b=decimalScaled(base.text,2),p=decimalScaled(percent.text,2);
+      if(b==null||b<=0||b>1000000000000||p==null||p<=0||p>10000)return null;
+      if(!linked)return [roundRatio(BigInt.from(b)*BigInt.from(p),BigInt.from(10000))];
+      if(b!=_fils(widget.quote!['net_fils']))return null;
+      var cumulative=0,allocated=0;
+      final amounts=<int>[];
+      for(final l in widget.quote!['lines'] as List){
+        cumulative+=_fils(l['net_fils']);
+        final target=roundRatio(BigInt.from(cumulative)*BigInt.from(p),BigInt.from(10000)),charge=target-allocated;
+        if(charge+prior(l as Map)>_fils(l['net_fils']))return null;
+        amounts.add(charge);allocated=target;
+      }
+      return amounts;
+    }
+    final amounts=<int>[];
+    for(final l in lines){
+      final value=mode=='items'?l.progressCharge:l.net;
+      if(value==null||value<0||(linked&&value+l.prior>l.base))return null;
+      if(mode!='items'&&(l.description.text.trim().isEmpty||l.description.text.trim().length>1500))return null;
+      amounts.add(value);
+    }
+    return amounts;
+  }
+  int? get net=>charges?.fold<int>(0,(s,c)=>s+c);
+  List<int>? get vats{
+    final c=charges;
+    if(c==null)return null;
+    if(mode=='items')return [for(final v in c)roundRatio(BigInt.from(v)*BigInt.from(5),BigInt.from(100))];
+    var cumulative=0,allocated=0;
+    final result=<int>[];
+    for(final v in c){cumulative+=v;final target=roundRatio(BigInt.from(cumulative)*BigInt.from(5),BigInt.from(100));result.add(target-allocated);allocated=target;}
+    return result;
+  }
+  int? get vat=>vats?.fold<int>(0,(s,c)=>s+c);
+  bool validate(){
+    final n=net;
+    if(n==null||n<=0||n>1000000000000||subject.text.trim().isEmpty||subject.text.trim().length>250){
+      setState(()=>error='Check the amounts, required descriptions and remaining quotation value.');return false;
+    }
+    return true;
+  }
+  Future<void> save() async{
+    if(busy||closing||!validate())return;
+    if(!linked&&widget.draftSaver==null){
+      setState(()=>closing=true);
+      final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:const Text('Confirm standalone invoice'),content:const Text('This invoice is not linked to a quotation. Confirm it is for work that has not already been billed through another invoice or tax invoice.'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Confirm'))]));
+      if(!mounted)return;
+      setState(()=>closing=false);
+      if(ok!=true)return;
+    }
+    final values=payload,n=net!,v=vat!;
+    setState((){busy=true;error=null;});
+    try{
+      if(widget.draftSaver!=null){await widget.draftSaver!(id,values);}
+      else{await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote?['id'],'kind':widget.kind},expectedVersion:widget.draft?['version'] as int?,expectedNet:n,expectedVat:v);}
+      if(mounted)Navigator.pop(context,true);
+    }catch(_){
+      if(mounted){
+        await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Return to the register and check for the saved invoice or incomplete save before entering it again.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
+        if(mounted)Navigator.pop(context,true);
+      }
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> cancel() async{
+    if(busy||closing)return;
+    if(!dirty){Navigator.pop(context,false);return;}
+    setState(()=>closing=true);
+    final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:const Text('Discard unsaved changes?'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Keep editing')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Discard'))]));
+    if(!mounted)return;
+    setState(()=>closing=false);if(ok==true)Navigator.pop(context,false);
+  }
+  Widget field(TextEditingController c,String label,{bool numeric=false,Key? key})=>TextField(key:key,controller:c,enabled:!busy,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState(()=>error=null));
+  Widget info(String label,String value)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(label,style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:6),Text(value,style:const TextStyle(fontWeight:FontWeight.w700))]);
+  Widget details()=>EditorPanel(title:tax?'Tax invoice details':'Invoice details',description:linked?'Quotation ${widget.quote!['quote_number']} · ${widget.projectLabel}':widget.projectLabel,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(widget.customerLabel.isNotEmpty)Text(widget.customerLabel),
+    const SizedBox(height:12),field(subject,tax?'Billing description (advance / work progress)':'Subject',key:const ValueKey('simple-invoice-subject')),
+    const SizedBox(height:12),Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:()async{
+      final date=await showDatePicker(context:context,initialDate:DateTime.parse(supplyDate),firstDate:DateTime(2000),lastDate:DateTime(2099,12,31));
+      if(date!=null&&mounted)setState(()=>supplyDate=date.toIso8601String().split('T').first);
+    },icon:const Icon(Icons.calendar_today_outlined),label:Text('Supply date: $supplyDate'))),
+  ]));
+  Widget taxFields()=>EditorPanel(title:'Tax invoice calculation',description:'Enter the taxable quotation amount before VAT, then the percentage to bill now.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    field(base,'Quotation subtotal / taxable amount (AED)',numeric:true,key:const ValueKey('tax-base')),
+    const SizedBox(height:18),field(percent,'Percentage to invoice (%)',numeric:true,key:const ValueKey('tax-percentage')),
+    const SizedBox(height:18),
+    Wrap(spacing:32,runSpacing:12,children:[info('Taxable amount to bill',net==null?'—':'AED ${quoteMoney(net!)}'),info('VAT (5%)',vat==null?'—':'AED ${quoteMoney(vat!)}')]),
+    if(linked)...[const SizedBox(height:12),Text('Approved quotation net AED ${quoteMoney(_fils(widget.quote!['net_fils']))} · Previously billed AED ${quoteMoney(previouslyBilled)}',style:Theme.of(context).textTheme.bodySmall)],
+  ]));
+  Widget line(int index){
+    final l=lines[index],c=charges?[index];
+    return Container(key:ObjectKey(l),padding:const EdgeInsets.symmetric(vertical:16),decoration:const BoxDecoration(border:Border(bottom:BorderSide(color:ErpStyle.line))),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[Expanded(child:Text('Item ${index+1}',style:const TextStyle(fontWeight:FontWeight.w700))),if(!linked)IconButton(tooltip:'Remove item ${index+1}',onPressed:busy||lines.length==1?null:(){setState(()=>lines.removeAt(index));WidgetsBinding.instance.addPostFrameCallback((_)=>l.dispose());},icon:const Icon(Icons.delete_outline))]),
+      if(mode=='items')...[
+        Text(l.original['description'].toString()),const SizedBox(height:8),
+        Wrap(spacing:24,runSpacing:8,children:[info('Quotation amount','AED ${quoteMoney(l.base)}'),info('Previously billed','AED ${quoteMoney(l.prior)}')]),
+        const SizedBox(height:12),field(l.percent,'Cumulative work completed (%)',numeric:true,key:ValueKey('simple-percent-$index')),
+      ]else...[
+        field(l.description,'Description',key:ValueKey('simple-description-$index')),const SizedBox(height:12),
+        LayoutBuilder(builder:(context,c){
+          final width=c.maxWidth>=640?(c.maxWidth-36)/4:c.maxWidth>=340?(c.maxWidth-12)/2:c.maxWidth;
+          return Wrap(spacing:12,runSpacing:12,children:[
+            SizedBox(width:width,child:field(l.quantity,'Qty',numeric:true,key:ValueKey('simple-qty-$index'))),
+            SizedBox(width:width,child:DropdownButtonFormField<String>(value:l.unit,isExpanded:true,decoration:const InputDecoration(labelText:'Unit'),items:const ['SQM','RM','NOS','L/S'].map((u)=>DropdownMenuItem(value:u,child:Text(u))).toList(),onChanged:busy?null:(v)=>setState(()=>l.unit=v!))),
+            SizedBox(width:width,child:field(l.rate,'Rate AED',numeric:true,key:ValueKey('simple-rate-$index'))),
+            SizedBox(width:width,child:field(l.discount,'Discount AED',numeric:true)),
+          ]);
+        }),
+        if(linked)Padding(padding:const EdgeInsets.only(top:8),child:Text('Original net AED ${quoteMoney(l.base)} · Previously billed AED ${quoteMoney(l.prior)}',style:Theme.of(context).textTheme.bodySmall)),
+      ],
+      const SizedBox(height:12),Align(alignment:Alignment.centerRight,child:Text('Amount: ${c==null?'Check values':'AED ${quoteMoney(c)}'}',style:const TextStyle(fontWeight:FontWeight.w700))),
+    ]));
+  }
+  Widget items()=>EditorPanel(title:linked?'Convert quotation to invoice':'Invoice line items',description:linked?'Copy the original quotation or switch to item-wise percentage billing. Edits never change the quotation.':'Enter descriptions, quantities, units and rates as in a quotation.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(linked)...[
+      Wrap(spacing:12,runSpacing:8,children:[
+        ChoiceChip(label:const Text('Same quotation / editable copy'),selected:mode=='copy',onSelected:busy?null:(_)=>setState(()=>mode='copy')),
+        ChoiceChip(label:const Text('Percentage invoice'),selected:mode=='items',onSelected:busy?null:(_)=>setState(()=>mode='items')),
+      ]),
+      if(mode=='items')const Padding(padding:EdgeInsets.only(top:12),child:Text('Enter total work completed to date for each row. Previously billed amounts are deducted automatically.')),
+    ],
+    for(var i=0;i<lines.length;i++)line(i),
+    if(!linked)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy||lines.length>=200?null:()=>setState(()=>lines.add(_SimpleInvoiceLine(null,null,0))),icon:const Icon(Icons.add),label:const Text('Add item'))),
+  ]));
+  Widget summary()=>EditorPanel(title:'Invoice summary',description:'AED',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    info('Taxable amount',net==null?'—':'AED ${quoteMoney(net!)}'),const SizedBox(height:16),
+    info('VAT (5%)',vat==null?'—':'AED ${quoteMoney(vat!)}'),const SizedBox(height:16),const Divider(),const SizedBox(height:12),
+    const Text('TOTAL INCLUDING VAT',style:TextStyle(color:ErpStyle.brand,fontWeight:FontWeight.w700,fontSize:12)),
+    Text(net==null||vat==null?'—':'AED ${quoteMoney(net!+vat!)}',key:const ValueKey('simple-invoice-total'),style:const TextStyle(color:ErpStyle.brand,fontSize:26,fontWeight:FontWeight.w900)),
+    if(!linked)const Padding(padding:EdgeInsets.only(top:12),child:Text('Standalone invoice: not deducted from a quotation’s remaining balance.')),
+  ]));
+  Future<void> review() async{
+    if(busy||!validate())return;
+    final c=charges!,v=vats!,n=net!,taxAmount=vat!;
+    Map<String,dynamic> contextData={'company_snapshot':widget.quote?['company_snapshot']??{},'customer_snapshot':widget.quote?['customer_snapshot']??{'name':widget.customerLabel},'project_snapshot':widget.quote?['project_snapshot']??{'name':widget.projectLabel}};
+    if(widget.draftSaver==null){
+      setState(()=>busy=true);
+      try{contextData=await currentDocumentContext(widget.companyId,widget.projectId);}
+      catch(_){if(mounted)setState(()=>error='Could not load company details.');return;}
+      finally{if(mounted)setState(()=>busy=false);}
+      if(!mounted)return;
+    }
+    final previewLines=tax?<Map<String,dynamic>>[]:[for(var i=0;i<lines.length;i++)<String,dynamic>{
+      ...lines[i].original,
+      if(mode!='items')...lines[i].copyInput,
+      'line_no':i+1,'rate':mode=='items'?lines[i].original['rate']:num.parse(lines[i].rate.text),
+      'charge_fils':c[i],'line_vat_fils':v[i],'billing_mode':mode,
+      if(mode=='items')'work_percent':lines[i].percent.text.trim(),
+    }];
+    await showCommercialPreview(context,CommercialDocument({...payload,...contextData,'kind':widget.kind,'quote_number':widget.quote?['quote_number'],'created_at':DateTime.now().toUtc().toIso8601String(),'lines':previewLines,'net_fils':n,'vat_fils':taxAmount,'total_fils':n+taxAmount},invoice:true));
+  }
+  @override
+  Widget build(BuildContext context)=>PopScope(canPop:false,onPopInvokedWithResult:(didPop,result){if(!didPop)cancel();},child:DocumentEditorShell(
+    title:tax?'New tax invoice':'New invoice',subtitle:widget.projectLabel,busy:busy,dirty:dirty,error:error,onCancel:cancel,onReview:review,onSave:save,saveLabel:'Save',idleLabel:'Not saved',
+    main:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[details(),const SizedBox(height:18),if(tax)taxFields()else items(),if(!tax)...[const SizedBox(height:18),EditorPanel(title:'Notes',child:field(notes,'Notes'))]]),summary:summary(),
+  ));
 }

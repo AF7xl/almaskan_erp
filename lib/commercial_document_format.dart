@@ -31,21 +31,23 @@ class CommercialDocument{
   String get title=>invoice?(row['kind']=='tax_invoice'?'Tax Invoice':'Invoice'):(row['kind']=='variation'?'Variation Quote':'Quote');
   String get number=>docField(row,invoice?'invoice_number':'quote_number');
   String get date=>docDate(row['issued_at']??row['created_at']);
-  List<String> get headers=>invoice?['#','Description','Rate','Amount','VAT (5%)']:['#','Description','Qty','Unit','Rate','Amount'];
+  bool get taxInvoice=>invoice&&row['kind']=='tax_invoice';
+  bool get simpleTax=>taxInvoice&&row['billing_mode']=='tax_percent';
+  List<String> get headers=>taxInvoice?['#','Description','Rate','Amount','VAT (5%)']:['#','Description','Qty','Unit','Rate','Amount'];
   List<List<String>> get entries=>[
-    for(final l in lines)
+    if(simpleTax)[
+      '1','${docField(row,'subject')}\n${row['installment_percent']}% of AED ${docMoney(row['taxable_base_fils'])}',
+      docMoney(row['net_fils']),docMoney(row['net_fils']),docMoney(row['vat_fils']),
+    ]else for(final l in lines)
       if(!invoice||(l['charge_fils'] as num? ?? 0)>0||l['work_percent']!=null)
-        if(invoice)[
+        if(taxInvoice)[
           docField(l,'line_no'),
-          [
-            docField(l,'description'),
-            '${docField(l,'quantity')} ${docField(l,'unit')} × AED ${docMoney(((l['rate'] as num? ?? 0)*100).round())}',
-            if(l['work_percent']!=null)'Work completed: ${l['work_percent']}%${l['billing_mode']=='display'?' (information only)':''}',
-          ].join('\n'),
+          [docField(l,'description'),'${docField(l,'quantity')} ${docField(l,'unit')} × AED ${docMoney(((l['rate'] as num? ?? 0)*100).round())}',if(l['work_percent']!=null)'Work completed: ${l['work_percent']}%'].join('\n'),
           docMoney(l['charge_fils']),docMoney(l['charge_fils']),docMoney(l['line_vat_fils']),
         ]else[
-          docField(l,'line_no'),docField(l,'description'),docField(l,'quantity'),docField(l,'unit'),
-          docMoney(((l['rate'] as num? ?? 0)*100).round()),docMoney(l['gross_fils']),
+          docField(l,'line_no'),
+          [docField(l,'description'),if(invoice&&l['work_percent']!=null)'Work completed: ${l['work_percent']}%${l['billing_mode']=='display'?' (information only)':''}',if(invoice&&((l['discount_fils'] as num? ?? 0)>0))'Discount AED ${docMoney(l['discount_fils'])}'].join('\n'),
+          docField(l,'quantity'),docField(l,'unit'),docMoney(((l['rate'] as num? ?? 0)*100).round()),docMoney(invoice?l['charge_fils']:l['gross_fils']),
         ],
   ];
   List<(String,String)> get meta=>[
@@ -61,6 +63,7 @@ class CommercialDocument{
       ('SUBTOTAL',docMoney(row['subtotal_fils'])),
       if((row['discount_fils'] as num? ?? 0)>0)('Discount',docMoney(row['discount_fils'])),
     ],
+    if(simpleTax)...[('Quotation taxable base',docMoney(row['taxable_base_fils'])),('Percentage to bill','${row['installment_percent']}%')],
     if(invoice||(row['discount_fils'] as num? ?? 0)>0)('Total Taxable Amount',docMoney(row['net_fils'])),
     ('VAT (5%)',docMoney(row['vat_fils'])),
     ('TOTAL AMOUNT (AED)',docMoney(row['total_fils'])),
@@ -102,7 +105,7 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
     headerStyle:pw.TextStyle(color:PdfColors.white,fontWeight:pw.FontWeight.bold,fontSize:9),
     headerDecoration:pw.BoxDecoration(color:documentPdfRed),cellStyle:const pw.TextStyle(fontSize:9),
     border:const pw.TableBorder(horizontalInside:pw.BorderSide(color:PdfColors.grey400,width:.4),bottom:pw.BorderSide(color:PdfColors.grey400,width:.5)),
-    columnWidths:doc.invoice?{0:const pw.FixedColumnWidth(20),1:const pw.FlexColumnWidth(5),2:const pw.FlexColumnWidth(1.4),3:const pw.FlexColumnWidth(1.4),4:const pw.FlexColumnWidth(1.3)}:{0:const pw.FixedColumnWidth(22),1:const pw.FlexColumnWidth(4.5),2:const pw.FlexColumnWidth(1),3:const pw.FlexColumnWidth(.8),4:const pw.FlexColumnWidth(1.3),5:const pw.FlexColumnWidth(1.5)},
+    columnWidths:doc.taxInvoice?{0:const pw.FixedColumnWidth(20),1:const pw.FlexColumnWidth(5),2:const pw.FlexColumnWidth(1.4),3:const pw.FlexColumnWidth(1.4),4:const pw.FlexColumnWidth(1.3)}:{0:const pw.FixedColumnWidth(22),1:const pw.FlexColumnWidth(4.5),2:const pw.FlexColumnWidth(1),3:const pw.FlexColumnWidth(.8),4:const pw.FlexColumnWidth(1.3),5:const pw.FlexColumnWidth(1.5)},
     cellAlignments:{0:pw.Alignment.center,2:pw.Alignment.centerRight,3:pw.Alignment.centerRight,4:pw.Alignment.centerRight,5:pw.Alignment.centerRight},cellPadding:const pw.EdgeInsets.all(6),
   ),
   pw.SizedBox(height:8),
