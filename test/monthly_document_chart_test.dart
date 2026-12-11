@@ -22,7 +22,7 @@ void main(){
     expect(result[10],{'month':'2026-11','quotations':0,'invoices':1});
     expect(result.last,{'month':'2026-12','quotations':1,'invoices':1});
   });
-  testWidgets('dashboard shows at most five activities and count chart',(tester) async{
+  testWidgets('dashboard shows at most two activities and count chart',(tester) async{
     tester.view.physicalSize=const Size(1440,1200);tester.view.devicePixelRatio=1;
     addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:FinancialWorkspace(
@@ -31,8 +31,8 @@ void main(){
       ],'monthly_submissions':monthlyDocumentCounts(end,[],[])},
     )))));
     await tester.pumpAndSettle();
-    expect(find.text('Activity 5'),findsOneWidget);
-    expect(find.text('Activity 6'),findsNothing);
+    expect(find.text('Activity 2'),findsOneWidget);
+    expect(find.text('Activity 3'),findsNothing);
     expect(find.byType(MonthlyDocumentChart),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
