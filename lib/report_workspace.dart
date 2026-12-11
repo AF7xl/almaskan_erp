@@ -4,6 +4,7 @@ import 'quote_math.dart';
 import 'report_export.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
+import 'monthly_document_chart.dart';
 
 typedef ReportLoader=Future<ReportRow> Function(int companyId,String start,String end);
 Future<ReportRow> loadFinancialReport(int companyId,String start,String end) async{
@@ -26,6 +27,18 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
     }
     return result;
   }
+  final window=monthlySubmissionWindow(end);
+  Future<List<ReportRow>> submissions(String table) async{
+    final result=<ReportRow>[];
+    for(var offset=0;;offset+=200){
+      final page=await client.from(table).select('id,issued_at').eq('company_id',companyId)
+        .gte('issued_at',window.$1.toIso8601String()).lt('issued_at',window.$2.toIso8601String())
+        .order('id').range(offset,offset+199);
+      result.addAll(page);
+      if(page.length<200)break;
+    }
+    return result;
+  }
   final report=await loadFinancialReport(companyId,start,end);
   final lists=await Future.wait([
     all('erp_invoice_balances','id,outstanding_fils'),
@@ -35,6 +48,8 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
     client.from('erp_receipts').select('id,receipt_number,amount_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(5),
     client.from('erp_expenses').select('id,kind,description,supplier,gross_fils,created_at').eq('company_id',companyId).eq('is_void',false).order('created_at',ascending:false).limit(5),
     all('erp_variations_without_lpo','id,project_name,quote_number,subject,total_fils'),
+    submissions('erp_quotes'),
+    submissions('erp_invoices'),
   ]);
   final activity=<ReportRow>[
     for(final q in lists[2]){'title':'Quotation issued','detail':'${q['quote_number']} · ${q['subject']}','at':q['issued_at']},
@@ -42,7 +57,7 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
     for(final r in lists[4]){'title':'Receipt recorded','detail':'${r['receipt_number']} · ${_money(r['amount_fils'])}','at':r['created_at']},
     for(final e in lists[5]){'title':e['kind']=='material'?'Material expense added':'Admin expense added','detail':'${e['kind']=='material'?e['supplier']:e['description']} · ${_money(e['gross_fils'])}','at':e['created_at']},
   ]..sort((a,b)=>b['at'].toString().compareTo(a['at'].toString()));
-  return {...report,'missing_variation_lpos':lists[6],'attention':{
+  return {...report,'monthly_submissions':monthlyDocumentCounts(end,lists[7],lists[8]),'missing_variation_lpos':lists[6],'attention':{
     'unpaid_invoices':lists[0].where((i)=>reportFils(i['outstanding_fils'])>0).length,
     'unallocated_expenses':lists[1].where((e)=>e['kind']=='material'&&reportFils(e['unallocated_net_fils'])>0).length,
   },'activity':activity.take(5).toList()};
@@ -182,7 +197,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     if(open==true&&mounted)widget.onNavigate?.call('projects');
   }
   Widget dashboard(ReportRow r,ReportRow current,ReportRow period){
-    final attention=reportSection(r,'attention'),activity=reportRows(r,'activity'),missingLpos=reportRows(r,'missing_variation_lpos');
+    final attention=reportSection(r,'attention'),activity=reportRows(r,'activity').take(5).toList(),missingLpos=reportRows(r,'missing_variation_lpos');
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       EditorPanel(title:'Period overview',description:'Financial activity for the dates you select.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(children:[Expanded(child:rangeSelector()),const SizedBox(width:8),IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'Refresh dashboard')]),
@@ -209,7 +224,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
           const Divider(),
           attentionLine('Material purchases not fully allocated',reportFils(attention['unallocated_expenses']),widget.onNavigate==null?null:()=>widget.onNavigate!('expenses')),
         ])),
-        EditorPanel(title:'Recent activity',description:'Latest recorded documents and expenses · all dates',child:Column(children:[
+        EditorPanel(title:'Recent activity',description:'Latest 5 recorded activities · all dates',child:Column(children:[
           if(activity.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:18),child:Text('No activity yet. Add a project to get started.')),
           for(var i=0;i<activity.length;i++)...[
             ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.history,color:ErpStyle.muted),title:Text(activity[i]['title'].toString()),subtitle:Text('${activity[i]['detail']}\n${activityDate(activity[i]['at'])}')),
@@ -217,6 +232,10 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
           ],
         ])),
       ),
+      const SizedBox(height:18),
+      EditorPanel(title:'Monthly document activity',description:'Number of saved / issued documents, not financial amounts.',child:MonthlyDocumentChart(
+        months:reportRows(r,'monthly_submissions'),end:end,
+      )),
       if(widget.onNavigate!=null)...[
         const SizedBox(height:18),
         EditorPanel(title:'Quick access',child:Wrap(spacing:10,runSpacing:10,children:[
