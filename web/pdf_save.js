@@ -1,13 +1,13 @@
 // The picker must be opened directly from the Save button's user gesture.
 window.erpCanChoosePdfDestination = () => window.isSecureContext && typeof window.showSaveFilePicker === 'function';
-window.erpSavePdf = async (name, bytes) => {
+window.erpSavePdf = async (name, bytes, extension = 'pdf', mime = 'application/pdf') => {
   if (window.erpCanChoosePdfDestination()) {
     let handle;
     try {
       handle = await window.showSaveFilePicker({
         suggestedName: name,
-        id: 'erp-pdf-export',
-        types: [{description: 'PDF document', accept: {'application/pdf': ['.pdf']}}],
+        id: 'erp-' + extension + '-export',
+        types: [{description: extension.toUpperCase() + ' file', accept: {[mime]: ['.' + extension]}}],
         excludeAcceptAllOption: true
       });
     } catch (error) {
@@ -24,7 +24,7 @@ window.erpSavePdf = async (name, bytes) => {
     }
     return handle.name;
   }
-  const blob = new Blob([bytes], {type: 'application/pdf'});
+  const blob = new Blob([bytes], {type: mime});
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

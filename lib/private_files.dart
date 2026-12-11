@@ -1,7 +1,8 @@
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
-import 'package:file_saver/file_saver.dart';
+import 'pdf_export_dialog.dart';
+import 'record_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'erp_theme.dart';
@@ -102,6 +103,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       await client.storage.from(bucket).uploadBinary('$folder/$name',bytes,fileOptions:FileOptions(contentType:_types[ext],upsert:false,cacheControl:'0'));
       if(!mounted)return;
       setState((){failed=false;message='File uploaded.';});
+      actionFeedback(context,'File uploaded successfully.');
       await load();
     }on FormatException catch(e){
       if(mounted)setState((){failed=true;message=e.message;});
@@ -119,8 +121,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       final file=assets?'${name.split('/')[1]}.png':displayName(name);
       final dot=file.lastIndexOf('.');
       final ext=file.substring(dot+1);
-      await FileSaver.instance.saveFile(name:file.substring(0,dot),bytes:bytes,fileExtension:ext,mimeType:MimeType.custom,customMimeType:_types[ext]??'application/octet-stream');
-      if(mounted)setState((){failed=false;message='Download requested.';});
+      await showFileExport(context,file,bytes,extension:ext,mimeType:_types[ext]??'application/octet-stream');
     }catch(_){
       if(mounted)setState((){failed=true;message='Could not download this file.';});
     }finally{if(mounted)setState(()=>busy=false);}

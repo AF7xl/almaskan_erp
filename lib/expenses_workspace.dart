@@ -103,8 +103,8 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     if(busy||loading||failed)return;
     setState(()=>busy=true);
     try{
-      await saveLiveExpenses(expenses.where((r)=>r['is_void']!=true).toList(),splits,widget.companyId,start,end,projectId:widget.projectId);
-      if(mounted)setState((){failed=false;message='Excel export requested.';});
+      await saveLiveExpenses(context,expenses.where((r)=>r['is_void']!=true).toList(),splits,widget.companyId,start,end,projectId:widget.projectId);
+
     }catch(_){if(mounted)setState((){failed=true;message='Excel export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }

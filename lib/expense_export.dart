@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:excel/excel.dart';
-import 'package:file_saver/file_saver.dart';
+import 'package:flutter/material.dart';
+import 'pdf_export_dialog.dart';
 
 typedef ExpenseRow=Map<String,dynamic>;
 int expenseFils(Object? value)=>(value as num?)?.toInt()??0;
@@ -63,9 +64,7 @@ List<int> liveExpenseWorkbook(List<ExpenseRow> expenses,List<ExpenseRow> splits,
   if(bytes==null)throw StateError('Excel encoding failed');
   return bytes;
 }
-Future<void> saveLiveExpenses(List<ExpenseRow> expenses,List<ExpenseRow> splits,int companyId,String start,String end,{String? projectId}) async{
+Future<void> saveLiveExpenses(BuildContext context,List<ExpenseRow> expenses,List<ExpenseRow> splits,int companyId,String start,String end,{String? projectId}) async{
   final bytes=liveExpenseWorkbook(expenses,splits,projectId:projectId);
-  await FileSaver.instance.saveFile(name:'expenses-$companyId-${projectId==null?'company':'project'}-$start-to-$end',
-    bytes:Uint8List.fromList(bytes),fileExtension:'xlsx',mimeType:MimeType.custom,
-    customMimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  await showFileExport(context,'expenses-$companyId-${projectId==null?'company':'project'}-$start-to-$end',Uint8List.fromList(bytes),extension:'xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }

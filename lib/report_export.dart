@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:excel/excel.dart';
-import 'package:file_saver/file_saver.dart';
+import 'package:flutter/material.dart';
+import 'pdf_export_dialog.dart';
 
 typedef ReportRow=Map<String,dynamic>;
 int reportFils(Object? v)=>(v as num?)?.toInt()??0;
@@ -73,8 +74,6 @@ List<int> financialWorkbook(ReportRow report,String companyName){
   book.setDefaultSheet('Summary');book.delete('Sheet1');
   final bytes=book.encode();if(bytes==null)throw StateError('Could not encode report');return bytes;
 }
-Future<void> saveFinancialWorkbook(ReportRow report,String companyName) async{
-  await FileSaver.instance.saveFile(name:'financial-report-${report['company_id']}-${report['start']}-${report['end']}',
-    bytes:Uint8List.fromList(financialWorkbook(report,companyName)),fileExtension:'xlsx',mimeType:MimeType.custom,
-    customMimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+Future<void> saveFinancialWorkbook(BuildContext context,ReportRow report,String companyName) async{
+  await showFileExport(context,'financial-report-${report['company_id']}-${report['start']}-${report['end']}',Uint8List.fromList(financialWorkbook(report,companyName)),extension:'xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }

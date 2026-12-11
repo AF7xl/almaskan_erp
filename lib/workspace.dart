@@ -443,7 +443,7 @@ class _WorkspaceState extends State<Workspace> {
     final range = await showDateRangePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime(now.year+2),
       initialDateRange: DateTimeRange(start: DateTime(now.year,now.month), end: DateTime(now.year,now.month+1,0)));
     if (range != null && mounted) {
-      await exportAction(() => saveExpenses(data, dayKey(range.start), dayKey(range.end)));
+      await exportAction(() => saveExpenses(context,data, dayKey(range.start), dayKey(range.end)));
     }
   }
   Future<void> addExpense([String? project]) async {

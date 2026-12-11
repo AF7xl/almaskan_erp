@@ -33,7 +33,7 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
     client.from('erp_quotes').select('id,quote_number,subject,issued_at').eq('company_id',companyId).not('issued_at','is',null).order('issued_at',ascending:false).limit(5),
     client.from('erp_invoices').select('id,invoice_number,subject,issued_at,kind').eq('company_id',companyId).eq('status','issued').order('issued_at',ascending:false).limit(5),
     client.from('erp_receipts').select('id,receipt_number,amount_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(5),
-    client.from('erp_expenses').select('id,kind,description,supplier,gross_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(5),
+    client.from('erp_expenses').select('id,kind,description,supplier,gross_fils,created_at').eq('company_id',companyId).eq('is_void',false).order('created_at',ascending:false).limit(5),
     all('erp_variations_without_lpo','id,project_name,quote_number,subject,total_fils'),
   ]);
   final activity=<ReportRow>[
@@ -110,7 +110,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
   Future<void> export() async{
     if(data==null||exporting)return;
     setState(()=>exporting=true);
-    try{await saveFinancialWorkbook(data!,widget.companyName);}
+    try{await saveFinancialWorkbook(context,data!,widget.companyName);}
     catch(_){if(mounted)setState(()=>error='Excel export failed.');}
     finally{if(mounted)setState(()=>exporting=false);}
   }

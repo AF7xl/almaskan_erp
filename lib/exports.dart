@@ -2,7 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'pdf_export_dialog.dart';
 import 'package:excel/excel.dart';
-import 'package:file_saver/file_saver.dart';
+
 import 'package:pdf/widgets.dart' as pw;
 import 'demo_data.dart';
 
@@ -26,10 +26,8 @@ List<int> expenseWorkbook(DemoData data, String start, String end) {
   return bytes;
 }
 
-Future<void> saveExpenses(DemoData data, String start, String end) async {
-  await FileSaver.instance.saveFile(name: 'DEMO-expenses-$start-to-$end',
-    bytes: Uint8List.fromList(expenseWorkbook(data,start,end)), fileExtension: 'xlsx',
-    mimeType: MimeType.custom, customMimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+Future<void> saveExpenses(BuildContext context,DemoData data, String start, String end) async {
+  await showFileExport(context,'DEMO-expenses-$start-to-$end',Uint8List.fromList(expenseWorkbook(data,start,end)),extension:'xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 Future<void> saveStatement(BuildContext context,DemoData data, Client client) async {
   final ids = data.jobs.where((j) => j.clientId == client.id).map((j) => j.id).toSet();
