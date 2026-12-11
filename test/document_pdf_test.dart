@@ -125,4 +125,17 @@ void main(){
     expect(result['company_snapshot']['phone'],'0500000000');
   });
 
+  test('supply date only appears on a tax invoice when different from issue date',(){
+    final row=<String,dynamic>{...snapshot,'supply_date':'2026-12-08','kind':'invoice'};
+    expect(CommercialDocument(row,invoice:true).meta.any((r)=>r.$1=='Supply date'),isFalse);
+    expect(CommercialDocument({...row,'kind':'tax_invoice','supply_date':'2026-12-09'},invoice:true).meta.any((r)=>r.$1=='Supply date'),isFalse);
+    expect(CommercialDocument({...row,'kind':'tax_invoice'},invoice:true).meta,contains(('Supply date','08 Dec 2026')));
+  });
+  test('invoice bank table uses saved account details and explicitly marks missing fields',(){
+    final doc=CommercialDocument({...snapshot,'kind':'invoice'},invoice:true);
+    expect(doc.bankDetails,contains(('Bank','Test Bank')));
+    expect(doc.bankDetails,contains(('Account Name','Test account')));
+    expect(doc.bankDetails,contains(('IBAN','Not configured')));
+  });
+
 }

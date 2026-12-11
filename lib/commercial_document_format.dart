@@ -60,7 +60,8 @@ class CommercialDocument{
     (invoice?'Invoice Date':'Quote Date',date),
     if(invoice)...[
       ('P.O. / QTN No.',[docField(project,'lpo_number'),docField(row,'quote_number')].where((s)=>s.isNotEmpty).join(' / ')),
-      ('Supply date',commercialDate(row['supply_date'])),
+      if(taxInvoice&&commercialDate(row['supply_date']).isNotEmpty&&commercialDate(row['supply_date'])!=date)
+        ('Supply date',commercialDate(row['supply_date'])),
     ]else ('Kind Attn.',docField(row,'attention')),
     ('Project',docField(project,'name')),
   ];
@@ -72,6 +73,10 @@ class CommercialDocument{
     if(invoice||(row['discount_fils'] as num? ?? 0)>0)('Total Taxable Amount',docMoney(row['net_fils'])),
     ('VAT (5%)',docMoney(row['vat_fils'])),
     ('TOTAL AMOUNT (AED)',docMoney(row['total_fils'])),
+  ];
+  List<(String,String)> get bankDetails=>[
+    for(final e in bankFields.entries)
+      (e.value,docField(company,e.key).trim().isEmpty?'Not configured':docField(company,e.key)),
   ];
   String get words=>amountWords((row['total_fils'] as num? ?? 0).toInt());
   String get subject=>docField(row,'subject');
@@ -170,14 +175,14 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
   pw.SizedBox(height:24),
   if(docField(doc.row,'notes').isNotEmpty)...[pw.Text('Notes',style:_pdfBold),pw.SizedBox(height:5),pw.Text(docField(doc.row,'notes'),style:_pdfBody),pw.SizedBox(height:16)],
   if(docField(doc.row,'terms').isNotEmpty)...[pw.Text('Terms & Conditions',style:_pdfBold),pw.SizedBox(height:5),pw.Text(docField(doc.row,'terms'),style:_pdfBody),pw.SizedBox(height:16)],
-  if(doc.invoice&&bankFields.keys.any((k)=>docField(doc.company,k).trim().isNotEmpty))...[
+  if(doc.invoice)...[
     pw.Text('Bank Details:',style:_pdfBold),pw.SizedBox(height:6),
     pw.Align(alignment:pw.Alignment.centerLeft,child:pw.SizedBox(width:340,child:pw.Table(
       columnWidths:{0:const pw.FixedColumnWidth(108),1:const pw.FlexColumnWidth()},
       border:pw.TableBorder.all(color:PdfColors.grey600,width:.5),children:[
-        for(final e in bankFields.entries)pw.TableRow(children:[
-          pw.Padding(padding:const pw.EdgeInsets.all(5),child:pw.Text(e.value,style:_pdfBody)),
-          pw.Padding(padding:const pw.EdgeInsets.all(5),child:pw.Text(docField(doc.company,e.key),style:_pdfBody)),
+        for(final e in doc.bankDetails)pw.TableRow(children:[
+          pw.Padding(padding:const pw.EdgeInsets.all(5),child:pw.Text(e.$1,style:_pdfBody)),
+          pw.Padding(padding:const pw.EdgeInsets.all(5),child:pw.Text(e.$2,style:_pdfBody)),
         ]),
       ],
     ))),
@@ -301,14 +306,14 @@ class CommercialPreviewSheet extends StatelessWidget{
         for(final e in const {'notes':'Notes','terms':'Terms & Conditions'}.entries)if(docField(doc.row,e.key).isNotEmpty)...[
           Text(e.value,style:bold),const SizedBox(height:5),Text(docField(doc.row,e.key)),const SizedBox(height:16),
         ],
-        if(doc.invoice&&bankFields.keys.any((k)=>docField(doc.company,k).trim().isNotEmpty))...[
+        if(doc.invoice)...[
           const Text('Bank Details:',style:bold),const SizedBox(height:6),
           Align(alignment:Alignment.centerLeft,child:SizedBox(width:340,child:Table(
             columnWidths:const {0:FixedColumnWidth(108),1:FlexColumnWidth()},
             border:TableBorder.all(color:Colors.grey,width:.5),children:[
-              for(final e in bankFields.entries)TableRow(children:[
-                Padding(padding:const EdgeInsets.all(5),child:Text(e.value)),
-                Padding(padding:const EdgeInsets.all(5),child:Text(docField(doc.company,e.key))),
+              for(final e in doc.bankDetails)TableRow(children:[
+                Padding(padding:const EdgeInsets.all(5),child:Text(e.$1)),
+                Padding(padding:const EdgeInsets.all(5),child:Text(e.$2)),
               ]),
             ],
           ))),
