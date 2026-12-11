@@ -280,3 +280,48 @@ assert retained_project["removed"] and retained_project["outstanding_fils"] == 1
 assert after["current"]["outstanding_fils"] == before["current"]["outstanding_fils"]
 assert after["period"] == before["period"]
 print("REMOVED_RECORD_REPORT_PASS")
+
+# Extended release security checks: exercise every business register using a
+# real JWT for the other company, and then a deactivated account's existing JWT.
+def inaccessible(table, token):
+    try:
+        rows = rest(table, token=token, query="company_id=eq.1&limit=1")
+        assert rows == [], f"Cross-company read accepted for {table}"
+    except ApiError as exc:
+        assert exc.status in (401, 403, 404), (table, exc.status)
+
+protected_tables = [
+    "erp_customers", "erp_customer_contacts", "erp_projects", "erp_quotes",
+    "erp_invoices", "erp_invoice_balances", "erp_receipts", "erp_receipt_balances",
+    "erp_receipt_batches", "erp_receipt_corrections", "erp_invoice_credits",
+    "erp_allocations", "erp_expenses", "erp_project_material_costs",
+    "erp_expense_history", "erp_services", "erp_record_removals",
+    "erp_quote_cancellations", "erp_quote_unapprovals",
+]
+for table in protected_tables:
+    inaccessible(table, b)
+    inaccessible(table, None)
+
+foreign_report = request("/rest/v1/rpc/erp_financial_report", "POST",
+    {"p_company": 1, "p_start": day, "p_end": day}, b)
+assert foreign_report is None
+deny(lambda: patch("erp_invoices", replacement["id"], {"total_fils": 1}, a))
+deny(lambda: insert("erp_expenses", {"company_id": 1, "kind": "admin",
+    "expense_date": day, "description": "Invalid negative expense", "net_fils": -1}, a))
+before_cancel = report_for()
+cancelled = patch("erp_expenses", expense["id"], {"is_void": True, "correction_reason": "CI cancellation"}, a)
+assert cancelled["is_void"] and cancelled["gross_fils"] == 0
+assert cancelled["allocation_inputs"] == [] and cancelled["allocations"] == []
+assert not rest("erp_project_material_costs", token=a, query="expense_id=eq." + expense["id"])
+assert report_for()["period"]["material_purchase_cost_fils"] == before_cancel["period"]["material_purchase_cost_fils"] - 525000
+deny(lambda: patch("erp_expenses", expense["id"], {"is_void": False, "correction_reason": "Invalid reopening"}, a))
+# The already issued JWT must not bypass live membership revocation.
+inactive = provision(f"ci-inactive-{suffix}@example.com", secrets.token_urlsafe(24), [1])
+uid = json.loads(base64.urlsafe_b64decode(inactive.split(".")[1] + "=" * (-len(inactive.split(".")[1]) % 4)))["sub"]
+assert rest("erp_company", token=inactive)[0]["id"] == 1
+rest("erp_members", "PATCH", {"active": False}, admin=True, query="user_id=eq." + uid)
+assert not rest("erp_company", token=inactive)
+for table in protected_tables:
+    inaccessible(table, inactive)
+deny(lambda: request(asset, token=inactive, binary=True))
+print("RELEASE_SECURITY_AND_EXPENSE_CANCELLATION_PASS")

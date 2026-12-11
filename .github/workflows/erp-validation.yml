@@ -31,3 +31,32 @@ jobs:
       - name: Build web
         if: always()
         run: flutter build web --release
+  windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned Flutter SDK
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$env:RUNNER_TEMP/flutter"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/flutter/bin" >> $env:GITHUB_PATH
+      - name: Resolve packages
+        shell: pwsh
+        run: |
+          flutter --version
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --exit-code -- pubspec.lock
+      - name: Build Windows release
+        run: flutter build windows --release
+      - name: Verify release executable
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'build/windows/x64/runner/Release/almaskan_erp.exe')) {
+            throw 'Expected Windows release executable not found'
+          }
