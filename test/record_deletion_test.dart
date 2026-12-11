@@ -1,9 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:almaskan_erp/erp_theme.dart';
 import 'package:almaskan_erp/records_workspace.dart';
 
 void main(){
+  test('deletion conflicts are explained separately from permissions',(){
+    for(final error in [
+      const PostgrestException(message:'Cannot delete project: linked documents exist.',code:'23503'),
+      const PostgrestException(message:'Conflict',code:'409'),
+      const PostgrestException(message:'Cannot delete project: linked documents exist.'),
+    ]){
+      expect(recordDeletionError(true,error),contains('including drafts'));
+    }
+    expect(recordDeletionError(false,const PostgrestException(message:'Conflict',code:'23503')),contains('linked projects or payments'));
+    expect(recordDeletionError(true,const PostgrestException(message:'Company access denied',code:'42501')),contains('permission'));
+    expect(recordDeletionError(true,const PostgrestException(message:'Unknown',code:'500')),contains('Deletion was not confirmed'));
+  });
   for(final projects in [true,false]){
     testWidgets('${projects?'project':'customer'} cards default and require deletion confirmation',(tester) async{
       tester.view.physicalSize=const Size(1440,900);tester.view.devicePixelRatio=1;

@@ -27,6 +27,19 @@ String newRecordId() {
   return '${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
 }
 
+/// PostgREST may expose the SQLSTATE or only the HTTP conflict status.
+String recordDeletionError(bool project,PostgrestException error){
+  final label=project?'project':'customer';
+  final message=error.message.toLowerCase();
+  if(error.code=='23503'||error.code=='409'||message.contains('linked documents')||message.contains('linked projects')||message.contains('foreign key constraint')){
+    return project?'This project has linked quotations, invoices (including drafts), material expenses, expense history or files. Linked records must be retained to protect your accounts. Only unused projects can be deleted.':'This customer has linked projects or payments. Only unused customers can be deleted.';
+  }
+  if(error.code=='42501'||error.code=='401'||error.code=='403'||message.contains('company access denied')||message.contains('permission denied')){
+    return 'You do not have permission to delete this $label in the selected company. Sign in with an active company administrator account.';
+  }
+  return 'Deletion was not confirmed. Refresh the register before retrying. Error code: ${error.code??'unknown'}.';
+}
+
 typedef RecordDeleter=Future<void> Function(String table,int companyId,String id);
 typedef RecordsLoader=Future<List<Record>> Function(String table,int companyId);
 typedef RecordReportLoader=Future<ReportRow> Function(int companyId,String start,String end);
@@ -134,7 +147,14 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       await load();
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${project?'Project':'Customer'} deleted successfully.')));
     }on PostgrestException catch(e){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.code=='23503'?'Cannot delete $label because linked records exist. Keep the financial history.':'Could not delete $label. Check your access and refresh.')));
+      if(mounted){
+        final explanation=recordDeletionError(project,e);
+        await showDialog<void>(context:context,builder:(context)=>AlertDialog(
+          title:Text('Cannot delete $label'),
+          content:Text(explanation),
+          actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('OK'))],
+        ));
+      }
     }catch(_){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Deletion not confirmed. Refresh the register before retrying.')));
     }finally{if(mounted)setState(()=>deleting=false);}
