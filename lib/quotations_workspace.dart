@@ -167,12 +167,8 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       subtitle:QuotationCardMetadata(row:row,variation:widget.kind=='variation',lpo:lpos[row['id']]),
       childrenPadding:const EdgeInsets.all(20),
       children:[
-        if((row['subject']?.toString().trim()??'').isNotEmpty)Align(alignment:Alignment.centerLeft,child:Padding(padding:const EdgeInsets.only(bottom:12),child:Text('Subject: ${row['subject']}'))),
         if(widget.kind=='variation'&&(row['status']=='issued'||row['status']=='approved'))
           ListTile(contentPadding:EdgeInsets.zero,title:Text((lpos[row['id']]??'').trim().isEmpty?'LPO not received':'LPO: ${lpos[row['id']]}'),trailing:OutlinedButton(onPressed:busy?null:()=>editLpo(row),child:const Text('Record LPO'))),
-        if(row['revision']!=0)Align(alignment:Alignment.centerLeft,child:Text('Revision ${row['revision']}')),
-        for(final item in row['lines'] as List)
-          ListTile(contentPadding:EdgeInsets.zero,title:Text(item['description'].toString()),subtitle:Text('${item['quantity']} ${item['unit']} × AED ${item['rate']}'),trailing:Text(quoteMoney((item['gross_fils'] as num).toInt()))),
         Align(alignment:Alignment.centerRight,child:Text('Discount AED ${quoteMoney((row['discount_fils'] as num).toInt())} · VAT AED ${quoteMoney((row['vat_fils'] as num).toInt())}')),
         const SizedBox(height:8),
         if(removed.contains(row['id']))const Text('Removed from active register · accounting history retained'),
