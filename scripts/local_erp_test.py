@@ -96,9 +96,35 @@ deny(lambda: insert("erp_projects", {"company_id": 2, "customer_id": customer["i
 q = insert("erp_quotes", {"company_id": 1, "project_id": project["id"], "kind": "quotation", "subject": "CI quotation", "lines": [{"description": "Ceiling", "quantity": "100", "unit": "SQM", "rate": "100"}]}, a)
 patch("erp_quotes", q["id"], {"status": "issued"}, a)
 patch("erp_quotes", q["id"], {"status": "approved"}, a)
+# Explicit revocation preserves issued content and prevents older approvals resurfacing.
+def unapprove_payload(row):
+    return {"company_id": 1, "quote_id": row["id"], "expected_version": row["version"]}
+uq = insert("erp_quotes", {"company_id": 1, "project_id": project["id"], "kind": "quotation", "subject": "CI unapproval", "lines": [{"description": "Ceiling", "quantity": "1", "unit": "SQM", "rate": "100"}]}, a)
+uq = patch("erp_quotes", uq["id"], {"status": "issued"}, a)
+uq = patch("erp_quotes", uq["id"], {"status": "approved"}, a)
+deny(lambda: patch("erp_quotes", uq["id"], {"status": "issued"}, a))
+deny(lambda: insert("erp_quote_unapprovals", unapprove_payload(uq), b))
+ur = insert("erp_quotes", {"company_id": 1, "project_id": project["id"], "kind": "quotation", "previous_id": uq["id"], "subject": "CI unapproval revision", "lines": [{"description": "Ceiling", "quantity": "2", "unit": "SQM", "rate": "100"}]}, a)
+ur = patch("erp_quotes", ur["id"], {"status": "issued"}, a)
+ur = patch("erp_quotes", ur["id"], {"status": "approved"}, a)
+deny(lambda: insert("erp_quote_unapprovals", unapprove_payload(uq), a))
+deny(lambda: insert("erp_quote_unapprovals", {**unapprove_payload(ur), "expected_version": ur["version"]-1}, a))
+event = insert("erp_quote_unapprovals", unapprove_payload(ur), a)
+assert len(event["approved_versions"]) == 2
+assert not rest("erp_quote_unapprovals", token=b, query="id=eq." + event["id"])
+for old in (uq, ur):
+    changed = rest("erp_quotes", token=a, query="id=eq." + old["id"])[0]
+    assert changed["status"] == "issued"
+    for field in ("quote_number", "issued_at", "lines", "net_fils", "total_fils", "section_headers"):
+        assert changed[field] == old[field], field
+deny(lambda: insert("erp_quote_unapprovals", unapprove_payload(ur), a))
+ur = patch("erp_quotes", ur["id"], {"status": "approved"}, a)
+print("QUOTE_UNAPPROVAL_PASS")
 def draft():
     return insert("erp_invoices", {"company_id": 1, "project_id": project["id"], "quote_id": q["id"], "kind": "invoice", "billing_mode": "full", "subject": "CI competing claim"}, a)
 i, j = draft(), draft()
+q_approved = rest("erp_quotes", token=a, query="id=eq." + q["id"])[0]
+deny(lambda: insert("erp_quote_unapprovals", unapprove_payload(q_approved), a))
 def issue(row):
     try:
         patch("erp_invoices", row["id"], {"status": "issued"}, a)

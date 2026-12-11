@@ -95,6 +95,22 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     }catch(_){if(mounted){setState((){failed=true;message='Update not confirmed. Refresh and review the latest version.';});await load();}}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> unapproveQuote(QuoteRow row) async {
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      final confirmed=await showDialog<bool>(context:context,builder:(_)=>UnapproveQuoteDialog(number:row['quote_number'].toString()));
+      if(confirmed!=true||!mounted)return;
+      await client.from('erp_quote_unapprovals').insert({'company_id':widget.companyId,'quote_id':row['id'],'expected_version':row['version']}).select('id').single();
+      if(!mounted)return;
+      setState((){failed=false;message='Approval removed. You can revise the latest saved quotation and approve it again.';});
+      await load();
+    }on PostgrestException catch(e){
+      if(mounted)await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Cannot unapprove quotation'),content:Text(e.message),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('OK'))]));
+    }catch(_){
+      if(mounted)actionFeedback(context,'Unapproval not confirmed. Refresh the register before retrying.');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
   Future<void> download(QuoteRow row) async {
     if(busy)return;
     setState(()=>busy=true);
@@ -183,13 +199,14 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
           ]else...[
             OutlinedButton.icon(onPressed:busy?null:()=>showCommercialPreview(context,CommercialDocument(row,invoice:false),saved:true),icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
             OutlinedButton.icon(onPressed:busy?null:()=>download(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('PDF')),
-            if(current&&row['status']!='cancelled')OutlinedButton(onPressed:busy?null:()=>editor(source:row,revise:true),child:const Text('Edit / revise')),
+            if(current&&row['status']!='cancelled'&&row['status']!='approved')OutlinedButton(onPressed:busy?null:()=>editor(source:row,revise:true),child:const Text('Edit / revise')),
             if(current&&row['status']=='issued')...[
               FilledButton(onPressed:busy?null:()=>transition(row,'approved'),child:const Text('Approve')),
               OutlinedButton(onPressed:busy?null:()=>transition(row,'rejected'),child:const Text('Reject / cancel')),
             ],
             if(row['status']!='cancelled')OutlinedButton.icon(onPressed:busy?null:()=>cancelSavedQuote(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete / cancel')),
             if(effective(row))...[
+              if(!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>unapproveQuote(row),icon:const Icon(Icons.undo),label:const Text('Unapprove')),
               FilledButton(onPressed:busy?null:()=>convert(row,'invoice'),child:const Text('Convert to invoice')),
               OutlinedButton(onPressed:busy?null:()=>convert(row,'tax_invoice'),child:const Text('Create tax invoice')),
             ],
@@ -213,6 +230,20 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       else for(final row in visible)card(row),
     ]);
   }
+}
+
+class UnapproveQuoteDialog extends StatelessWidget{
+  const UnapproveQuoteDialog({super.key,required this.number});
+  final String number;
+  @override
+  Widget build(BuildContext context)=>AlertDialog(
+    title:const Text('Unapprove quotation?'),
+    content:Text('Remove approval for $number and any earlier approved revisions of the same quotation? The original documents will be retained. You can revise and approve the latest version again. Linked invoice history or drafts prevent this action.'),
+    actions:[
+      TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),
+      FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Unapprove')),
+    ],
+  );
 }
 
 /// Concise register summary: the original document subject is kept in the
