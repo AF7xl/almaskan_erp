@@ -90,4 +90,35 @@ void main(){
     expect(find.text('Connected (Sandbox)'),findsNothing);
     expect(find.text('Not connected'),findsOneWidget);
   });
+
+  testWidgets('read-only API check shares result across tabs and fails closed on rejection',(tester) async{
+    var probes=0;
+    Future<Map<String,dynamic>> call(int id,String action) async{
+      expect(id,1);
+      if(action=='status')return {'configured':true,'state':'authorized','tin':'1990000001'};
+      expect(action,'probe');
+      probes++;
+      return probes==1?{'api_status':'verified','checked_at':'2026-12-12T08:00:00Z'}:{'api_status':'rejected','http_status':403};
+    }
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
+    await tester.pumpAndSettle();
+    expect(find.text('API access not tested'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('einvoice-connection-tab')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Test API access'));
+    await tester.tap(find.text('Test API access'));
+    await tester.pumpAndSettle();
+    expect(find.text('Read API verified'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('einvoice-dashboard-tab')));
+    await tester.pumpAndSettle();
+    expect(find.text('Read API verified'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('einvoice-connection-tab')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Test API access'));
+    await tester.tap(find.text('Test API access'));
+    await tester.pumpAndSettle();
+    expect(find.text('API access rejected'),findsOneWidget);
+    expect(find.text('Connected (Sandbox)'),findsNothing);
+    expect(probes,2);
+  });
 }

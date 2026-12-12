@@ -79,6 +79,26 @@ async function handleCallback(req:Request){
     return page("Sandbox authorization recorded. Return to Al Maskan ERP and click Refresh connection. No invoices were submitted.");
   }catch{await fail(row);return page("Sandbox authorization failed. Return to ERP and retry.",400);}
 }
+// Read-only access check: the shared organization API key must be a test key.
+async function probe(row:Row|undefined,user:string,company:number){
+  if(!row||row.status!=="authorized"||!row.taxpayer_id||!row.grant_id)return {api_status:"authorization_required"};
+  const key=Deno.env.get("WAFEQ_SANDBOX_API_KEY")??"";
+  if(!/^pk_test_[A-Za-z0-9_-]+$/.test(key))return {api_status:"setup_required"};
+  try{
+    const response=await fetch("https://api.wafeq.com/ae/v1/invoices?direction=outbound&limit=1&offset=0",{
+      method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),
+      headers:{Authorization:"Api-Key "+key,"x-ae-taxpayer-id":row.taxpayer_id,"x-ae-grant-id":row.grant_id,Accept:"application/json"},
+    });
+    // Never forward provider response bodies or invoice data. Success is limited to this read endpoint.
+    await response.body?.cancel();
+    if(!await activeAccess(user,company))return {api_status:"access_denied"};
+    const current=await getRow(company);
+    if(current?.attempt_id!==row.attempt_id||current.status!=="authorized")return {api_status:"authorization_required"};
+    if(response.status===200)return {api_status:"verified",checked_at:now()};
+    if([401,403,404].includes(response.status))return {api_status:"rejected",http_status:response.status};
+    return {api_status:"unavailable",http_status:response.status};
+  }catch{return {api_status:"unavailable"};}
+}
 Deno.serve(async(req:Request)=>{
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
   try{
@@ -91,10 +111,11 @@ Deno.serve(async(req:Request)=>{
     if(raw.length>1024)return json({error:"Invalid request"},400);
     const data=JSON.parse(raw);
     const company=data.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start"].includes(data.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","probe"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     const existing=await getRow(company);
     if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin}: {})});
+    if(data.action==="probe")return json(await probe(existing,user,company));
     if(!configured)return json({error:"Administrator must configure sandbox credentials first"},409);
     if(existing&&["pending","exchanging","authorized"].includes(stateOf(existing)))return json({error:"Existing authorization or attempt. Refresh status."},409);
     const state=b64(bytes(32)),verifier=b64(bytes(64)),attempt=crypto.randomUUID(),external="almaskan-sandbox-"+attempt;

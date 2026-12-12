@@ -18,12 +18,23 @@ class WafeqSandboxController extends ChangeNotifier {
   Map<String,dynamic>? status;
   bool busy=false, _disposed=false;
   String? message;
+  String? apiStatus,checkedAt;
+  bool get apiVerified=>apiStatus=='verified'&&!busy;
+  bool get canProbe=>!busy&&configured&&state=='authorized';
+  String get apiLabel=>switch(apiStatus){
+    'verified'=>'Read API verified',
+    'setup_required'=>'Sandbox API key setup required',
+    'rejected'=>'API access rejected',
+    'authorization_required'||'access_denied'=>'Authorization required',
+    'unavailable'=>'API check unavailable',
+    _=>'API access not tested',
+  };
   String? get state=>status?['state']?.toString();
   bool get configured=>status?['configured']==true;
-  bool get connected=>configured&&state=='authorized'&&!busy;
+  bool get connected=>configured&&state=='authorized'&&!busy&&!const ['rejected','authorization_required','access_denied'].contains(apiStatus);
   bool get canConnect=>!busy&&configured&&['not_connected','retry'].contains(state);
   String get label=>busy?'Checking connection':switch(state){
-    'authorized'=>configured?'Connected (Sandbox)':'Authorization saved — setup required',
+    'authorized'=>!configured?'Authorization saved — setup required':connected?'Connected (Sandbox)':'Authorization saved — API check failed',
     'pending'||'exchanging'=>'Authorization pending',
     'retry'=>'Reconnect required',
     'not_connected'=>configured?'Not connected':'Setup required',
@@ -33,11 +44,26 @@ class WafeqSandboxController extends ChangeNotifier {
   void _changed(){if(!_disposed)notifyListeners();}
   Future<void> refresh() async{
     if(busy||_disposed)return;
-    busy=true;message=null;_changed();
+    busy=true;message=null;apiStatus=null;checkedAt=null;_changed();
     try{
       final result=await call(companyId,'status');
       if(!_disposed)status=result;
     }catch(_){if(!_disposed){status=null;message='Unable to verify sandbox connection. Retry.';}}
+    finally{if(!_disposed){busy=false;_changed();}}
+  }
+  Future<void> probe() async{
+    if(!canProbe||_disposed)return;
+    busy=true;message=null;apiStatus=null;checkedAt=null;_changed();
+    try{
+      final result=await call(companyId,'probe');
+      if(!_disposed){
+        final value=result['api_status'];
+        apiStatus=const ['verified','setup_required','rejected','authorization_required','access_denied','unavailable'].contains(value)?value as String:'unavailable';
+        checkedAt=apiStatus=='verified'?result['checked_at']?.toString():null;
+        if(apiStatus=='setup_required')message='Administrator must add WAFEQ_SANDBOX_API_KEY to backend secrets.';
+        if(apiStatus=='rejected')message='Check the sandbox key and taxpayer grant in Wafeq. No invoices were submitted.';
+      }
+    }catch(_){if(!_disposed){apiStatus='unavailable';message='Unable to test API access. Retry.';}}
     finally{if(!_disposed){busy=false;_changed();}}
   }
   Future<void> connect() async{
@@ -101,15 +127,27 @@ class WafeqSandboxConnection extends StatelessWidget {
         const SizedBox(height:6),
         Text('Test TIN: ${controller.status?['tin']??''}'),
       ],
+      if(state=='authorized')...[
+        const SizedBox(height:14),
+        Row(children:[
+          Icon(controller.apiVerified?Icons.check_circle_outline:Icons.info_outline,color:controller.apiVerified?const Color(0xFF167548):const Color(0xFF706B76)),
+          const SizedBox(width:8),
+          Expanded(child:Text(controller.apiLabel,style:const TextStyle(fontWeight:FontWeight.w700))),
+        ]),
+        if(controller.checkedAt!=null)Text('Last read check (UTC): ${controller.checkedAt}'),
+        const SizedBox(height:6),
+        const Text('Read-only test of the authorized sandbox account. Does not send an invoice.'),
+      ],
       const SizedBox(height:20),
       Wrap(spacing:12,runSpacing:8,children:[
+        if(state=='authorized')FilledButton.icon(onPressed:controller.canProbe?controller.probe:null,icon:const Icon(Icons.verified_outlined),label:const Text('Test API access')),
         if(state!='authorized')FilledButton.icon(onPressed:controller.canConnect?controller.connect:null,icon:const Icon(Icons.link),label:const Text('Connect Wafeq')),
         OutlinedButton.icon(onPressed:controller.busy?null:controller.refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh connection')),
       ]),
       if(controller.busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
       if(controller.message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(controller.message!)),
       const SizedBox(height:16),
-      const Text('Sandbox authorization only. Live API access, revocation and invoice submission are not yet verified. Do not use real taxpayer or invoice data.'),
+      const Text('Sandbox only. Production access, revocation and invoice submission are not enabled. Do not use real taxpayer or invoice data.'),
     ])));
   }
 }

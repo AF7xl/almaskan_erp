@@ -66,6 +66,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       ]),
       const SizedBox(height:8),
       const Text('Sandbox only • Invoice submission not enabled'),
+      if(connection.state=='authorized')Text(connection.apiLabel,style:TextStyle(color:connection.apiVerified?const Color(0xFF167548):ErpStyle.muted,fontWeight:FontWeight.w700)),
       const SizedBox(height:12),
       Wrap(spacing:10,runSpacing:8,children:[
         OutlinedButton.icon(onPressed:()=>setState(()=>tab=1),icon:const Icon(Icons.settings_outlined),label:const Text('Manage connection')),
