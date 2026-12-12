@@ -146,7 +146,8 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     final state=s?['status'];
     final doc=s?['provider_document_status'];
     final tax=s?['sandbox_tax_response']=='reported'?'Reported (simulated)':s?['tdd_status']=='not_reported'?'Not reported':state=='accepted'?'Unverified':'—';
-    final docStatus=doc??(state=='accepted'?s?['submission_status']:state);
+    final initialSubmission = s?['submission_status'];
+    final docStatus = doc ?? (state == 'accepted' ? initialSubmission : state);
     return panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       heading(tab==0?'Recent sandbox activity':'Sandbox invoice register','Only the saved test invoice for the selected company.'),
       const SizedBox(height:16),
