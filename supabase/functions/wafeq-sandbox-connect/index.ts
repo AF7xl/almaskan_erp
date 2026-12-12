@@ -2,6 +2,7 @@
 const AUTH="https://einvoicing.wafeq.com/sandbox/oauth/authorize";
 const TOKEN="https://einvoicing.wafeq.com/sandbox/oauth/token";
 const SCOPE="invoices:read";
+const WRITE_SCOPE="invoices:read invoices:write";
 const TABLE="erp_wafeq_sandbox_connections";
 const base=Deno.env.get("SUPABASE_URL")??"";
 const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
@@ -17,7 +18,7 @@ const b64=(data:Uint8Array)=>btoa(String.fromCharCode(...data)).replaceAll("+","
 const digest=async(s:string)=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
 const hex=(data:Uint8Array)=>Array.from(data,x=>x.toString(16).padStart(2,"0")).join("");
 const now=()=>new Date().toISOString();
-type Row={company_id:number;attempt_id:string;initiator:string;state_hash:string|null;pkce_verifier:string|null;external_id:string;status:string;expires_at:string;taxpayer_id:string|null;grant_id:string|null;tin:string|null};
+type Row={company_id:number;attempt_id:string;initiator:string;state_hash:string|null;pkce_verifier:string|null;external_id:string;status:string;expires_at:string;taxpayer_id:string|null;grant_id:string|null;tin:string|null;approved_scopes:string[];upgrade_attempt_id:string|null;upgrade_initiator:string|null;upgrade_state_hash:string|null;upgrade_verifier:string|null;upgrade_expires_at:string|null;upgrade_status:string|null};
 function params(filters:Record<string,string>){return new URLSearchParams(filters).toString();}
 async function rest(table:string,filters:Record<string,string>,method="GET",body?:unknown){
   const response=await fetch(base+"/rest/v1/"+table+"?"+params(filters),{method,redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json",Prefer:"return=representation"},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -53,12 +54,89 @@ async function finish(row:Row,body:Record<string,unknown>){
   return await rest(TABLE,{attempt_id:"eq."+row.attempt_id,status:"eq.exchanging",expires_at:"gt."+now()},"PATCH",{...body,updated_at:now()});
 }
 async function fail(row:Row){try{await finish(row,{status:"failed"});}catch{/* No sensitive error data emitted. */}}
+// Permission upgrades preserve the current authorization until a successful,
+// identity-bound exchange. Same external ID replaces the old grant at Wafeq.
+function upgradeState(row:Row|undefined){
+  if(!row?.upgrade_status)return "none";
+  if(row.upgrade_status==="failed"||!row.upgrade_expires_at||Date.parse(row.upgrade_expires_at)<=Date.now())return "retry";
+  return row.upgrade_status;
+}
+const clearUpgrade={upgrade_attempt_id:null,upgrade_initiator:null,upgrade_state_hash:null,upgrade_verifier:null,upgrade_expires_at:null,upgrade_status:null};
+function grantedScopes(token:Record<string,unknown>){
+  if(typeof token.scope!=="string")return [];
+  return [...new Set(token.scope.trim().split(/\s+/).filter(Boolean))];
+}
+async function upgradeCallback(row:Row,hash:string,query:URLSearchParams){
+  const claimed=await rest(TABLE,{attempt_id:"eq."+row.attempt_id,upgrade_attempt_id:"eq."+row.upgrade_attempt_id,upgrade_state_hash:"eq."+hash,upgrade_status:"eq.pending",upgrade_expires_at:"gt."+now(),status:"eq.authorized"},"PATCH",{upgrade_status:"exchanging",upgrade_state_hash:null,upgrade_verifier:null,updated_at:now()});
+  if(claimed.length!==1)return page("Authorization already used.",400);
+  const filters={attempt_id:"eq."+row.attempt_id,upgrade_attempt_id:"eq."+row.upgrade_attempt_id,upgrade_status:"eq.exchanging",upgrade_expires_at:"gt."+now(),status:"eq.authorized"};
+  const failUpgrade=async()=>{try{await rest(TABLE,filters,"PATCH",{upgrade_status:"failed",updated_at:now()});}catch{/* Do not expose credentials. */}};
+  try{
+    const codes=query.getAll("code");
+    if(query.has("error")||codes.length!==1||!codes[0]||codes[0].length>4096||!row.upgrade_initiator||!row.upgrade_verifier||!await activeAccess(row.upgrade_initiator,row.company_id)){
+      await failUpgrade();return page("Permission approval declined or expired. Return to ERP.",400);
+    }
+    const response=await fetch(TOKEN,{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:new URLSearchParams({grant_type:"authorization_code",client_id:clientId,client_secret:clientSecret,code:codes[0],redirect_uri:callback,code_verifier:row.upgrade_verifier})});
+    if(!response.ok){await response.body?.cancel();await failUpgrade();return page("Permission approval failed. Return to ERP and retry.",400);}
+    const token=await response.json();
+    const scopes=grantedScopes(token);
+    if(typeof token.access_token!=="string"||!token.access_token.startsWith("wat_test_")||token.external_id!==row.external_id||token.taxpayer_id!==row.taxpayer_id||String(token.tin)!==row.tin||!/^tgr_[A-Za-z0-9_-]+$/.test(String(token.grant_id??""))||scopes.length!==2||!scopes.includes("invoices:read")||!scopes.includes("invoices:write")||!await activeAccess(row.upgrade_initiator,row.company_id)){
+      await failUpgrade();return page("Permission or taxpayer identity mismatch. Return to ERP. Review the grant in Wafeq before retrying.",400);
+    }
+    const saved=await rest(TABLE,filters,"PATCH",{grant_id:token.grant_id,approved_scopes:["invoices:read","invoices:write"],...clearUpgrade,updated_at:now()});
+    if(saved.length!==1)return page("Permission approval expired. Return to ERP and review the connection.",400);
+    return page("Sandbox invoice permissions approved. Return to ERP and refresh connection. No invoice has been submitted.");
+  }catch{await failUpgrade();return page("Permission approval failed. Return to ERP and retry.",400);}
+}
+async function startUpgrade(row:Row|undefined,user:string){
+  if(!configured||!row||row.status!=="authorized"||!row.tin||!row.taxpayer_id||!row.grant_id)return json({error:"Sandbox authorization required"},409);
+  if(row.approved_scopes.includes("invoices:write"))return json({error:"Invoice permissions already approved"},409);
+  if(["pending","exchanging"].includes(upgradeState(row)))return json({error:"Approval already in progress"},409);
+  const state=b64(bytes(32)),verifier=b64(bytes(64)),attempt=crypto.randomUUID();
+  // Compare the previous attempt ID, including null, to prevent racing starts.
+  const changed=await rest(TABLE,{attempt_id:"eq."+row.attempt_id,status:"eq.authorized",grant_id:"eq."+row.grant_id,upgrade_attempt_id:row.upgrade_attempt_id?"eq."+row.upgrade_attempt_id:"is.null"},"PATCH",{
+    upgrade_attempt_id:attempt,upgrade_initiator:user,upgrade_state_hash:hex(await digest(state)),upgrade_verifier:verifier,upgrade_expires_at:new Date(Date.now()+600000).toISOString(),upgrade_status:"pending",updated_at:now()
+  });
+  if(changed.length!==1)return json({error:"Another approval attempt started"},409);
+  const url=new URL(AUTH);
+  url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:WRITE_SCOPE,state,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"Al Maskan ERP sandbox",external_id:row.external_id,tin_hint:row.tin}).toString();
+  return json({authorization_url:url.toString()});
+}
+// Fixed synthetic sample. No caller-supplied payload and no ERP invoice lookup.
+// Validation never calls the send endpoint and never writes financial records.
+async function validateSample(row:Row|undefined,user:string,company:number){
+  if(!row||row.status!=="authorized"||!row.taxpayer_id||!row.grant_id||!row.approved_scopes.includes("invoices:write")||["pending","exchanging"].includes(upgradeState(row)))return {validation_status:"permission_required"};
+  const key=Deno.env.get("WAFEQ_SANDBOX_API_KEY")??"";
+  if(!/^pk_test_[A-Za-z0-9_-]+$/.test(key))return {validation_status:"setup_required"};
+  const id="ERP-TEST-"+crypto.randomUUID();
+  const issue=new Date(Date.now()+4*3600000).toISOString().slice(0,10);
+  const due=new Date(Date.now()+4*3600000+30*86400000).toISOString().slice(0,10);
+  const buyerTin=row.tin==="1999200000"?"1999200001":"1999200000";
+  const body={invoice_number:id,issue_date:issue,due_date:due,source_id:id,currency:"AED",customer:{id:"0235:"+buyerTin,name:"Synthetic ERP Test Buyer",vat_number:buyerTin+"00003",legal_registration:{type:"TL",id:"TEST-10001",authority:"Dubai Economy and Tourism"},address:{street:"Test Street 1",city:"Dubai",country:"AE",country_subentity:"DXB"}},line_items:[{description:"Synthetic gypsum installation test",quantity:1,unit_price:1000,tax_category:"S",tax_percent:5}]};
+  try{
+    const response=await fetch("https://api.wafeq.com/ae/v1/invoices/validate",{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{Authorization:"Api-Key "+key,"x-ae-taxpayer-id":row.taxpayer_id,"x-ae-grant-id":row.grant_id,Accept:"application/json","Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(response.status!==200){await response.body?.cancel();return {validation_status:[401,403,404].includes(response.status)?"access_rejected":response.status===422?"request_rejected":"unavailable",http_status:response.status};}
+    const result=await response.json();
+    if(!await activeAccess(user,company))return {validation_status:"access_rejected"};
+    const current=await getRow(company);
+    if(current?.attempt_id!==row.attempt_id||current.grant_id!==row.grant_id||current.status!=="authorized")return {validation_status:"permission_required"};
+    if(result.invoice_id!==id||typeof result.valid!=="boolean"||!Array.isArray(result.errors)||!Array.isArray(result.warnings))return {validation_status:"unavailable"};
+    const codes=(items:unknown[])=>items.slice(0,20).map(item=>typeof item==="object"&&item!==null&&"code" in item&&typeof item.code==="string"&&/^[A-Za-z0-9:_-]{1,100}$/.test(item.code)?item.code:"unknown");
+    const errors=codes(result.errors),warnings=codes(result.warnings);
+    const complete=!warnings.some(code=>["SCH-002","SCH-003","UBL-003","smp_unavailable","unknown"].includes(code));
+    const route=["delivery","reporting_only","undeliverable","unconfirmed"].includes(result.route)?result.route:"unconfirmed";
+    const valid=result.valid&&errors.length===0&&complete&&route==="delivery"&&result.invoice_type_code==="380";
+    return {validation_status:valid?"validated":result.valid?"review_required":"invalid",invoice_number:id,route,document_type:result.invoice_type_code==="380"?"380":result.invoice_type_code==="480"?"480":"unknown",errors,warnings,checked_at:now()};
+  }catch{return {validation_status:"unavailable"};}
+}
 async function handleCallback(req:Request){
   if(!configured)return page("Sandbox setup is incomplete. Return to ERP.",503);
   const query=new URL(req.url).searchParams;
   const states=query.getAll("state"),codes=query.getAll("code");
   if(states.length!==1||!/^[-_A-Za-z0-9]{43}$/.test(states[0]))return page("Invalid or expired authorization.",400);
   const hash=hex(await digest(states[0]));
+  const upgrade=(await rest(TABLE,{select:"*",upgrade_state_hash:"eq."+hash,upgrade_status:"eq.pending",upgrade_expires_at:"gt."+now(),status:"eq.authorized",limit:"1"}))[0] as Row|undefined;
+  if(upgrade)return await upgradeCallback(upgrade,hash,query);
   const row=(await rest(TABLE,{select:"*",state_hash:"eq."+hash,status:"eq.pending",expires_at:"gt."+now(),limit:"1"}))[0] as Row|undefined;
   if(!row||!row.pkce_verifier)return page("Invalid or expired authorization.",400);
   const claimed=await rest(TABLE,{attempt_id:"eq."+row.attempt_id,state_hash:"eq."+hash,status:"eq.pending",expires_at:"gt."+now()},"PATCH",{status:"exchanging",state_hash:null,pkce_verifier:null,updated_at:now()});
@@ -70,7 +148,7 @@ async function handleCallback(req:Request){
     const response=await fetch(TOKEN,{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:new URLSearchParams({grant_type:"authorization_code",client_id:clientId,client_secret:clientSecret,code:codes[0],redirect_uri:callback,code_verifier:row.pkce_verifier})});
     if(!response.ok){await fail(row);return page("Sandbox authorization failed. Return to ERP and retry.",400);}
     const token=await response.json();
-    if(typeof token.access_token!=="string"||!token.access_token.startsWith("wat_test_")||token.external_id!==row.external_id||!/^txpay_[A-Za-z0-9_-]+$/.test(String(token.taxpayer_id??""))||!/^tgr_[A-Za-z0-9_-]+$/.test(String(token.grant_id??""))||!/^1[0-9]{9}$/.test(String(token.tin??""))||!await activeAccess(row.initiator,row.company_id)){
+    if(typeof token.access_token!=="string"||!token.access_token.startsWith("wat_test_")||token.external_id!==row.external_id||grantedScopes(token).length!==1||!grantedScopes(token).includes("invoices:read")||!/^txpay_[A-Za-z0-9_-]+$/.test(String(token.taxpayer_id??""))||!/^tgr_[A-Za-z0-9_-]+$/.test(String(token.grant_id??""))||!/^1[0-9]{9}$/.test(String(token.tin??""))||!await activeAccess(row.initiator,row.company_id)){
       await fail(row);return page("Sandbox identity could not be verified. Return to ERP.",400);
     }
     // Keep only the approved grant and taxpayer identifiers. Tokens never persist.
@@ -111,10 +189,12 @@ Deno.serve(async(req:Request)=>{
     if(raw.length>1024)return json({error:"Invalid request"},400);
     const data=JSON.parse(raw);
     const company=data.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","probe"].includes(data.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     const existing=await getRow(company);
-    if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin}: {})});
+    if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing)}: {})});
+    if(data.action==="upgrade")return await startUpgrade(existing,user);
+    if(data.action==="validate_sample")return json(await validateSample(existing,user,company));
     if(data.action==="probe")return json(await probe(existing,user,company));
     if(!configured)return json({error:"Administrator must configure sandbox credentials first"},409);
     if(existing&&["pending","exchanging","authorized"].includes(stateOf(existing)))return json({error:"Existing authorization or attempt. Refresh status."},409);

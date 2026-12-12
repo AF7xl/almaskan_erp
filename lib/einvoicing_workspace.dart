@@ -75,6 +75,8 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       if(connection.message!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(connection.message!)),
     ])),
     const SizedBox(height:12),
+    WafeqSampleValidation(controller:connection),
+    const SizedBox(height:12),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
         const Icon(Icons.shield_outlined,color:ErpStyle.brand,size:30),

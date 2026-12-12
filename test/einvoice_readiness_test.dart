@@ -121,4 +121,30 @@ void main(){
     expect(find.text('Connected (Sandbox)'),findsNothing);
     expect(probes,2);
   });
+
+  testWidgets('validation requires approved invoice permission and only calls the sample action',(tester) async{
+    var validations=0;
+    Future<Map<String,dynamic>> call(int id,String action) async{
+      expect(id,1);
+      if(action=='status')return {'configured':true,'state':'authorized','tin':'1990000001','invoice_permission':true,'upgrade_state':'none'};
+      expect(action,'validate_sample');
+      validations++;
+      return {'validation_status':'validated','invoice_number':'ERP-TEST-demo','route':'delivery','document_type':'380','errors':[],'warnings':[]};
+    }
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Validate sample invoice'));
+    await tester.tap(find.text('Validate sample invoice'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sample invoice validated'),findsOneWidget);
+    expect(validations,1);
+  });
+  testWidgets('read-only grant cannot validate a sample invoice',(tester) async{
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'authorized','invoice_permission':false},loader:(id) async=>[])))));
+    await tester.pumpAndSettle();
+    expect(find.text('Validate sample invoice'),findsNothing);
+    await tester.tap(find.byKey(const ValueKey('einvoice-connection-tab')));
+    await tester.pumpAndSettle();
+    expect(find.text('Approve invoice permissions'),findsOneWidget);
+  });
 }
