@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/einvoice_readiness.dart';
 import 'package:almaskan_erp/einvoicing_workspace.dart';
+import 'package:almaskan_erp/einvoice_selection.dart';
 
 Map<String,dynamic> example()=> {
   'id':'test-a','company_id':1,'status':'issued','kind':'tax_invoice',
@@ -278,8 +279,8 @@ void main(){
     await tester.ensureVisible(find.byType(TextField));
     await tester.enterText(find.byType(TextField),'TEST-01');
     await tester.pumpAndSettle();
-    expect(find.text('TEST-01'),findsOneWidget);
-    expect(find.text('OTHER-02'),findsNothing);
+    expect(find.byKey(const ValueKey('erp-einvoice-number-test-a')),findsOneWidget);
+    expect(find.byKey(const ValueKey('erp-einvoice-number-second')),findsNothing);
     await tester.ensureVisible(find.byKey(const ValueKey('einvoice-incoming-tab')));
     await tester.tap(find.byKey(const ValueKey('einvoice-incoming-tab')));
     await tester.pumpAndSettle();
@@ -311,5 +312,44 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('all')),findsOneWidget);
     expect(tester.takeException(),isNull);
+  });
+
+  test('selection blocks credited, removed, normal and invalid invoices',(){
+    expect(eInvoiceSelectionBlock(EInvoiceReadiness(example())),isNull);
+    for(final changes in [
+      {'_einvoice_credited':true},{'_einvoice_removed':true},{'kind':'invoice'},{'status':'draft'},{'total_fils':1},
+    ]){
+      expect(eInvoiceSelectionBlock(EInvoiceReadiness({...example(),...changes})),isNotNull);
+    }
+  });
+  testWidgets('select eligible invoices and review locally without a provider call',(tester) async{
+    final actions=<String>[];
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
+      companyId:1,connectionCall:(id,action) async{actions.add(action);return {'configured':true,'state':'authorized','invoice_permission':true};},
+      loader:(id) async=>[example(),{...example(),'id':'credited','invoice_number':'CREDITED','_einvoice_credited':true}],
+    )))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
+    final eligible=find.byKey(const ValueKey('select-einvoice-test-a'));
+    final blocked=find.byKey(const ValueKey('select-einvoice-credited'));
+    expect(tester.widget<Checkbox>(blocked).onChanged,isNull);
+    await tester.ensureVisible(eligible);
+    await tester.tap(eligible);
+    await tester.pumpAndSettle();
+    expect(find.text('1 selected'),findsOneWidget);
+    await tester.ensureVisible(find.text('Review selected invoices'));
+    await tester.tap(find.text('Review selected invoices'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review e-invoice'),findsOneWidget);
+    expect(find.textContaining('No data will be sent to the ASP'),findsOneWidget);
+    expect(find.text('Total: AED 105.00'),findsOneWidget);
+    expect(actions,['status']);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Refresh checks'));
+    await tester.tap(find.text('Refresh checks'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 selected'),findsOneWidget);
   });
 }

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'einvoice_selection.dart';
 import 'erp_theme.dart';
 import 'wafeq_sandbox_connection.dart';
 import 'einvoice_readiness.dart';
@@ -9,11 +9,7 @@ typedef EInvoiceReadinessLoader=Future<List<Map<String,dynamic>>> Function(int c
 
 // User-session read only. Explicit company scope and database RLS both apply.
 // Deliberately does not fetch credentials, documents, expense data or send data to an ASP.
-Future<List<Map<String,dynamic>>> loadEInvoiceReadiness(int companyId) async =>
-  await Supabase.instance.client.from('erp_invoices')
-    .select('id,company_id,invoice_number,status,kind,billing_mode,issued_at,supply_date,company_snapshot,customer_snapshot,net_fils,vat_fils,total_fils,lines')
-    .eq('company_id',companyId).eq('status','issued')
-    .order('issued_at',ascending:false).order('id').limit(100);
+Future<List<Map<String,dynamic>>> loadEInvoiceReadiness(int companyId)=>loadEInvoiceCandidates(companyId);
 
 class EInvoicingWorkspace extends StatefulWidget {
   const EInvoicingWorkspace({super.key,required this.companyId,this.companyName='',this.loader=loadEInvoiceReadiness,this.connectionCall=callSandboxConnection});
@@ -31,6 +27,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   final search=TextEditingController();
   int tab=0;
   String filter='all';
+  final selectedInvoices=<String>{};
   DateTimeRange? dates;
   void setup(){
     future=widget.loader(widget.companyId);
@@ -43,13 +40,15 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   void didUpdateWidget(covariant EInvoicingWorkspace oldWidget){
     super.didUpdateWidget(oldWidget);
     if(oldWidget.companyId!=widget.companyId||oldWidget.connectionCall!=widget.connectionCall){
-      connection.dispose();tab=0;search.clear();filter='all';dates=null;setup();
-    }else if(oldWidget.loader!=widget.loader){future=widget.loader(widget.companyId);}
+      connection.dispose();tab=0;search.clear();filter='all';dates=null;selectedInvoices.clear();setup();
+    }else if(oldWidget.loader!=widget.loader){selectedInvoices.clear();future=widget.loader(widget.companyId);}
   }
   @override
   void dispose(){search.dispose();connection.dispose();super.dispose();}
-  void refresh()=>setState(()=>future=widget.loader(widget.companyId));
-  void selectTab(int value)=>setState(()=>tab=value);
+  void refresh()=>setState((){selectedInvoices.clear();future=widget.loader(widget.companyId);});
+  void selectTab(int value)=>setState((){tab=value;selectedInvoices.clear();});
+  String invoiceId(EInvoiceReadiness row)=>EInvoiceReadiness.field(row.invoice,'id');
+  void changeSelection(EInvoiceReadiness row,bool checked)=>setState((){if(checked&&eInvoiceSelectionBlock(row)==null){selectedInvoices.add(invoiceId(row));}else{selectedInvoices.remove(invoiceId(row));}});
   Widget panel(Widget child)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:child));
   Widget heading(String title,String subtitle)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(title,style:Theme.of(context).textTheme.titleLarge),
@@ -205,7 +204,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   Future<void> pickDates() async{
     final now=DateTime.now();
     final picked=await showDateRangePicker(context:context,firstDate:DateTime(2000),lastDate:DateTime(now.year+10),initialDateRange:dates);
-    if(mounted&&picked!=null)setState(()=>dates=picked);
+    if(mounted&&picked!=null)setState((){dates=picked;selectedInvoices.clear();});
   }
   bool match(EInvoiceReadiness r){
     final q=search.text.trim().toLowerCase();
@@ -221,33 +220,21 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     }
     return true;
   }
-  void readinessDetails(EInvoiceReadiness row)=>showDialog<void>(context:context,builder:(context)=>AlertDialog(
-    title:Text(row.number),
-    content:SizedBox(width:560,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text(row.buyerName),Text('AED ${docMoney(row.invoice['total_fils'])}'),
-      const Divider(height:24),const Text('Saved invoice data',style:TextStyle(fontWeight:FontWeight.bold)),
-      if(row.gaps.isEmpty)const Text('No gaps found in these preliminary checks.'),
-      for(final gap in row.gaps)Text('• $gap'),
-      const SizedBox(height:16),
-      const Text('Required before submission',style:TextStyle(fontWeight:FontWeight.bold)),
-      for(final review in row.reviews)Text('• $review'),
-    ]))),
-    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
-  ));
+  void readinessDetails(EInvoiceReadiness row)=>showEInvoicePreparation(context,[row]);
   Widget readiness()=>panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    heading('Outgoing invoice readiness','Latest 100 issued ERP documents only. Preliminary checks, not ASP validation or submission.'),
+    heading('Outgoing invoice readiness','Select issued tax invoices, then review their amounts and missing information. Real submission is disabled in sandbox. Latest 100 issued documents.'),
     const SizedBox(height:12),
     const Align(alignment:Alignment.centerLeft,child:Chip(label:Text('Read-only preparation'))),
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
-      SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Invoice no. or customer',labelText:'Search'))),
+      SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState(()=>selectedInvoices.clear()),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Invoice no. or customer',labelText:'Search'))),
       SizedBox(width:250,child:DropdownButtonFormField<String>(key:ValueKey(filter),value:filter,isExpanded:true,decoration:const InputDecoration(labelText:'Readiness status'),items:const [
         DropdownMenuItem(value:'all',child:Text('All statuses',maxLines:1,overflow:TextOverflow.ellipsis)),
         DropdownMenuItem(value:'gaps',child:Text('Data gaps',maxLines:1,overflow:TextOverflow.ellipsis)),
         DropdownMenuItem(value:'basic',child:Text('Basic checks passed',maxLines:1,overflow:TextOverflow.ellipsis)),
-      ],onChanged:(v)=>setState(()=>filter=v??'all'))),
+      ],onChanged:(v)=>setState((){filter=v??'all';selectedInvoices.clear();}))),
       OutlinedButton.icon(onPressed:pickDates,icon:const Icon(Icons.date_range),label:Text(dates==null?'All dates':'${calendarLabel(dates!.start)} – ${calendarLabel(dates!.end)}')),
-      TextButton(onPressed:()=>setState((){search.clear();filter='all';dates=null;}),child:const Text('Reset filters')),
+      TextButton(onPressed:()=>setState((){search.clear();filter='all';dates=null;selectedInvoices.clear();}),child:const Text('Reset filters')),
       OutlinedButton.icon(onPressed:refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh checks')),
     ]),
     const SizedBox(height:16),
@@ -256,18 +243,28 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       if(state.hasError)return const Text('Unable to load issued invoices. Verify company access and retry.');
       final rows=(state.data??[]).where((r)=>r['company_id']==widget.companyId&&r['status']=='issued').map(EInvoiceReadiness.new).toList();
       final visible=rows.where(match).toList();
+      final chosen=visible.where((r)=>selectedInvoices.contains(invoiceId(r))&&eInvoiceSelectionBlock(r)==null).toList();
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text('${visible.length} of ${rows.length} issued documents • All require scope review',style:const TextStyle(color:ErpStyle.muted)),
+        const SizedBox(height:12),
+        Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+          Text('${chosen.length} selected',style:const TextStyle(fontWeight:FontWeight.bold)),
+          FilledButton.icon(onPressed:chosen.isEmpty?null:()=>showEInvoicePreparation(context,chosen),icon:const Icon(Icons.fact_check_outlined),label:const Text('Review selected invoices')),
+          TextButton(onPressed:chosen.isEmpty?null:()=>setState(()=>selectedInvoices.clear()),child:const Text('Clear selection')),
+        ]),
+        const SizedBox(height:8),
+        const Text('Only issued tax invoices with basic checks passed can be selected. Other documents can still be reviewed. No real invoices are sent.',style:TextStyle(color:ErpStyle.muted,fontSize:12)),
         const SizedBox(height:10),
         if(visible.isEmpty)Text(rows.isEmpty?'No issued invoices found for this company.':'No invoices match the filters.')
-        else table(['Invoice no.','Customer','Type','Issued date (UAE)','Total','Readiness','Actions'],[
+        else table(['Select','Invoice no.','Customer','Type','Issued date (UAE)','Total','Readiness','Actions'],[
           for(final row in visible)DataRow(cells:[
-            DataCell(Text(row.number),onTap:()=>readinessDetails(row)),
+            DataCell(Checkbox(key:ValueKey('select-einvoice-${invoiceId(row)}'),value:selectedInvoices.contains(invoiceId(row))&&eInvoiceSelectionBlock(row)==null,onChanged:eInvoiceSelectionBlock(row)==null?(v)=>changeSelection(row,v==true):null)),
+            DataCell(Text(row.number,key:ValueKey('erp-einvoice-number-${invoiceId(row)}')),onTap:()=>readinessDetails(row)),
             DataCell(SizedBox(width:180,child:Text(row.buyerName,maxLines:2,overflow:TextOverflow.ellipsis))),
             DataCell(Text(row.taxInvoice?'Tax invoice':'Invoice')),
             DataCell(Text(dateLabel(row.invoice['issued_at']))),
             DataCell(Text('AED ${docMoney(row.invoice['total_fils'])}')),
-            DataCell(statusPill(row.gaps.isEmpty?'Basic checks passed':'Data gaps found',row.gaps.isEmpty?const Color(0xFF3455A4):const Color(0xFF996000))),
+            DataCell(statusPill(eInvoiceSelectionBlock(row)??'Basic checks passed',eInvoiceSelectionBlock(row)==null?const Color(0xFF3455A4):const Color(0xFF996000))),
             DataCell(TextButton(onPressed:()=>readinessDetails(row),child:const Text('Review'))),
           ]),
         ]),
@@ -298,7 +295,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     const SizedBox(height:12),
     if(tab==0)overview()
     else if(tab==1)WafeqSandboxConnection(controller:connection)
-    else if(tab==2)...[sandboxTable(),WafeqSampleValidation(controller:connection),const SizedBox(height:12),readiness()]
+    else if(tab==2)...[readiness(),const SizedBox(height:12),sandboxTable(),WafeqSampleValidation(controller:connection)]
     else if(tab==3)pending('Incoming invoices','Supplier invoice reception and review will be available after the inbound sandbox integration is verified.',Icons.inbox_outlined)
     else pending('Electronic credit notes','Credit note submission will be enabled after correction and reconciliation testing.',Icons.assignment_return_outlined),
   ]));
