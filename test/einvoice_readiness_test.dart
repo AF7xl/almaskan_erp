@@ -286,4 +286,30 @@ void main(){
     expect(find.text('Not enabled yet'),findsOneWidget);
     expect(find.text('Validate sample invoice'),findsNothing);
   });
+
+  testWidgets('readiness dropdown fits narrow windows and long selected status',(tester) async{
+    await tester.binding.setSurfaceSize(const Size(560,800));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
+      companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'authorized','invoice_permission':true},
+      loader:(id) async=>[example()],
+    )))));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
+    final dropdown=find.byType(DropdownButtonFormField<String>);
+    await tester.ensureVisible(dropdown);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Basic checks passed').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(),isNull);
+    expect(find.byKey(const ValueKey('basic')),findsOneWidget);
+    await tester.ensureVisible(find.text('Reset filters'));
+    await tester.tap(find.text('Reset filters'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('all')),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
 }

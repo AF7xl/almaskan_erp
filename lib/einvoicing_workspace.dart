@@ -241,10 +241,10 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
       SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Invoice no. or customer',labelText:'Search'))),
-      SizedBox(width:190,child:DropdownButtonFormField<String>(key:ValueKey(filter),value:filter,decoration:const InputDecoration(labelText:'Readiness status'),items:const [
-        DropdownMenuItem(value:'all',child:Text('All statuses')),
-        DropdownMenuItem(value:'gaps',child:Text('Data gaps')),
-        DropdownMenuItem(value:'basic',child:Text('Basic checks passed')),
+      SizedBox(width:250,child:DropdownButtonFormField<String>(key:ValueKey(filter),value:filter,isExpanded:true,decoration:const InputDecoration(labelText:'Readiness status'),items:const [
+        DropdownMenuItem(value:'all',child:Text('All statuses',maxLines:1,overflow:TextOverflow.ellipsis)),
+        DropdownMenuItem(value:'gaps',child:Text('Data gaps',maxLines:1,overflow:TextOverflow.ellipsis)),
+        DropdownMenuItem(value:'basic',child:Text('Basic checks passed',maxLines:1,overflow:TextOverflow.ellipsis)),
       ],onChanged:(v)=>setState(()=>filter=v??'all'))),
       OutlinedButton.icon(onPressed:pickDates,icon:const Icon(Icons.date_range),label:Text(dates==null?'All dates':'${calendarLabel(dates!.start)} – ${calendarLabel(dates!.end)}')),
       TextButton(onPressed:()=>setState((){search.clear();filter='all';dates=null;}),child:const Text('Reset filters')),
