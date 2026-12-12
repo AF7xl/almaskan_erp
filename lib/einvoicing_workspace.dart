@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'erp_theme.dart';
+import 'wafeq_sandbox_connection.dart';
 import 'einvoice_readiness.dart';
 import 'commercial_document_format.dart';
 
@@ -15,9 +16,10 @@ Future<List<Map<String,dynamic>>> loadEInvoiceReadiness(int companyId) async =>
     .order('issued_at',ascending:false).order('id').limit(100);
 
 class EInvoicingWorkspace extends StatefulWidget {
-  const EInvoicingWorkspace({super.key,required this.companyId,this.loader=loadEInvoiceReadiness});
+  const EInvoicingWorkspace({super.key,required this.companyId,this.loader=loadEInvoiceReadiness,this.connectionCall=callSandboxConnection});
   final int companyId;
   final EInvoiceReadinessLoader loader;
+  final SandboxConnectionCall connectionCall;
   @override
   State<EInvoicingWorkspace> createState()=>_EInvoicingWorkspaceState();
 }
@@ -34,6 +36,8 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   Widget panel(Widget child)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:child));
   @override
   Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    WafeqSandboxConnection(key:ValueKey('wafeq-${widget.companyId}'),companyId:widget.companyId,call:widget.connectionCall),
+    const SizedBox(height:12),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
         const Icon(Icons.shield_outlined,color:ErpStyle.brand,size:30),
@@ -41,9 +45,9 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
         const Chip(label:Text('Read-only preparation')),
       ]),
       const SizedBox(height:8),
-      const Text('Wafeq is our first planned sandbox provider. No ASP connection is active. No invoice data is sent outside the ERP by this module.'),
+      const Text('Wafeq is our first sandbox provider. No invoice data is sent outside the ERP by this readiness module.'),
       const SizedBox(height:12),
-      const Text('Next: configure a developer application and test taxpayer authorization in an isolated sandbox. Production submission is disabled.'),
+      const Text('Production submission is disabled.'),
     ])),
     const SizedBox(height:16),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[

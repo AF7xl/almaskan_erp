@@ -34,7 +34,7 @@ void main(){
   });
   testWidgets('readiness screen filters unexpected foreign company rows and has no submit control',(tester) async{
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
-      companyId:1,loader:(id) async=>[example(),{...example(),'id':'foreign','company_id':2,'invoice_number':'FOREIGN-ONLY'}],
+      companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'not_connected'},loader:(id) async=>[example(),{...example(),'id':'foreign','company_id':2,'invoice_number':'FOREIGN-ONLY'}],
     )))));
     await tester.pumpAndSettle();
     expect(find.textContaining('TEST-01'),findsOneWidget);

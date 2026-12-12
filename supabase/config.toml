@@ -28,3 +28,6 @@ jwt_expiry = 3600
 [storage]
 enabled = true
 file_size_limit = "20MiB"
+
+[functions.wafeq-sandbox-connect]
+verify_jwt = false
