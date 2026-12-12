@@ -21,6 +21,15 @@ class WafeqSandboxController extends ChangeNotifier {
   String? apiStatus,checkedAt;
   Map<String,dynamic>? validation,sample;
   String? sampleMessage;
+  Map<String,dynamic>? fixtureResult;
+  bool get canValidateFixtures=>canProbe&&invoicePermission&&!upgradePending;
+  Future<void> validateFixtures() async{
+    if(!canValidateFixtures||_disposed)return;
+    busy=true;fixtureResult=null;_changed();
+    try{final result=await call(companyId,'validate_percentage_fixtures');if(!_disposed)fixtureResult=result;}
+    catch(_){if(!_disposed)fixtureResult={'fixture_status':'unavailable'};}
+    finally{if(!_disposed){busy=false;_changed();}}
+  }
   String? get sampleState=>sample?['status']?.toString();
   bool get canSend=>canProbe&&invoicePermission&&!upgradePending&&sampleState=='validated';
   bool get canTrack=>canProbe&&invoicePermission&&!upgradePending&&sampleState=='accepted';
@@ -72,7 +81,7 @@ class WafeqSandboxController extends ChangeNotifier {
   void _changed(){if(!_disposed)notifyListeners();}
   Future<void> refresh() async{
     if(busy||_disposed)return;
-    busy=true;message=null;apiStatus=null;checkedAt=null;validation=null;sample=null;sampleMessage=null;_changed();
+    busy=true;message=null;apiStatus=null;checkedAt=null;validation=null;sample=null;sampleMessage=null;fixtureResult=null;_changed();
     try{
       final result=await call(companyId,'status');
       if(!_disposed){status=result;readSample(result['sample']);}
@@ -302,6 +311,49 @@ class WafeqSampleValidation extends StatelessWidget{
         ]),
       ],
       if(controller.sampleMessage!=null)Padding(padding:const EdgeInsets.only(top:10),child:Text(controller.sampleMessage!)),
+    ])));
+  }
+}
+
+class WafeqPercentageValidation extends StatelessWidget{
+  const WafeqPercentageValidation({super.key,required this.controller});
+  final WafeqSandboxController controller;
+  String amount(Object? value)=>value is int?'AED ${(value/100).toStringAsFixed(2)}':'—';
+  @override
+  Widget build(BuildContext context){
+    final result=controller.fixtureResult;
+    final results=result?['results'];
+    final state=result?['fixture_status'];
+    return Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('Contract billing validation',style:Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height:8),
+      const Text('Test a fictional AED 10,000 contract: 30% advance, 40% progress and 30% final. Nothing is submitted or saved as an invoice.'),
+      const SizedBox(height:12),
+      FilledButton.icon(onPressed:controller.canValidateFixtures?controller.validateFixtures:null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Validate 3 contract test invoices')),
+      if(result!=null)...[
+        const SizedBox(height:12),
+        Text(switch(state){
+          'validated'=>'All 3 sandbox checks passed',
+          'review_required'=>'One or more checks need review',
+          'permission_required'=>'Invoice permission required',
+          'setup_required'=>'Sandbox API key setup required',
+          _=>'Validation unavailable. Try again.',
+        },style:TextStyle(fontWeight:FontWeight.bold,color:state=='validated'?const Color(0xFF167548):const Color(0xFF996000))),
+        if(results is List)for(final raw in results)if(raw is Map)...[
+          const Divider(height:24),
+          Text('${raw['stage']} — ${raw['status']}',style:const TextStyle(fontWeight:FontWeight.bold)),
+          if(raw['expected'] is Map)...[
+            Text('Local net: ${amount(raw['expected']['net_fils'])} • VAT: ${amount(raw['expected']['vat_fils'])}'),
+            Text('Local total: ${amount(raw['expected']['total_fils'])}'),
+          ],
+          if(raw['route']!=null)Text('Wafeq route: ${raw['route']} • Type: ${raw['document_type']}'),
+          if(raw['http_status']!=null)Text('HTTP: ${raw['http_status']}'),
+          if(raw['errors'] is List&&(raw['errors'] as List).isNotEmpty)Text('Errors: ${(raw['errors'] as List).join(', ')}'),
+          if(raw['warnings'] is List&&(raw['warnings'] as List).isNotEmpty)Text('Warnings: ${(raw['warnings'] as List).join(', ')}'),
+        ],
+        const SizedBox(height:12),
+        const Text('Amounts above are reconciled locally. Wafeq validation does not independently return totals. Provider amount reconciliation remains pending.'),
+      ],
     ])));
   }
 }

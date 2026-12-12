@@ -352,4 +352,29 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.text('0 selected'),findsOneWidget);
   });
+
+  testWidgets('contract fixture validation uses only the separate check action',(tester) async{
+    final actions=<String>[];
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
+      companyId:1,connectionCall:(id,action) async{
+        actions.add(action);
+        if(action=='status')return {'configured':true,'state':'authorized','invoice_permission':true};
+        return {'fixture_status':'validated','results':[
+          {'stage':'advance','status':'validated','expected':{'net_fils':300000,'vat_fils':15000,'total_fils':315000},'route':'delivery','document_type':'380'},
+          {'stage':'progress','status':'validated','expected':{'net_fils':400000,'vat_fils':20000,'total_fils':420000}},
+          {'stage':'final','status':'validated','expected':{'net_fils':300000,'vat_fils':15000,'total_fils':315000}},
+        ]};
+      },loader:(id) async=>[],
+    )))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Validate 3 contract test invoices'));
+    await tester.tap(find.text('Validate 3 contract test invoices'));
+    await tester.pumpAndSettle();
+    expect(actions,['status','validate_percentage_fixtures']);
+    expect(find.text('All 3 sandbox checks passed'),findsOneWidget);
+    expect(find.text('Local total: AED 4200.00'),findsOneWidget);
+    expect(find.textContaining('Provider amount reconciliation remains pending'),findsOneWidget);
+  });
 }

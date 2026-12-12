@@ -295,7 +295,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     const SizedBox(height:12),
     if(tab==0)overview()
     else if(tab==1)WafeqSandboxConnection(controller:connection)
-    else if(tab==2)...[readiness(),const SizedBox(height:12),sandboxTable(),WafeqSampleValidation(controller:connection)]
+    else if(tab==2)...[readiness(),const SizedBox(height:12),sandboxTable(),WafeqSampleValidation(controller:connection),WafeqPercentageValidation(controller:connection)]
     else if(tab==3)pending('Incoming invoices','Supplier invoice reception and review will be available after the inbound sandbox integration is verified.',Icons.inbox_outlined)
     else pending('Electronic credit notes','Credit note submission will be enabled after correction and reconciliation testing.',Icons.assignment_return_outlined),
   ]));

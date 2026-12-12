@@ -6,7 +6,9 @@ const emirates={'':'Not specified','AUH':'Abu Dhabi','DXB':'Dubai','SHJ':'Sharja
 const partyFields={'tin':'Tax identification number (TIN)','street':'Street / building address','city':'City','licence_number':'Trade licence number','licence_authority':'Licensing authority'};
 const partyLimits={'tin':10,'street':250,'city':100,'licence_number':100,'licence_authority':200};
 
-String? suggestTinFromTrn(String trn)=>RegExp(r'^1[0-9]{12}03
+String? suggestTinFromTrn(String trn)=>RegExp(r'^1[0-9]{12}03$').hasMatch(trn.trim())?trn.trim().substring(0,10):null;
+
+String? partyFieldError(String key,String value){
   final v=value.trim();
   if(key=='tin'&&v.isNotEmpty&&!RegExp(r'^1[0-9]{9}$').hasMatch(v))return 'Enter the actual 10-digit UAE TIN, or leave blank';
   if(v.length>(partyLimits[key]??250))return 'Value is too long';

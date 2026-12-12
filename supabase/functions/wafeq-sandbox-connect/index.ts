@@ -1,4 +1,5 @@
 import { objectValue, parseTracking } from "./tracking.ts";
+import { percentageFixtures } from "./percentage_fixtures.ts";
 // Sandbox-only OAuth authorization. No financial API or token persistence.
 const AUTH="https://einvoicing.wafeq.com/sandbox/oauth/authorize";
 const TOKEN="https://einvoicing.wafeq.com/sandbox/oauth/token";
@@ -254,6 +255,43 @@ async function validateSample(row:Row|undefined,user:string,company:number){
     return {validation_status:result.valid?"review_required":"invalid",invoice_number:id,route,document_type:result.invoice_type_code==="380"?"380":result.invoice_type_code==="480"?"480":"unknown",errors,warnings,checked_at:now()};
   }catch{return {validation_status:"unavailable"};}
 }
+// Validation-only contract fixtures. Does not reserve, save or send invoices.
+// Existing authorization checks and sandbox API-key guard remain mandatory.
+async function validatePercentageFixtures(row:Row|undefined,user:string,company:number){
+  if(!permitted(row)||!row.tin)return {fixture_status:"permission_required"};
+  const key=sandboxKey();
+  if(!key)return {fixture_status:"setup_required"};
+  const currentGrant=async()=>{
+    if(!await activeAccess(user,company))return false;
+    const latest=await getRow(company);
+    return permitted(latest)&&latest.attempt_id===row.attempt_id&&latest.grant_id===row.grant_id&&latest.taxpayer_id===row.taxpayer_id;
+  };
+  const cases=percentageFixtures(row.tin,crypto.randomUUID(),Date.now());
+  const results:Record<string,unknown>[]=[];
+  const codes=(items:unknown[])=>items.slice(0,20).map(item=>typeof item==="object"&&item!==null&&"code" in item&&typeof item.code==="string"&&/^[A-Za-z0-9:_-]{1,100}$/.test(item.code)?item.code:"unknown");
+  for(const fixture of cases){
+    if(!fixture.mapped.ok){results.push({stage:fixture.stage,status:"mapping_failed",code:fixture.mapped.code});continue;}
+    const expected=fixture.mapped.expected;
+    if(!await currentGrant())return {fixture_status:"permission_required"};
+    try{
+      const response=await fetch("https://api.wafeq.com/ae/v1/invoices/validate",{method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),headers:providerHeaders(row,key),body:JSON.stringify(fixture.mapped.payload)});
+      if(response.status!==200){
+        await response.body?.cancel();
+        results.push({stage:fixture.stage,status:"request_rejected",expected,http_status:response.status});continue;
+      }
+      const result=await response.json();
+      if(result.invoice_id!==fixture.number||typeof result.valid!=="boolean"||!Array.isArray(result.errors)||!Array.isArray(result.warnings)){
+        results.push({stage:fixture.stage,status:"unexpected_response",expected});continue;
+      }
+      const errors=codes(result.errors),warnings=codes(result.warnings);
+      const route=["delivery","reporting_only","undeliverable","unconfirmed"].includes(result.route)?result.route:"unconfirmed";
+      const passed=result.valid&&result.errors.length===0&&result.warnings.length===0&&result.invoice_type_code==="380"&&route==="delivery"&&result.effective_recipient_id===fixture.mapped.payload.customer.id;
+      results.push({stage:fixture.stage,status:passed?"validated":result.valid?"review_required":"invalid",expected,route,document_type:result.invoice_type_code==="380"?"380":result.invoice_type_code==="480"?"480":"unknown",errors,warnings,http_status:200});
+    }catch{results.push({stage:fixture.stage,status:"unavailable",expected});}
+  }
+  if(!await currentGrant())return {fixture_status:"permission_required"};
+  return {fixture_status:results.length===3&&results.every(r=>r.status==="validated")?"validated":"review_required",results,checked_at:now(),provider_totals_verified:false};
+}
 async function handleCallback(req:Request){
   if(!configured)return page("Sandbox setup is incomplete. Return to ERP.",503);
   const query=new URL(req.url).searchParams;
@@ -314,12 +352,13 @@ Deno.serve(async(req:Request)=>{
     if(raw.length>1024)return json({error:"Invalid request"},400);
     const data=JSON.parse(raw);
     const company=data.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample"].includes(data.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     const existing=await getRow(company);
     if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company))}: {})});
     if(data.action==="upgrade")return await startUpgrade(existing,user);
     if(data.action==="validate_sample")return json(await validateSample(existing,user,company));
+    if(data.action==="validate_percentage_fixtures")return json(await validatePercentageFixtures(existing,user,company));
     if(data.action==="send_sample")return json(await sendSample(existing,user,company));
     if(data.action==="track_sample")return json(await trackSample(existing,user,company));
     if(data.action==="probe")return json(await probe(existing,user,company));
