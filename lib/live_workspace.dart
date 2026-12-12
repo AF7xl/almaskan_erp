@@ -5,6 +5,7 @@ import 'payments_workspace.dart';
 import 'expenses_workspace.dart';
 import 'report_workspace.dart';
 import 'erp_theme.dart';
+import 'einvoicing_workspace.dart';
 
 enum ErpModule {
   dashboard('Dashboard', Icons.dashboard_outlined),
@@ -12,6 +13,7 @@ enum ErpModule {
   customers('Customers', Icons.groups_outlined),
   finance('Finance', Icons.account_balance_wallet_outlined),
   expenses('Expenses', Icons.receipt_long_outlined),
+  einvoicing('E-Invoicing', Icons.fact_check_outlined),
   reports('Reports', Icons.bar_chart_outlined),
   settings('Settings', Icons.settings_outlined);
   const ErpModule(this.label, this.icon);
@@ -146,10 +148,12 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     ErpModule.customers=>'Manage customer information and accounts.',
     ErpModule.finance=>'Track payments, allocations and statements.',
     ErpModule.expenses=>'Manage administrative and material expenses.',
+    ErpModule.einvoicing=>'Prepare and review electronic invoice readiness.',
     ErpModule.reports=>'Review business performance and financial summaries.',
     ErpModule.settings=>'Manage company information, numbering and services.',
   };
   Widget moduleContent(){
+    if(selected==ErpModule.einvoicing)return EInvoicingWorkspace(key:ValueKey('$companyId-einvoicing'),companyId:companyId);
     if(selected==ErpModule.settings)return CompanySettings(key:ValueKey(companyId),companyId:companyId,onSaved:updateCompany);
     if(selected==ErpModule.projects||selected==ErpModule.customers)return RecordsWorkspace(key:ValueKey('$companyId-${selected.name}'),companyId:companyId,projectsMode:selected==ErpModule.projects,initialProjectId:initialProjectId,onOpenProject:(id)=>setState((){initialProjectId=id;selected=ErpModule.projects;}));
     if(selected==ErpModule.finance)return PaymentsWorkspace(key:ValueKey('$companyId-finance'),companyId:companyId);

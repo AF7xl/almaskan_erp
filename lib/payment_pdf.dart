@@ -53,7 +53,7 @@ pw.Widget _receiptHeader(Map company,String number,DocumentAssets assets)=>pw.Co
     pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
       pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
         if(assets.logo!=null)...[
-          pw.Image(assets.logo!,width:112,height:78,fit:pw.BoxFit.contain),
+          pw.Image(assets.logo!,width:90,height:52,fit:pw.BoxFit.contain),
           pw.SizedBox(height:8),
         ],
         pw.Text(_s(company,'legal_name'),style:pw.TextStyle(fontSize:12,fontWeight:pw.FontWeight.bold,color:_receiptInk)),
@@ -71,12 +71,12 @@ pw.Widget _receiptHeader(Map company,String number,DocumentAssets assets)=>pw.Co
         pw.Text(number,style:pw.TextStyle(fontSize:12,fontWeight:pw.FontWeight.bold,color:_receiptInk),textAlign:pw.TextAlign.right),
       ])),
     ]),
-    pw.SizedBox(height:20),
+    pw.SizedBox(height:12),
     pw.Container(height:2,color:documentPdfRed),
   ],
 );
 pw.Widget _receiptMeta(String label,String value)=>pw.Padding(
-  padding:const pw.EdgeInsets.only(bottom:9),child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+  padding:const pw.EdgeInsets.only(bottom:6),child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
     _receiptLabel(label),pw.SizedBox(height:3),
     pw.Text(value,style:pw.TextStyle(fontSize:11,color:_receiptInk,lineSpacing:2)),
   ]),
@@ -113,7 +113,7 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
       ]),
     ]),
     build:(_)=>[
-      pw.SizedBox(height:23),
+      pw.SizedBox(height:16),
       pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
         pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
           _receiptLabel('RECEIVED FROM'),
@@ -129,10 +129,10 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
           if(_s(receipt,'reference').trim().isNotEmpty)_receiptMeta('PAYMENT REFERENCE',_s(receipt,'reference')),
         ])),
       ]),
-      pw.SizedBox(height:19),
+      pw.SizedBox(height:12),
       pw.Container(
         decoration:pw.BoxDecoration(color:_receiptTint,borderRadius:pw.BorderRadius.circular(8),border:pw.Border.all(color:PdfColor.fromHex('#EAD4D5'),width:.7)),
-        padding:const pw.EdgeInsets.symmetric(horizontal:20,vertical:17),
+        padding:const pw.EdgeInsets.symmetric(horizontal:20,vertical:12),
         child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
           _receiptLabel('TOTAL AMOUNT RECEIVED'),
           pw.SizedBox(height:8),
@@ -141,7 +141,7 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
           pw.Text(amountWords(amount),style:pw.TextStyle(fontSize:11,color:_receiptInk,lineSpacing:3)),
         ]),
       ),
-      pw.SizedBox(height:26),
+      pw.SizedBox(height:18),
       pw.Text('Payment allocation',style:pw.TextStyle(fontSize:14,fontWeight:pw.FontWeight.bold,color:_receiptInk)),
       pw.SizedBox(height:4),
       pw.Text('At the time of receipt',style:pw.TextStyle(fontSize:9,color:_receiptMuted)),
@@ -157,7 +157,7 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
         headerAlignments:{0:pw.Alignment.centerLeft,1:pw.Alignment.centerRight},
         cellStyle:pw.TextStyle(fontSize:11,color:_receiptInk),
         cellAlignments:{0:pw.Alignment.centerLeft,1:pw.Alignment.centerRight},
-        cellPadding:const pw.EdgeInsets.symmetric(horizontal:12,vertical:10),
+        cellPadding:const pw.EdgeInsets.symmetric(horizontal:12,vertical:7),
         border:pw.TableBorder(horizontalInside:pw.BorderSide(color:_receiptLine,width:.6),bottom:pw.BorderSide(color:_receiptLine,width:.6)),
       ),
       pw.SizedBox(height:12),
@@ -166,10 +166,10 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
         _receiptTotal('Initial unallocated credit',amount-allocated,strong:true),
       ]))),
       if(_s(receipt,'notes').trim().isNotEmpty)...[
-        pw.SizedBox(height:18),_receiptLabel('NOTES'),pw.SizedBox(height:6),
+        pw.SizedBox(height:12),_receiptLabel('NOTES'),pw.SizedBox(height:6),
         pw.Text(_s(receipt,'notes'),style:pw.TextStyle(fontSize:10,color:_receiptInk,lineSpacing:3)),
       ],
-      pw.SizedBox(height:25),
+      pw.SizedBox(height:15),
       pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.end,children:[
         pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
           pw.SizedBox(height:45),pw.Container(height:.7,color:_receiptLine),pw.SizedBox(height:8),
