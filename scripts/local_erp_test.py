@@ -313,6 +313,7 @@ protected_tables = [
     "erp_expense_history", "erp_services", "erp_record_removals",
     "erp_quote_cancellations", "erp_quote_unapprovals",
     "erp_einvoice_company_profiles", "erp_einvoice_customer_profiles",
+    "erp_wafeq_contract_samples",
 ]
 for table in protected_tables:
     inaccessible(table, b)

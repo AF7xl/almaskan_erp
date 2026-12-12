@@ -377,4 +377,29 @@ void main(){
     expect(find.text('Local total: AED 4200.00'),findsOneWidget);
     expect(find.textContaining('Provider amount reconciliation remains pending'),findsOneWidget);
   });
+
+  testWidgets('contract submission is explicitly confirmed and uses stage-specific action',(tester) async{
+    final actions=<String>[];
+    final batch={'state':'prepared','next_stage':'advance','rows':[
+      {'stage':'advance','status':'validated','invoice_number':'ERP-MAP-A','net_fils':300000,'vat_fils':15000,'total_fils':315000},
+    ]};
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
+      companyId:1,loader:(id) async=>[],connectionCall:(id,action) async{
+        actions.add(action);
+        if(action=='status')return {'configured':true,'state':'authorized','invoice_permission':true,'contract':batch};
+        return {'operation_status':'accepted','contract':{...batch,'next_stage':'progress'}};
+      },
+    )))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Submit advance test invoice'));
+    await tester.tap(find.text('Submit advance test invoice'));
+    await tester.pumpAndSettle();
+    expect(actions,['status']);
+    await tester.tap(find.text('Confirm test submission'));
+    await tester.pumpAndSettle();
+    expect(actions,['status','send_contract_advance']);
+    expect(find.text('Submit progress test invoice'),findsOneWidget);
+  });
 }

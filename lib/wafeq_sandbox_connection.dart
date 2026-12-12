@@ -22,6 +22,34 @@ class WafeqSandboxController extends ChangeNotifier {
   Map<String,dynamic>? validation,sample;
   String? sampleMessage;
   Map<String,dynamic>? fixtureResult;
+  Map<String,dynamic>? contract;
+  String? contractMessage;
+  String? get nextContract=>contract?['next_stage']?.toString();
+  bool get canPrepareContract=>canValidateFixtures&&contract?['state']=='not_prepared';
+  bool get canSendContract=>canValidateFixtures&&const ['advance','progress','final'].contains(nextContract);
+  bool get canTrackContract=>canProbe&&contract?['state']=='prepared'&&(contract?['rows'] as List? ?? []).any((r)=>r is Map&&r['status']=='accepted');
+  void readContract(Object? value){contract=value is Map?Map<String,dynamic>.from(value):null;}
+  Future<void> contractOperation(String action) async{
+    if(_disposed||!(action=='prepare_contract'?canPrepareContract:action=='track_contract'?canTrackContract:canSendContract&&action=='send_contract_$nextContract'))return;
+    busy=true;contractMessage=null;_changed();
+    try{
+      final result=await call(companyId,action);
+      if(!_disposed){
+        readContract(result['contract']);
+        contractMessage=switch(result['operation_status']){
+          'prepared'=>'Three validated test invoices saved.',
+          'accepted'=>'Test invoice accepted by Wafeq. Check its delivery and amount.',
+          'tracking_checked'=>'Read completed. Only returned provider totals are compared.',
+          'already_prepared'=>'Existing test batch retained.',
+          'validation_failed'=>'Wafeq refused validation. No invoices submitted.',
+          'permission_required'=>'Refresh the sandbox authorization.',
+          _=>'Review required. Refresh connection before taking further action.',
+        };
+      }
+    }catch(_){if(!_disposed){contract=null;contractMessage='Outcome unknown. Refresh connection; do not resubmit.';}}
+    finally{if(!_disposed){busy=false;_changed();}}
+  }
+
   bool get canValidateFixtures=>canProbe&&invoicePermission&&!upgradePending;
   Future<void> validateFixtures() async{
     if(!canValidateFixtures||_disposed)return;
@@ -81,10 +109,10 @@ class WafeqSandboxController extends ChangeNotifier {
   void _changed(){if(!_disposed)notifyListeners();}
   Future<void> refresh() async{
     if(busy||_disposed)return;
-    busy=true;message=null;apiStatus=null;checkedAt=null;validation=null;sample=null;sampleMessage=null;fixtureResult=null;_changed();
+    busy=true;message=null;apiStatus=null;checkedAt=null;validation=null;sample=null;sampleMessage=null;fixtureResult=null;contract=null;contractMessage=null;_changed();
     try{
       final result=await call(companyId,'status');
-      if(!_disposed){status=result;readSample(result['sample']);}
+      if(!_disposed){status=result;readSample(result['sample']);readContract(result['contract']);}
     }catch(_){if(!_disposed){status=null;message='Unable to verify sandbox connection. Retry.';}}
     finally{if(!_disposed){busy=false;_changed();}}
   }
@@ -354,6 +382,44 @@ class WafeqPercentageValidation extends StatelessWidget{
         const SizedBox(height:12),
         const Text('Amounts above are reconciled locally. Wafeq validation does not independently return totals. Provider amount reconciliation remains pending.'),
       ],
+      const Divider(height:32),
+      Text('Sandbox contract submission',style:Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height:8),
+      const Text('One saved fictional contract per company. Send each stage in order. Never sends your actual ERP invoices.'),
+      const SizedBox(height:12),
+      if(controller.canPrepareContract)FilledButton.icon(onPressed:()=>controller.contractOperation('prepare_contract'),icon:const Icon(Icons.save_outlined),label:const Text('Prepare 3 test invoices')),
+      if(controller.contract?['state']=='review_required')const Text('Batch needs review. Do not create replacement invoices.'),
+      if(controller.contract==null)const Text('Refresh connection to load the saved test batch.'),
+      if(controller.contract?['rows'] is List)for(final row in controller.contract!['rows'] as List)if(row is Map)...[
+        const Divider(height:24),
+        Text('${row['stage']} — ${row['status']}',style:const TextStyle(fontWeight:FontWeight.bold)),
+        SelectableText('${row['invoice_number']}'),
+        Text('Expected: ${amount(row['total_fils'])} (net ${amount(row['net_fils'])}, VAT ${amount(row['vat_fils'])})'),
+        if(row['document_id']!=null)SelectableText('Wafeq document: ${row['document_id']}'),
+        if(row['submission_status']!=null)Text('Initial submission: ${row['submission_status']}'),
+        if(row['delivery_status']!=null)Text('Simulated delivery: ${row['delivery_status']}'),
+        if(row['sandbox_tax_response']!=null)Text('Simulated tax response: ${row['sandbox_tax_response']}'),
+        if(row['observed_total_fils']!=null)Text('Wafeq total: ${amount(row['observed_total_fils'])}',style:const TextStyle(fontWeight:FontWeight.bold)),
+        Text(switch(row['amount_status']){
+          'total_matched'=>'Grand total matches. Net and VAT still need independent evidence.',
+          'mismatch'=>'AMOUNT MISMATCH — stop and review.',
+          'unavailable'=>'Provider total not available in verified response.',
+          _=>'Provider total not checked.',
+        }),
+      ],
+      const SizedBox(height:12),
+      Wrap(spacing:12,runSpacing:8,children:[
+        if(controller.canSendContract)FilledButton.icon(onPressed:() async{
+          final stage=controller.nextContract;
+          final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:Text('Submit ${stage??''} test invoice?'),content:const Text('Send only the saved fictional invoice to Wafeq sandbox. No real invoice or FTA report.'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Confirm test submission'))]));
+          if(ok==true&&stage==controller.nextContract)await controller.contractOperation('send_contract_$stage');
+        },icon:const Icon(Icons.send_outlined),label:Text('Submit ${controller.nextContract} test invoice')),
+        OutlinedButton.icon(onPressed:controller.canTrackContract?()=>controller.contractOperation('track_contract'):null,icon:const Icon(Icons.refresh),label:const Text('Check contract amounts and delivery')),
+        OutlinedButton(onPressed:controller.busy?null:controller.refresh,child:const Text('Reload test batch')),
+      ]),
+      if(controller.busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
+      if(controller.contractMessage!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(controller.contractMessage!)),
+
     ])));
   }
 }
