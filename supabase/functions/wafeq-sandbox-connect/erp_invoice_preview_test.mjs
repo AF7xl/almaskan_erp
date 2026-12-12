@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {buildErpInvoicePreview} from "./erp_invoice_preview.mjs";
+const family="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",quote="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const buyer={id:"cccccccc-cccc-4ccc-8ccc-cccccccccccc",name:"Test buyer",trn:"199000000200003",address:"Dubai",customer_type:"company"};
+const seller={legal_name:"Test seller",trn:"199000000100003",address:"Sharjah"};
+const p={street:"Test street",city:"Dubai",emirate:"DXB",tin:"1990000002"};
+const row=(id,number,pct,time,prior)=>({id,invoice_number:number,status:"issued",kind:"tax_invoice",billing_mode:"tax_percent",company_id:1,project_id:"project",family_id:family,quote_id:quote,subject:"Gypsum works",issued_at:time,supply_date:"2026-12-12",taxable_base_fils:1000000,installment_percent:pct,net_fils:pct*10000,vat_fils:pct*500,total_fils:pct*10500,prior_net_fils:prior,company_snapshot:seller,customer_snapshot:buyer,lines:[{description:"Gypsum",charge_fils:pct*10000,line_vat_fils:pct*500}]});
+const advance=row("a","A",30,"2026-12-12T06:00:00Z",0),progress=row("b","B",40,"2026-12-12T07:00:00Z",300000),final=row("c","C",30,"2026-12-12T08:00:00Z",700000);
+const ctx={history:[advance,progress,final],historyComplete:true,sellerProfile:{...p,tin:"1990000001"},buyerProfile:p,currentBuyer:buyer};
+test("actual financial converter shared; no preview ever authorizes sending",()=>{
+  const result=buildErpInvoicePreview(final,ctx);
+  assert.equal(result.status,"prepared_locally");
+  assert.equal(result.send_enabled,false);
+  assert.equal(result.total_fils,315000);
+  assert.equal(result.line.unit_price,3000);
+  assert.equal(result.suggested_stage,"final");
+  assert.equal(result.previous_net_fils,700000);
+  assert.equal(result.remaining_fils,0);
+  assert.deepEqual(result.references.map(r=>r.invoice_number),["A","B"]);
+  assert.ok(result.blockers.includes("prior_einvoice_confirmation"));
+});
+test("manual history, normal invoices, credits, wrong totals and mixed family cannot become approved",()=>{
+  const manual=buildErpInvoicePreview({...advance,quote_id:null},ctx);
+  assert.equal(manual.status,"prepared_locally");
+  assert.equal(manual.suggested_stage,null);
+  assert.ok(manual.blockers.includes("contract_history_review"));
+  for(const change of [{_einvoice_credited:true},{_einvoice_removed:true},{kind:"invoice"},{vat_fils:1},{installment_percent:99}])assert.equal(buildErpInvoicePreview({...advance,...change},ctx).status,"blocked");
+  const mixed=buildErpInvoicePreview(final,{...ctx,history:[{...advance,kind:"invoice"},progress,final]});
+  assert.ok(mixed.blockers.includes("contract_history_review"));
+  assert.equal(mixed.reference_count,0);
+  assert.ok(buildErpInvoicePreview(final,{...ctx,currentBuyer:{...buyer,address:"Changed"}}).blockers.includes("buyer_snapshot_review"));
+});
