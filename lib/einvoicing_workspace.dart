@@ -25,18 +25,54 @@ class EInvoicingWorkspace extends StatefulWidget {
 }
 class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   late Future<List<Map<String,dynamic>>> future;
+  late WafeqSandboxController connection;
+  int tab=0;
+  void setup(){
+    future=widget.loader(widget.companyId);
+    connection=WafeqSandboxController(companyId:widget.companyId,call:widget.connectionCall);
+    connection.refresh();
+  }
   @override
-  void initState(){super.initState();future=widget.loader(widget.companyId);}
+  void initState(){super.initState();setup();}
   @override
   void didUpdateWidget(covariant EInvoicingWorkspace oldWidget){
     super.didUpdateWidget(oldWidget);
-    if(oldWidget.companyId!=widget.companyId)future=widget.loader(widget.companyId);
+    if(oldWidget.companyId!=widget.companyId||oldWidget.connectionCall!=widget.connectionCall){
+      connection.dispose();
+      tab=0;
+      setup();
+    }else if(oldWidget.loader!=widget.loader){
+      future=widget.loader(widget.companyId);
+    }
   }
+  @override
+  void dispose(){connection.dispose();super.dispose();}
   void refresh()=>setState(()=>future=widget.loader(widget.companyId));
   Widget panel(Widget child)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:child));
   @override
-  Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    WafeqSandboxConnection(key:ValueKey('wafeq-${widget.companyId}'),companyId:widget.companyId,call:widget.connectionCall),
+  Widget build(BuildContext context)=>ListenableBuilder(listenable:connection,builder:(context,_)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    panel(Wrap(spacing:12,runSpacing:8,children:[
+      ChoiceChip(key:const ValueKey('einvoice-dashboard-tab'),avatar:const Icon(Icons.dashboard_outlined,size:18),label:const Text('Dashboard'),selected:tab==0,onSelected:(_)=>setState(()=>tab=0)),
+      ChoiceChip(key:const ValueKey('einvoice-connection-tab'),avatar:const Icon(Icons.link,size:18),label:const Text('ASP Connection'),selected:tab==1,onSelected:(_)=>setState(()=>tab=1)),
+    ])),
+    const SizedBox(height:12),
+    if(tab==1)WafeqSandboxConnection(controller:connection)
+    else ...[
+    panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Wrap(spacing:12,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
+        const Icon(Icons.link,color:ErpStyle.brand,size:26),
+        Text('Wafeq ASP',style:Theme.of(context).textTheme.titleLarge),
+        WafeqConnectionBadge(controller:connection),
+      ]),
+      const SizedBox(height:8),
+      const Text('Sandbox only • Invoice submission not enabled'),
+      const SizedBox(height:12),
+      Wrap(spacing:10,runSpacing:8,children:[
+        OutlinedButton.icon(onPressed:()=>setState(()=>tab=1),icon:const Icon(Icons.settings_outlined),label:const Text('Manage connection')),
+        OutlinedButton.icon(onPressed:connection.busy?null:connection.refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh status')),
+      ]),
+      if(connection.message!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(connection.message!)),
+    ])),
     const SizedBox(height:12),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
@@ -95,5 +131,6 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       SizedBox(height:8),
       Text('Incoming supplier invoices, electronic credit notes and delivery history will be enabled only after sandbox validation.'),
     ])),
-  ]);
+    ],
+  ]));
 }

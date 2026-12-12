@@ -42,4 +42,52 @@ void main(){
     expect(find.text('Read-only preparation'),findsOneWidget);
     expect(find.text('Submit'),findsNothing);
   });
+
+  testWidgets('dashboard and connection tabs share authorized status; no reconnect button after approval',(tester) async{
+    var calls=0;
+    Future<Map<String,dynamic>> status(int id,String action) async {
+      expect(id,1);
+      expect(action,'status');
+      calls++;
+      if(calls>1)throw StateError('offline');
+      return {'configured':true,'state':'authorized','tin':'1990000001'};
+    }
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
+      companyId:1,connectionCall:status,loader:(id) async=>[example()],
+    )))));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected (Sandbox)'),findsOneWidget);
+    expect(find.text('Test TIN: 1990000001'),findsNothing);
+    expect(find.text('Outgoing invoice readiness'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('einvoice-connection-tab')));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected (Sandbox)'),findsOneWidget);
+    expect(find.text('Test TIN: 1990000001'),findsOneWidget);
+    expect(find.text('Outgoing invoice readiness'),findsNothing);
+    expect(find.text('Connect Wafeq'),findsNothing);
+    expect(calls,1);
+    await tester.tap(find.text('Refresh connection'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected (Sandbox)'),findsNothing);
+    expect(find.text('Status unavailable'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('einvoice-dashboard-tab')));
+    await tester.pumpAndSettle();
+    expect(find.text('Status unavailable'),findsOneWidget);
+    expect(find.text('Outgoing invoice readiness'),findsOneWidget);
+    expect(calls,2);
+  });
+  testWidgets('changing company clears connection status',(tester) async{
+    Future<Map<String,dynamic>> status(int id,String action) async=>id==1
+      ?{'configured':true,'state':'authorized','tin':'1990000001'}
+      :{'configured':true,'state':'not_connected'};
+    Future<List<Map<String,dynamic>>> rows(int id) async=>[];
+    Widget page(int id)=>MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:id,connectionCall:status,loader:rows))));
+    await tester.pumpWidget(page(1));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected (Sandbox)'),findsOneWidget);
+    await tester.pumpWidget(page(2));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected (Sandbox)'),findsNothing);
+    expect(find.text('Not connected'),findsOneWidget);
+  });
 }
