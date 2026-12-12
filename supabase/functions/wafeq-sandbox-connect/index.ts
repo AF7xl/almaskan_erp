@@ -1,3 +1,4 @@
+import { objectValue, parseTracking } from "./tracking.ts";
 // Sandbox-only OAuth authorization. No financial API or token persistence.
 const AUTH="https://einvoicing.wafeq.com/sandbox/oauth/authorize";
 const TOKEN="https://einvoicing.wafeq.com/sandbox/oauth/token";
@@ -162,27 +163,6 @@ async function sendSample(row:Row|undefined,user:string,company:number){
     try{return await review(null);}catch{return {operation_status:"review_required"};}
   }
 }
-// Only allow known provider statuses. Never infer a completed delivery from HTTP 200.
-const deliveryStatuses=["queued","sending","retrying","sent","received_by_ap","forwarded","delivered_confirmed","rejected","failed","attention_required","not_applicable"];
-function objectValue(value:unknown):Record<string,unknown>|null{
-  return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
-}
-function parseTracking(value:unknown,sample:Sample,requireId=false){
-  const outer=objectValue(value);
-  if(!outer)return {reason:"unexpected_response"};
-  // Support an explicit document envelope as well as a flat response.
-  const result=objectValue(outer.document)??objectValue(outer.invoice)??objectValue(outer.data)??outer;
-  // invoice_id is historically also used for the human invoice number.
-  // Only treat it as a provider document ID if it has the inv_ prefix.
-  const ids=[result.document_id,result.id,result.invoice_id].filter(v=>typeof v==="string"&&v.startsWith("inv_"));
-  if((result.document_id!=null&&result.document_id!==sample.document_id)||ids.some(v=>v!==sample.document_id)||(result.invoice_number!=null&&result.invoice_number!==sample.invoice_number)||(result.source_id!=null&&result.source_id!==sample.invoice_number))return {reason:"identity_mismatch"};
-  if(requireId&&!ids.includes(sample.document_id))return {reason:"document_not_matched"};
-  const delivery=result.delivery_status,tdd=result.tdd_status;
-  if(typeof delivery!=="string"||!deliveryStatuses.includes(delivery))return {reason:"delivery_status_missing_or_unknown"};
-  // A missing tax status must remain unverified; never translate missing data into not_reported.
-  if(tdd!==null&&tdd!==undefined&&tdd!=="not_reported")return {reason:"unexpected_tax_status"};
-  return {reason:null,delivery_status:delivery,tdd_status:tdd==="not_reported"?"not_reported":null};
-}
 async function trackSample(row:Row|undefined,user:string,company:number){
   if(!permitted(row))return {operation_status:"permission_required"};
   const key=sandboxKey(),sample=await getSample(company);
@@ -200,10 +180,10 @@ async function trackSample(row:Row|undefined,user:string,company:number){
       await response.body?.cancel();
       if(response.status!==404)return unavailable("provider_http_error",response.status);
     }
-    if(parsed.reason==="identity_mismatch"||parsed.reason==="unexpected_tax_status")return unavailable(parsed.reason,response.status);
+    if(parsed.reason==="identity_mismatch")return unavailable(parsed.reason,response.status);
     // If detail is incomplete or temporarily missing, search a bounded outbound
     // page. Only an exact provider document ID can be selected.
-    if(parsed.reason!==null||parsed.tdd_status===null){
+    if(parsed.reason!==null){
       stage="list_lookup_failed";
       const list=await fetch("https://api.wafeq.com/ae/v1/invoices?direction=outbound&limit=50&offset=0",{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:providerHeaders(row,key)});
       if(list.status===200){
@@ -216,8 +196,8 @@ async function trackSample(row:Row|undefined,user:string,company:number){
           });
           if(matches.length===1){
             const fallback=parseTracking(matches[0],sample,true);
-            if(fallback.reason==="identity_mismatch"||fallback.reason==="unexpected_tax_status")return unavailable(fallback.reason,list.status);
-            if(fallback.reason===null&&(parsed.reason!==null||fallback.tdd_status!==null))parsed=fallback;
+            if(fallback.reason==="identity_mismatch")return unavailable(fallback.reason,list.status);
+            if(fallback.reason===null)parsed=fallback;
           }
           else if(matches.length>1)return unavailable("duplicate_document_match",list.status);
         }
@@ -230,7 +210,7 @@ async function trackSample(row:Row|undefined,user:string,company:number){
     const changed=await rest(SAMPLES,{company_id:"eq."+company,invoice_number:"eq."+sample.invoice_number,document_id:"eq."+sample.document_id,status:"eq.accepted",updated_at:"eq."+sample.updated_at},"PATCH",{delivery_status:parsed.delivery_status,tdd_status:parsed.tdd_status,updated_at:now()});
     const current=changed[0]??await getSample(company);
     if(!current||!matchesSample(row,current))return {operation_status:"permission_required"};
-    return {operation_status:"tracked",...(current.tdd_status===null?{tracking_reason:"tax_status_not_returned"}:{}),sample:publicSample(row,current)};
+    return {operation_status:"tracked",...(current.tdd_status===null?{tracking_reason:parsed.tax_reason??"tax_status_not_returned",...(parsed.observed_tax_status?{observed_tax_status:parsed.observed_tax_status}:{})}:{}),sample:publicSample(row,current)};
   }catch{return unavailable(stage);}
 }
 // Fixed synthetic sample. No caller-supplied payload and no ERP invoice lookup.

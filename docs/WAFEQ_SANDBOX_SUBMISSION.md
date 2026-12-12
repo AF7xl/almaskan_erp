@@ -5,3 +5,5 @@ Check delivery status reads only that accepted document from Wafeq. Shows delive
 References: https://wafeq-e-invoicing-asp.readme.io/docs/submit-a-document ; https://wafeq-e-invoicing-asp.readme.io/docs/track-a-document
 
 Tracking troubleshooting: the detail lookup now recognizes explicit document envelopes and known delivery states. When detail is missing/incomplete, a bounded outbound list lookup selects only the exact provider document ID. Conflicting document identities or unexpected sandbox reporting states fail closed. Missing tax status remains null, not inferred; safe HTTP/reason diagnostics are displayed. No resend, no provider response bodies or credentials exposed.
+
+Delivery and tax reporting are independent. A recognized delivery state for the exact document is saved even when Wafeq returns a tax status inconsistent with its documented sandbox behavior. Only an explicit not_reported is saved as verified tax status; otherwise null is persisted, with an unverified label and sanitized diagnostic for the current check. No changes to the accepted invoice or resend path. Parser tests: deno test supabase/functions/wafeq-sandbox-connect/tracking_test.ts.

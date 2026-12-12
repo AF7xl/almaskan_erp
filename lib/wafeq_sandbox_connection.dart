@@ -141,7 +141,7 @@ class WafeqSandboxController extends ChangeNotifier {
             'list_http_error'=>'Wafeq rejected the list lookup',
             'identity_mismatch'=>'Provider document identity does not match',
             'duplicate_document_match'=>'Multiple matches for the same document',
-            'unexpected_tax_status'=>'Unexpected sandbox tax status',
+            'unexpected_tax_status'=>'Delivery read successfully; provider tax status is inconsistent with sandbox. FTA status remains unverified',
             'delivery_status_missing_or_unknown'=>'Provider did not return a recognized delivery status',
             'document_lookup_failed'=>'Document not found in the provider lookup',
             'unexpected_response'=>'Unexpected provider response format',
@@ -155,6 +155,7 @@ class WafeqSandboxController extends ChangeNotifier {
           };
           final http=result['tracking_http_status'];
           if(reason!=null)sampleMessage='${sampleMessage??''}\n$reason${http is int?' (HTTP $http)':''}.';
+          if(result['tracking_reason']=='unexpected_tax_status'&&result['observed_tax_status'] is String)sampleMessage='${sampleMessage??''}\nProvider tax status: ${result['observed_tax_status']}.';
         }
         if(action=='send_sample'&&result['sample'] is! Map&&outcome!='setup_required'&&outcome!='permission_required')sample={...?sample,'status':'needs_review'};
       }
@@ -285,7 +286,8 @@ class WafeqSampleValidation extends StatelessWidget{
         if(controller.sample?['document_id']!=null)Text('Wafeq document: ${controller.sample?['document_id']}'),
         if(controller.sample?['submission_status']!=null)Text('Submission: ${controller.sample?['submission_status']}'),
         if(controller.sample?['delivery_status']!=null)Text('Simulated delivery: ${controller.sample?['delivery_status']}'),
-        if(controller.sample?['tdd_status']!=null)Text('FTA: ${controller.sample?['tdd_status']} (sandbox)'),
+        if(controller.sample?['tdd_status']!=null)Text('FTA: ${controller.sample?['tdd_status']} (sandbox)')
+        else if(controller.sample?['delivery_status']!=null)const Text('FTA status: unverified (sandbox)',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.w700)),
         if(controller.sample?['http_status']!=null)Text('Submission HTTP status: ${controller.sample?['http_status']}'),
         const SizedBox(height:10),
         Wrap(spacing:12,runSpacing:8,children:[

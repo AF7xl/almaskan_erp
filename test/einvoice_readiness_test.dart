@@ -212,4 +212,23 @@ void main(){
     expect(find.text('Accepted by Wafeq (Sandbox)'),findsOneWidget);
     expect(find.text('Submit sandbox invoice'),findsNothing);
   });
+
+  testWidgets('recognized delivery is visible even when tax status is unexpected',(tester) async{
+    final sample={'status':'accepted','invoice_number':'ERP-TEST-demo','document_id':'inv_demo','submission_status':'queued','delivery_status':'sent','tdd_status':null};
+    Future<Map<String,dynamic>> call(int id,String action) async{
+      if(action=='status')return {'configured':true,'state':'authorized','invoice_permission':true,'sample':sample};
+      expect(action,'track_sample');
+      return {'operation_status':'tracked','tracking_reason':'unexpected_tax_status','observed_tax_status':'pending','sample':sample};
+    }
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Check delivery status'));
+    await tester.tap(find.text('Check delivery status'));
+    await tester.pumpAndSettle();
+    expect(find.text('Simulated delivery: sent'),findsOneWidget);
+    expect(find.text('FTA status: unverified (sandbox)'),findsOneWidget);
+    expect(find.textContaining('Provider tax status: pending'),findsOneWidget);
+    expect(find.text('FTA: not_reported (sandbox)'),findsNothing);
+    expect(find.text('Submit sandbox invoice'),findsNothing);
+  });
 }
