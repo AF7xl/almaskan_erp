@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
+import 'private_document_viewer.dart';
 
 const projectFilesBucket = 'erp-project-files';
 const expenseFilesBucket = 'erp-expense-files';
@@ -112,6 +113,24 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
     }finally{if(mounted)setState(()=>busy=false);}
   }
   String displayName(String name)=>!assets&&name.length>37?name.substring(37):name;
+  Future<void> view(String name) async {
+    if(busy)return;
+    setState((){busy=true;message=null;});
+    try{
+      final file=assets?'${name.split('/')[1]}.png':displayName(name);
+      final ext=file.split('.').last.toLowerCase();
+      final bytes=await client.storage.from(bucket).download(assets?name:'$folder/$name');
+      if(!mounted)return;
+      if(bytes.isEmpty||bytes.length>(assets?2097152:6291456)||!validFileHeader(bytes,ext)){
+        throw const FormatException('Invalid or unsupported document.');
+      }
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PrivateDocumentViewer(
+        name:file,extension:ext,bytes:bytes,mimeType:_types[ext]!,
+      )));
+    }catch(_){
+      if(mounted)setState((){failed=true;message='Could not preview this file. Check access or try Download.';});
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
   Future<void> download(String name) async {
     if(busy)return;
     setState((){busy=true;message=null;});
@@ -148,6 +167,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       const SizedBox(height:14),
       Wrap(spacing:8,runSpacing:8,children:[
         FilledButton.icon(onPressed:busy?null:()=>confirmAsset(slot.key),icon:const Icon(Icons.upload_file,size:18),label:Text(uploaded?'Replace':'Upload')),
+        if(uploaded)OutlinedButton.icon(onPressed:busy?null:()=>view(currentAssets[slot.key]!),icon:const Icon(Icons.visibility_outlined,size:18),label:const Text('View')),
         if(uploaded)OutlinedButton.icon(onPressed:busy?null:()=>download(currentAssets[slot.key]!),icon:const Icon(Icons.download,size:18),label:const Text('Download')),
       ]),
     ]));
@@ -173,7 +193,10 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
         })else...[
           if(names.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:24),child:Column(children:[Icon(Icons.folder_open_outlined,size:44,color:ErpStyle.muted),SizedBox(height:12),Text('No files uploaded.')])),
           for(final name in names)...[
-            ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.description_outlined,color:ErpStyle.brand),title:Text(displayName(name)),subtitle:Text(name.split('.').last.toUpperCase()),trailing:IconButton(tooltip:'Download file',onPressed:busy?null:()=>download(name),icon:const Icon(Icons.download))),
+            ListTile(contentPadding:EdgeInsets.zero,leading:Icon(name.toLowerCase().endsWith('.pdf')?Icons.picture_as_pdf_outlined:Icons.image_outlined,color:ErpStyle.brand),title:Text(displayName(name)),subtitle:Text(name.split('.').last.toUpperCase()),onTap:busy?null:()=>view(name),trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+              IconButton(tooltip:'View file',onPressed:busy?null:()=>view(name),icon:const Icon(Icons.visibility_outlined)),
+              IconButton(tooltip:'Download file',onPressed:busy?null:()=>download(name),icon:const Icon(Icons.download)),
+            ])),
             const Divider(),
           ],
         ],

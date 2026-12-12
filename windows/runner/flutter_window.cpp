@@ -1,4 +1,5 @@
 #include "flutter_window.h"
+#include "private_pdf_preview.h"
 
 #include <optional>
 
@@ -25,6 +26,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  pdf_preview_ = std::make_unique<PrivatePdfPreviewChannel>(flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +42,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  pdf_preview_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

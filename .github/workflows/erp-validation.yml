@@ -32,7 +32,7 @@ jobs:
         if: always()
         run: flutter build web --release
   windows-release:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 40
     steps:
       - name: Checkout
