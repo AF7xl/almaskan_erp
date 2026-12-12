@@ -162,24 +162,76 @@ async function sendSample(row:Row|undefined,user:string,company:number){
     try{return await review(null);}catch{return {operation_status:"review_required"};}
   }
 }
+// Only allow known provider statuses. Never infer a completed delivery from HTTP 200.
+const deliveryStatuses=["queued","sending","retrying","sent","received_by_ap","forwarded","delivered_confirmed","rejected","failed","attention_required","not_applicable"];
+function objectValue(value:unknown):Record<string,unknown>|null{
+  return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
+}
+function parseTracking(value:unknown,sample:Sample,requireId=false){
+  const outer=objectValue(value);
+  if(!outer)return {reason:"unexpected_response"};
+  // Support an explicit document envelope as well as a flat response.
+  const result=objectValue(outer.document)??objectValue(outer.invoice)??objectValue(outer.data)??outer;
+  // invoice_id is historically also used for the human invoice number.
+  // Only treat it as a provider document ID if it has the inv_ prefix.
+  const ids=[result.document_id,result.id,result.invoice_id].filter(v=>typeof v==="string"&&v.startsWith("inv_"));
+  if((result.document_id!=null&&result.document_id!==sample.document_id)||ids.some(v=>v!==sample.document_id)||(result.invoice_number!=null&&result.invoice_number!==sample.invoice_number)||(result.source_id!=null&&result.source_id!==sample.invoice_number))return {reason:"identity_mismatch"};
+  if(requireId&&!ids.includes(sample.document_id))return {reason:"document_not_matched"};
+  const delivery=result.delivery_status,tdd=result.tdd_status;
+  if(typeof delivery!=="string"||!deliveryStatuses.includes(delivery))return {reason:"delivery_status_missing_or_unknown"};
+  // A missing tax status must remain unverified; never translate missing data into not_reported.
+  if(tdd!==null&&tdd!==undefined&&tdd!=="not_reported")return {reason:"unexpected_tax_status"};
+  return {reason:null,delivery_status:delivery,tdd_status:tdd==="not_reported"?"not_reported":null};
+}
 async function trackSample(row:Row|undefined,user:string,company:number){
   if(!permitted(row))return {operation_status:"permission_required"};
   const key=sandboxKey(),sample=await getSample(company);
   if(!key)return {operation_status:"setup_required"};
   if(!sample||!matchesSample(row,sample)||sample.status!=="accepted"||!sample.document_id)return {operation_status:"review_required"};
+  const unavailable=(reason:string,http?:number)=>({operation_status:"tracking_unavailable",tracking_reason:reason,...(http===undefined?{}:{tracking_http_status:http}),sample:publicSample(row,sample)});
+  let stage="provider_request_failed";
   try{
     const response=await fetch("https://api.wafeq.com/ae/v1/invoices/"+encodeURIComponent(sample.document_id),{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:providerHeaders(row,key)});
-    if(response.status!==200){await response.body?.cancel();return {operation_status:"tracking_unavailable",sample:publicSample(row,sample)};}
-    const result=await response.json();
-    const statuses=["queued","sending","retrying","sent","received_by_ap","forwarded","delivered_confirmed","rejected","failed","attention_required","not_applicable"];
-    if(!statuses.includes(result.delivery_status)||result.tdd_status!=="not_reported")return {operation_status:"tracking_unavailable",sample:publicSample(row,sample)};
-    // The GET is restricted to the exact accepted ID and taxpayer/grant.
-    // Reject contradictory identifiers if provided.
-    if((result.document_id!=null&&result.document_id!==sample.document_id)||(result.invoice_number!=null&&result.invoice_number!==sample.invoice_number)||(result.source_id!=null&&result.source_id!==sample.invoice_number))return {operation_status:"tracking_unavailable",sample:publicSample(row,sample)};
+    let parsed:ReturnType<typeof parseTracking>={reason:"document_lookup_failed"};
+    if(response.status===200){
+      stage="invalid_provider_json";
+      parsed=parseTracking(await response.json(),sample);
+    }else{
+      await response.body?.cancel();
+      if(response.status!==404)return unavailable("provider_http_error",response.status);
+    }
+    if(parsed.reason==="identity_mismatch"||parsed.reason==="unexpected_tax_status")return unavailable(parsed.reason,response.status);
+    // If detail is incomplete or temporarily missing, search a bounded outbound
+    // page. Only an exact provider document ID can be selected.
+    if(parsed.reason!==null||parsed.tdd_status===null){
+      stage="list_lookup_failed";
+      const list=await fetch("https://api.wafeq.com/ae/v1/invoices?direction=outbound&limit=50&offset=0",{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:providerHeaders(row,key)});
+      if(list.status===200){
+        const raw=await list.json(),obj=objectValue(raw),nested=objectValue(obj?.data);
+        const candidates=Array.isArray(raw)?raw:[obj?.items,obj?.invoices,obj?.results,obj?.data,nested?.items,nested?.invoices,nested?.results].find(Array.isArray);
+        if(Array.isArray(candidates)){
+          const matches=candidates.filter(v=>{
+            const entry=objectValue(v);
+            return entry!==null&&[entry.document_id,entry.id,entry.invoice_id].includes(sample.document_id);
+          });
+          if(matches.length===1){
+            const fallback=parseTracking(matches[0],sample,true);
+            if(fallback.reason==="identity_mismatch"||fallback.reason==="unexpected_tax_status")return unavailable(fallback.reason,list.status);
+            if(fallback.reason===null&&(parsed.reason!==null||fallback.tdd_status!==null))parsed=fallback;
+          }
+          else if(matches.length>1)return unavailable("duplicate_document_match",list.status);
+        }
+      }else{await list.body?.cancel();if(parsed.reason!==null)return unavailable("list_http_error",list.status);}
+    }
+    if(parsed.reason!==null||typeof parsed.delivery_status!=="string")return unavailable(parsed.reason??"delivery_status_missing_or_unknown",response.status);
+    stage="authorization_recheck_failed";
     if(!await activeAccess(user,company)||!matchesSample(await getRow(company),sample))return {operation_status:"permission_required"};
-    const changed=await rest(SAMPLES,{company_id:"eq."+company,invoice_number:"eq."+sample.invoice_number,document_id:"eq."+sample.document_id,status:"eq.accepted",updated_at:"eq."+sample.updated_at},"PATCH",{delivery_status:result.delivery_status,tdd_status:result.tdd_status,updated_at:now()});
-    return {operation_status:"tracked",sample:publicSample(row,changed[0]??await getSample(company))};
-  }catch{return {operation_status:"tracking_unavailable",sample:publicSample(row,sample)};}
+    stage="status_save_failed";
+    const changed=await rest(SAMPLES,{company_id:"eq."+company,invoice_number:"eq."+sample.invoice_number,document_id:"eq."+sample.document_id,status:"eq.accepted",updated_at:"eq."+sample.updated_at},"PATCH",{delivery_status:parsed.delivery_status,tdd_status:parsed.tdd_status,updated_at:now()});
+    const current=changed[0]??await getSample(company);
+    if(!current||!matchesSample(row,current))return {operation_status:"permission_required"};
+    return {operation_status:"tracked",...(current.tdd_status===null?{tracking_reason:"tax_status_not_returned"}:{}),sample:publicSample(row,current)};
+  }catch{return unavailable(stage);}
 }
 // Fixed synthetic sample. No caller-supplied payload and no ERP invoice lookup.
 // Validation persists only the isolated test sample, never a financial record.

@@ -132,9 +132,30 @@ class WafeqSandboxController extends ChangeNotifier {
           'already_reserved'=>'This sample is already reserved or submitted; no new invoice was created.',
           'setup_required'=>'Sandbox API key setup required.',
           'permission_required'=>'Sandbox permission required. Refresh connection.',
-          'tracking_unavailable'=>'Delivery status could not be verified. Try checking again.',
+          'tracking_unavailable'=>'Delivery status could not be verified. The original submission is preserved.',
           _=>'Review required. Refresh connection and inspect Wafeq before resending.',
         };
+        if(action=='track_sample'){
+          final reason=switch(result['tracking_reason']){
+            'provider_http_error'=>'Wafeq rejected the document lookup',
+            'list_http_error'=>'Wafeq rejected the list lookup',
+            'identity_mismatch'=>'Provider document identity does not match',
+            'duplicate_document_match'=>'Multiple matches for the same document',
+            'unexpected_tax_status'=>'Unexpected sandbox tax status',
+            'delivery_status_missing_or_unknown'=>'Provider did not return a recognized delivery status',
+            'document_lookup_failed'=>'Document not found in the provider lookup',
+            'unexpected_response'=>'Unexpected provider response format',
+            'tax_status_not_returned'=>'Delivery read successfully; FTA status not returned',
+            'invalid_provider_json'=>'Provider response could not be decoded',
+            'provider_request_failed'=>'Provider request failed or timed out',
+            'list_lookup_failed'=>'Fallback lookup failed',
+            'authorization_recheck_failed'=>'Company authorization could not be rechecked',
+            'status_save_failed'=>'Delivery status could not be saved',
+            _=>null,
+          };
+          final http=result['tracking_http_status'];
+          if(reason!=null)sampleMessage='${sampleMessage??''}\n$reason${http is int?' (HTTP $http)':''}.';
+        }
         if(action=='send_sample'&&result['sample'] is! Map&&outcome!='setup_required'&&outcome!='permission_required')sample={...?sample,'status':'needs_review'};
       }
     }catch(_){if(!_disposed){

@@ -195,4 +195,21 @@ void main(){
     expect(find.text('Submission needs review — do not resend'),findsOneWidget);
     expect(find.text('Submit sandbox invoice'),findsNothing);
   });
+
+  testWidgets('tracking failure displays safe reason and never offers resubmission',(tester) async{
+    Future<Map<String,dynamic>> call(int id,String action) async{
+      final sample={'status':'accepted','invoice_number':'ERP-TEST-demo','document_id':'inv_demo','submission_status':'queued'};
+      if(action=='status')return {'configured':true,'state':'authorized','invoice_permission':true,'sample':sample};
+      expect(action,'track_sample');
+      return {'operation_status':'tracking_unavailable','tracking_reason':'provider_http_error','tracking_http_status':404,'sample':sample};
+    }
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Check delivery status'));
+    await tester.tap(find.text('Check delivery status'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Wafeq rejected the document lookup (HTTP 404)'),findsOneWidget);
+    expect(find.text('Accepted by Wafeq (Sandbox)'),findsOneWidget);
+    expect(find.text('Submit sandbox invoice'),findsNothing);
+  });
 }
