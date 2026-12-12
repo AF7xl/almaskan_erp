@@ -370,3 +370,9 @@ deny(lambda: request(xml_rpc, "POST", xml_unsafe, token=a))
 deny(lambda: request(xml_rpc, "POST", xml_unsafe))
 assert request(xml_rpc, "POST", xml_unsafe, admin=True)["status"] == "unavailable"
 print("WAFEQ_XML_VERIFIER_ACL_PASS")
+
+# The backend preparation service may read removal evidence but not change it.
+assert isinstance(rest("erp_record_removals", admin=True, query="select=record_id&company_id=eq.1&limit=1"), list)
+deny(lambda: rest("erp_record_removals", "PATCH", {"entity": "erp_invoices"}, admin=True, query="company_id=eq.1"))
+deny(lambda: rest("erp_record_removals", "DELETE", admin=True, query="company_id=eq.1"))
+print("EINVOICE_REMOVAL_EVIDENCE_READ_PASS")
