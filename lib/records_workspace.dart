@@ -291,7 +291,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       ])),
       const SizedBox(height:16),
       Wrap(spacing:10,runSpacing:10,children:[
-        if(!isRemoved(row)&&row['customer_type']=='company')OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Customer e-invoicing details'),content:SizedBox(width:740,child:SingleChildScrollView(child:EInvoicePartyProfile(companyId:companyId,customerId:row['id'] as String))),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))])),icon:const Icon(Icons.fact_check_outlined),label:const Text('E-invoicing details')),
+        if(!isRemoved(row)&&row['customer_type']=='company')OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Customer e-invoicing details'),content:SizedBox(width:740,child:SingleChildScrollView(child:EInvoicePartyProfile(companyId:companyId,customerId:row['id'] as String,existingTrn:row['trn']?.toString()??''))),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))])),icon:const Icon(Icons.fact_check_outlined),label:const Text('E-invoicing details')),
         OutlinedButton(onPressed:()=>setState(()=>activeTab='Statement'),child:const Text('View statement')),
         OutlinedButton(onPressed:()=>setState(()=>activeTab='Contacts'),child:const Text('View contacts')),
         OutlinedButton(onPressed:()=>setState(()=>activeTab='Projects'),child:const Text('View projects')),

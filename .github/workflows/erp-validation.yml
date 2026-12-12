@@ -16,6 +16,8 @@ jobs:
           persist-credentials: false
       - name: Wafeq sandbox OAuth unit tests
         run: python3 -m unittest discover -s scripts -p test_wafeq_sandbox_oauth.py
+      - name: E-invoice conversion fixture tests
+        run: node --test supabase/functions/wafeq-sandbox-connect/percentage_mapper_test.mjs
       - name: Install pinned Flutter SDK
         run: |
           git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"

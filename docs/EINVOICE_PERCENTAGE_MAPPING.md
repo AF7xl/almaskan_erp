@@ -1,0 +1,7 @@
+# Percentage tax invoice mapping foundation
+
+The pure conversion module is not wired to the network, ERP invoice review, or send endpoint. It handles the existing tax_percent PDF representation for an ordinary UAE VAT-registered standard-rated service only. Caller must supply verified scope, identity, due date and complete same-supply history; these are synthetic fixture confirmations today, not production evidence. TIN is suggested only from a correctly formatted ordinary VAT TRN. Tax groups, non-VAT, special scenarios, item-wise invoices, and general normal invoices remain blocked. No real company/customer information is sent. Existing profile form adds an explicit optional TIN suggestion.
+
+Money stays integer fils until the API unit price. ERP saved line allocations must reconcile with the tax invoice and base percentage. The mapper emits one service charge (E48) matching the existing tax invoice's lump-sum layout, not original contract quantities. Final/progress references are original invoice numbers/dates, and current billed net already excludes prior invoices; no second advance deduction. Wafeq calculates its own totals and seller identity. Next: validate these fixed synthetic fixtures via sandbox, verify returned provider amounts, and build an immutable server-verified transmission snapshot with idempotency. No production enablement.
+
+References: https://wafeq-e-invoicing-asp.readme.io/docs/submit-a-document ; https://tax.gov.ae/en/taxes/Vat/uae.einvoicing.aspx ; https://docs.peppol.eu/poac/ae/pint-ae/trn-invoice/codelist/UNECERec20/
