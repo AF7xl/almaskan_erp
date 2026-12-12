@@ -402,4 +402,26 @@ void main(){
     expect(actions,['status','send_contract_advance']);
     expect(find.text('Submit progress test invoice'),findsOneWidget);
   });
+
+  testWidgets('XML evidence is read separately without resubmitting invoices',(tester) async{
+    final actions=<String>[];
+    final accepted={'stage':'advance','status':'accepted','invoice_number':'ERP-MAP-A','net_fils':300000,'vat_fils':15000,'total_fils':315000,'xml_status':'pending','amount_status':'total_matched'};
+    final batch={'state':'prepared','next_stage':null,'rows':[accepted]};
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
+      companyId:1,loader:(id) async=>[],connectionCall:(id,action) async{
+        actions.add(action);
+        if(action=='status')return {'configured':true,'state':'authorized','invoice_permission':true,'contract':batch};
+        return {'operation_status':'xml_checked','contract':{...batch,'rows':[{...accepted,'xml_status':'matched','xml_result':{'status':'matched','net_fils':300000,'vat_fils':15000,'total_fils':315000,'reference_count':0,'checks':{'amounts':true}}}]}};
+      },
+    )))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Verify electronic invoice XML'));
+    await tester.tap(find.text('Verify electronic invoice XML'));
+    await tester.pumpAndSettle();
+    expect(actions,['status','verify_contract_xml']);
+    expect(find.text('XML verification: Matched'),findsOneWidget);
+    expect(find.text('XML net: AED 3000.00 • VAT: AED 150.00 • Total: AED 3150.00'),findsOneWidget);
+  });
 }

@@ -28,9 +28,10 @@ class WafeqSandboxController extends ChangeNotifier {
   bool get canPrepareContract=>canValidateFixtures&&contract?['state']=='not_prepared';
   bool get canSendContract=>canValidateFixtures&&const ['advance','progress','final'].contains(nextContract);
   bool get canTrackContract=>canProbe&&contract?['state']=='prepared'&&(contract?['rows'] as List? ?? []).any((r)=>r is Map&&r['status']=='accepted');
+  bool get canVerifyContractXml=>canTrackContract&&invoicePermission&&!upgradePending&&(contract?['rows'] as List? ?? []).any((r)=>r is Map&&r['status']=='accepted'&&!const ['matched','mismatch'].contains(r['xml_status']));
   void readContract(Object? value){contract=value is Map?Map<String,dynamic>.from(value):null;}
   Future<void> contractOperation(String action) async{
-    if(_disposed||!(action=='prepare_contract'?canPrepareContract:action=='track_contract'?canTrackContract:canSendContract&&action=='send_contract_$nextContract'))return;
+    if(_disposed||!(action=='prepare_contract'?canPrepareContract:action=='track_contract'?canTrackContract:action=='verify_contract_xml'?canVerifyContractXml:canSendContract&&action=='send_contract_$nextContract'))return;
     busy=true;contractMessage=null;_changed();
     try{
       final result=await call(companyId,action);
@@ -40,6 +41,7 @@ class WafeqSandboxController extends ChangeNotifier {
           'prepared'=>'Three validated test invoices saved.',
           'accepted'=>'Test invoice accepted by Wafeq. Check its delivery and amount.',
           'tracking_checked'=>'Read completed. Only returned provider totals are compared.',
+          'xml_checked'=>'XML verification checked. Review each saved result below.',
           'already_prepared'=>'Existing test batch retained.',
           'validation_failed'=>'Wafeq refused validation. No invoices submitted.',
           'permission_required'=>'Refresh the sandbox authorization.',
@@ -390,6 +392,8 @@ class WafeqPercentageValidation extends StatelessWidget{
       if(controller.canPrepareContract)FilledButton.icon(onPressed:()=>controller.contractOperation('prepare_contract'),icon:const Icon(Icons.save_outlined),label:const Text('Prepare 3 test invoices')),
       if(controller.contract?['state']=='review_required')const Text('Batch needs review. Do not create replacement invoices.'),
       if(controller.contract==null)const Text('Refresh connection to load the saved test batch.'),
+      if(controller.contract?['rows'] is List && (controller.contract!['rows'] as List).length==3 && (controller.contract!['rows'] as List).every((r)=>r is Map&&r['xml_status']=='matched'))
+        const Text('All 3 electronic invoice XML checks matched',style:TextStyle(fontWeight:FontWeight.bold,color:Color(0xFF167548))),
       if(controller.contract?['rows'] is List)for(final row in controller.contract!['rows'] as List)if(row is Map)...[
         const Divider(height:24),
         Text('${row['stage']} — ${row['status']}',style:const TextStyle(fontWeight:FontWeight.bold)),
@@ -401,11 +405,31 @@ class WafeqPercentageValidation extends StatelessWidget{
         if(row['sandbox_tax_response']!=null)Text('Simulated tax response: ${row['sandbox_tax_response']}'),
         if(row['observed_total_fils']!=null)Text('Wafeq total: ${amount(row['observed_total_fils'])}',style:const TextStyle(fontWeight:FontWeight.bold)),
         Text(switch(row['amount_status']){
-          'total_matched'=>'Grand total matches. Net and VAT still need independent evidence.',
+          'total_matched'=>row['xml_status']=='matched'?'Grand total and XML verification matched.':'Grand total matches. Net and VAT still need independent evidence.',
           'mismatch'=>'AMOUNT MISMATCH — stop and review.',
           'unavailable'=>'Provider total not available in verified response.',
           _=>'Provider total not checked.',
         }),
+        if(row['status']=='accepted')...[
+          const SizedBox(height:8),
+          Text(switch(row['xml_status']){
+            'matched'=>'XML verification: Matched',
+            'mismatch'=>'XML verification: Mismatch — review required',
+            'unavailable'=>'XML verification: Unavailable',
+            _=>'XML verification: Pending',
+          },style:TextStyle(fontWeight:FontWeight.bold,color:row['xml_status']=='matched'?const Color(0xFF167548):const Color(0xFF996000))),
+          if(row['xml_result'] is Map)...[
+            if(row['xml_result']['net_fils']!=null)Text('XML net: ${amount(row['xml_result']['net_fils'])} • VAT: ${amount(row['xml_result']['vat_fils'])} • Total: ${amount(row['xml_result']['total_fils'])}'),
+            if(row['xml_result']['reference_count']!=null)Text('Previous invoice references: ${row['xml_result']['reference_count']}'),
+            if(row['xml_result']['checks'] is Map)Wrap(spacing:8,runSpacing:4,children:[
+              for(final entry in (row['xml_result']['checks'] as Map).entries)
+                Chip(avatar:Icon(entry.value==true?Icons.check_circle_outline:Icons.error_outline,size:16,color:entry.value==true?const Color(0xFF167548):const Color(0xFF996000)),label:Text(entry.key.toString().replaceAll('_',' '))),
+            ]),
+            if(row['xml_result']['reason']!=null)Text('Reason: ${row['xml_result']['reason']}'),
+            if(row['xml_result']['redirect_host']!=null)SelectableText('Download host needs verification: ${row['xml_result']['redirect_host']}'),
+            if(row['xml_sha256']!=null)SelectableText('XML fingerprint: ${row['xml_sha256']}',style:const TextStyle(fontSize:11)),
+          ],
+        ],
       ],
       const SizedBox(height:12),
       Wrap(spacing:12,runSpacing:8,children:[
@@ -415,6 +439,7 @@ class WafeqPercentageValidation extends StatelessWidget{
           if(ok==true&&stage==controller.nextContract)await controller.contractOperation('send_contract_$stage');
         },icon:const Icon(Icons.send_outlined),label:Text('Submit ${controller.nextContract} test invoice')),
         OutlinedButton.icon(onPressed:controller.canTrackContract?()=>controller.contractOperation('track_contract'):null,icon:const Icon(Icons.refresh),label:const Text('Check contract amounts and delivery')),
+        OutlinedButton.icon(onPressed:controller.canVerifyContractXml?()=>controller.contractOperation('verify_contract_xml'):null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Verify electronic invoice XML')),
         OutlinedButton(onPressed:controller.busy?null:controller.refresh,child:const Text('Reload test batch')),
       ]),
       if(controller.busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),

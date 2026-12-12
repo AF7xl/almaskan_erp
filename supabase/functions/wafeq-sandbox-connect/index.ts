@@ -295,19 +295,93 @@ async function validatePercentageFixtures(row:Row|undefined,user:string,company:
 }
 // Independent synthetic batch. At most three documents per company.
 const CONTRACT="erp_wafeq_contract_samples";
-type ContractSample=Sample&{batch_id:string;stage:string;net_fils:number;vat_fils:number;total_fils:number;observed_total_fils:number|null;amount_status:string};
+type ContractSample=Sample&{batch_id:string;stage:string;net_fils:number;vat_fils:number;total_fils:number;observed_total_fils:number|null;amount_status:string;xml_status:string;xml_checked_at:string|null;xml_sha256:string|null;xml_result:Record<string,unknown>|null};
 async function contractRows(company:number):Promise<ContractSample[]>{
   return await rest(CONTRACT,{select:"*",company_id:"eq."+company,limit:"4"});
 }
 function contractPublic(row:Row|undefined,rows:ContractSample[]){
   if(rows.length===0)return {state:"not_prepared",rows:[],next_stage:null};
   if(rows.length!==3||!rows.every(s=>matchesSample(row,s))||new Set(rows.map(s=>s.batch_id)).size!==1)return {state:"review_required",rows:[],next_stage:null};
-  return {state:"prepared",next_stage:nextContractStage(rows),rows:["advance","progress","final"].map(stage=>rows.find(s=>s.stage===stage)).filter(s=>s!=null).map(s=>({...publicSample(row,s),stage:s!.stage,net_fils:s!.net_fils,vat_fils:s!.vat_fils,total_fils:s!.total_fils,observed_total_fils:s!.observed_total_fils,amount_status:s!.amount_status}))};
+  return {state:"prepared",next_stage:nextContractStage(rows),rows:["advance","progress","final"].map(stage=>rows.find(s=>s.stage===stage)).filter(s=>s!=null).map(s=>({...publicSample(row,s),stage:s!.stage,net_fils:s!.net_fils,vat_fils:s!.vat_fils,total_fils:s!.total_fils,observed_total_fils:s!.observed_total_fils,amount_status:s!.amount_status,xml_status:s!.xml_status,xml_checked_at:s!.xml_checked_at,xml_sha256:s!.xml_sha256,xml_result:s!.xml_result}))};
 }
 async function contractGrant(row:Row,user:string,company:number){
   if(!await activeAccess(user,company))return false;
   const current=await getRow(company);
   return permitted(current)&&current.attempt_id===row.attempt_id&&current.grant_id===row.grant_id&&current.taxpayer_id===row.taxpayer_id;
+}
+// Fetch only the registered sandbox document. Signed URL downloads never
+// receive the ASP key or grant headers; do not follow arbitrary redirects.
+type DownloadResult={ok:true;xml:string;sha256:string}|{ok:false;reason:string;http_status?:number;redirect_host?:string};
+async function downloadContractXml(row:Row,key:string,documentId:string):Promise<DownloadResult>{
+  if(!/^inv_[A-Za-z0-9_-]{1,100}$/.test(documentId))return {ok:false,reason:"invalid_document_id"};
+  try{
+    let response=await fetch("https://api.wafeq.com/ae/v1/invoices/"+encodeURIComponent(documentId)+"/xml",{
+      method:"GET",redirect:"manual",signal:AbortSignal.timeout(12000),
+      headers:{...providerHeaders(row,key),Accept:"application/xml, text/xml, application/octet-stream"},
+    });
+    if([301,302,303,307,308].includes(response.status)){
+      const location=response.headers.get("location");
+      await response.body?.cancel();
+      if(!location)return {ok:false,reason:"missing_download_location"};
+      let destination:URL;
+      try{destination=new URL(location,"https://api.wafeq.com");}catch{return {ok:false,reason:"invalid_download_location"};}
+      const host=destination.hostname.toLowerCase();
+      const approved=(Deno.env.get("WAFEQ_SANDBOX_XML_DOWNLOAD_HOST")??"").trim().toLowerCase();
+      if(destination.protocol!=="https:"||destination.username||destination.password||destination.port||!/^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(host))return {ok:false,reason:"unsafe_download_location"};
+      if(host!=="api.wafeq.com"&&(!approved||host!==approved))return {ok:false,reason:"redirect_host_review",redirect_host:host};
+      response=await fetch(destination,{method:"GET",redirect:"error",signal:AbortSignal.timeout(12000),headers:{Accept:"application/xml, text/xml, application/octet-stream"}});
+    }
+    if(response.status!==200){await response.body?.cancel();return {ok:false,reason:"xml_download_rejected",http_status:response.status};}
+    if(!response.body)return {ok:false,reason:"empty_xml"};
+    const limit=262144;
+    if(Number(response.headers.get("content-length")??0)>limit){await response.body.cancel();return {ok:false,reason:"xml_too_large"};}
+    const reader=response.body.getReader(),chunks:Uint8Array[]=[];
+    let size=0;
+    try{
+      while(true){
+        const chunk=await reader.read();
+        if(chunk.done)break;
+        size+=chunk.value.byteLength;
+        if(size>limit){await reader.cancel();return {ok:false,reason:"xml_too_large"};}
+        chunks.push(chunk.value);
+      }
+    }finally{reader.releaseLock();}
+    if(size===0)return {ok:false,reason:"empty_xml"};
+    const bytes=new Uint8Array(size);
+    let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+    const xml=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+    if(!xml.trimStart().startsWith("<")||/<!\s*(?:DOCTYPE|ENTITY)/i.test(xml))return {ok:false,reason:"invalid_or_unsafe_xml"};
+    return {ok:true,xml,sha256:hex(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)))};
+  }catch{return {ok:false,reason:"xml_download_unavailable"};}
+}
+async function verifyContractXml(row:Row,user:string,company:number,s:ContractSample){
+  if(s.status!=="accepted"||!s.document_id||s.xml_status==="matched"||s.xml_status==="mismatch")return;
+  if(!await contractGrant(row,user,company))return;
+  const key=sandboxKey();if(!key)return;
+  const downloaded=await downloadContractXml(row,key,s.document_id);
+  let evidence:Record<string,unknown>,sha:string|null=null;
+  if(!downloaded.ok){
+    evidence={status:"unavailable",reason:downloaded.reason,...(downloaded.http_status?{http_status:downloaded.http_status}:{}),...(downloaded.redirect_host?{redirect_host:downloaded.redirect_host}:{})};
+  }else{
+    sha=downloaded.sha256;
+    const payload=JSON.parse(s.payload);
+    const buyer=payload.customer?.id;
+    if(typeof buyer!=="string"||!/^0235:1[0-9]{9}$/.test(buyer)||!row.tin||payload.invoice_number!==s.invoice_number){
+      evidence={status:"unavailable",reason:"invalid_saved_fixture"};
+    }else{
+      const expected={invoice_number:s.invoice_number,issue_date:payload.issue_date,seller_tin:row.tin,seller_trn:row.tin+"00003",buyer_tin:buyer.slice(5),buyer_trn:payload.customer.vat_number,net_fils:s.net_fils,vat_fils:s.vat_fils,total_fils:s.total_fils,preceding_invoices:payload.preceding_invoices??[]};
+      try{
+        const response=await fetch(base+"/rest/v1/rpc/erp_verify_wafeq_contract_xml",{method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_xml:downloaded.xml,p_expected:expected})});
+        if(!response.ok){await response.body?.cancel();throw Error("verification failed");}
+        const v=await response.json();
+        if(!v||!["matched","mismatch","unavailable"].includes(v.status))throw Error("invalid verification response");
+        // Only bounded verification metadata returned by the internal verifier.
+        evidence=v;
+      }catch{evidence={status:"unavailable",reason:"xml_verifier_unavailable"};}
+    }
+  }
+  if(!await contractGrant(row,user,company))return;
+  await rest(CONTRACT,{company_id:"eq."+company,stage:"eq."+s.stage,batch_id:"eq."+s.batch_id,grant_id:"eq."+row.grant_id,document_id:"eq."+s.document_id,status:"eq.accepted",updated_at:"eq."+s.updated_at},"PATCH",{xml_status:evidence.status,xml_checked_at:now(),xml_sha256:sha,xml_result:evidence,updated_at:now()});
 }
 async function contractOperation(row:Row|undefined,user:string,company:number,action:string){
   if(!permitted(row)||!row.tin)return {operation_status:"permission_required"};
@@ -343,6 +417,10 @@ async function contractOperation(row:Row|undefined,user:string,company:number,ac
     return await result("prepared");
   }
   if(rows.length!==3||!rows.every(s=>matchesSample(row,s))||new Set(rows.map(s=>s.batch_id)).size!==1)return await result("review_required");
+  if(action==="verify_contract_xml"){
+    await Promise.all(rows.map(async s=>{try{await verifyContractXml(row,user,company,s);}catch{/* Retain prior evidence; retry only the read. */}}));
+    return await result("xml_checked");
+  }
   if(action.startsWith("send_contract_")){
     const stage=action.slice("send_contract_".length);
     if(nextContractStage(rows)!==stage)return await result("not_eligible");
@@ -452,14 +530,14 @@ Deno.serve(async(req:Request)=>{
     if(raw.length>1024)return json({error:"Invalid request"},400);
     const data=JSON.parse(raw);
     const company=data.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract"].includes(data.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     const existing=await getRow(company);
     if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company))}: {})});
     if(data.action==="upgrade")return await startUpgrade(existing,user);
     if(data.action==="validate_sample")return json(await validateSample(existing,user,company));
     if(data.action==="validate_percentage_fixtures")return json(await validatePercentageFixtures(existing,user,company));
-    if(["prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract"].includes(data.action))return json(await contractOperation(existing,user,company,data.action));
+    if(["prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml"].includes(data.action))return json(await contractOperation(existing,user,company,data.action));
     if(data.action==="send_sample")return json(await sendSample(existing,user,company));
     if(data.action==="track_sample")return json(await trackSample(existing,user,company));
     if(data.action==="probe")return json(await probe(existing,user,company));

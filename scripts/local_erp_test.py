@@ -361,3 +361,12 @@ for protected_path, expected in [(evidence, png), (asset, png), (path, pdf)]:
 request(file_path, "DELETE", token=a)
 deny(lambda: request(file_path, token=a, binary=True))
 print("PROJECT_FILE_DELETION_PASS")
+
+
+# The XML RPC is service-only, namespace-aware, and rejects DTDs.
+xml_rpc = "/rest/v1/rpc/erp_verify_wafeq_contract_xml"
+xml_unsafe = {"p_xml": '<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>', "p_expected": {}}
+deny(lambda: request(xml_rpc, "POST", xml_unsafe, token=a))
+deny(lambda: request(xml_rpc, "POST", xml_unsafe))
+assert request(xml_rpc, "POST", xml_unsafe, admin=True)["status"] == "unavailable"
+print("WAFEQ_XML_VERIFIER_ACL_PASS")
