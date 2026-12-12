@@ -325,3 +325,22 @@ for table in protected_tables:
     inaccessible(table, inactive)
 deny(lambda: request(asset, token=inactive, binary=True))
 print("RELEASE_SECURITY_AND_EXPENSE_CANCELLATION_PASS")
+
+# Delete a synthetic project attachment via the Storage API. Unauthorized
+# attempts may return an empty success response, so verify bytes remain.
+def try_delete(path, token):
+    try:
+        request(path, "DELETE", token=token)
+    except ApiError as exc:
+        assert exc.status in (400, 401, 403, 404, 409, 422), exc
+
+for token in (None, b, inactive):
+    try_delete(file_path, token)
+    assert request(file_path, token=a, binary=True) == png
+# Expense evidence, company asset snapshots and issued PDF archives stay protected.
+for protected_path, expected in [(evidence, png), (asset, png), (path, pdf)]:
+    try_delete(protected_path, a)
+    assert request(protected_path, token=a, binary=True) == expected
+request(file_path, "DELETE", token=a)
+deny(lambda: request(file_path, token=a, binary=True))
+print("PROJECT_FILE_DELETION_PASS")

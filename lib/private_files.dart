@@ -45,6 +45,19 @@ bool validFileHeader(Uint8List bytes,String extension) {
   };
 }
 
+/// Deletion is deliberately limited to ordinary project attachments.
+bool canDeletePrivateFile({String? projectId,String? expenseId})=>projectId!=null&&expenseId==null;
+
+Future<bool> confirmProjectFileDeletion(BuildContext context,String name) async =>
+  await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
+    title:const Text('Delete file?'),
+    content:Text('Permanently delete "$name" from this project? This cannot be undone.'),
+    actions:[
+      TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),
+      FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:()=>Navigator.pop(context,true),child:const Text('Delete permanently')),
+    ],
+  ))??false;
+
 class PrivateFilesPanel extends StatefulWidget {
   const PrivateFilesPanel({super.key,required this.companyId,this.projectId,this.expenseId}) : assert(projectId == null || expenseId == null);
   final int companyId;
@@ -131,6 +144,28 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       if(mounted)setState((){failed=true;message='Could not preview this file. Check access or try Download.';});
     }finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> deleteFile(String name) async {
+    if(busy||!ready||!canDeletePrivateFile(projectId:widget.projectId,expenseId:widget.expenseId)||!names.contains(name))return;
+    setState((){busy=true;message=null;});
+    try{
+      if(!await confirmProjectFileDeletion(context,displayName(name))||!mounted)return;
+      // Use Storage API to remove the object bytes as well as its metadata.
+      // An empty response (including a denied operation) is not success.
+      final removed=await client.storage.from(projectFilesBucket).remove(['$folder/$name']);
+      if(removed.isEmpty)throw StateError('Deletion not confirmed');
+      if(!mounted)return;
+      await load();
+      if(!mounted)return;
+      if(!ready||names.contains(name))throw StateError('Deletion not confirmed');
+      setState((){failed=false;message='File deleted.';});
+      actionFeedback(context,'File deleted successfully.');
+    }catch(_){
+      if(mounted){
+        await load();
+        if(mounted)setState((){failed=true;message='Could not confirm file deletion. Refresh and check the file list before retrying.';});
+      }
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
   Future<void> download(String name) async {
     if(busy)return;
     setState((){busy=true;message=null;});
@@ -196,6 +231,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
             ListTile(contentPadding:EdgeInsets.zero,leading:Icon(name.toLowerCase().endsWith('.pdf')?Icons.picture_as_pdf_outlined:Icons.image_outlined,color:ErpStyle.brand),title:Text(displayName(name)),subtitle:Text(name.split('.').last.toUpperCase()),onTap:busy?null:()=>view(name),trailing:Row(mainAxisSize:MainAxisSize.min,children:[
               IconButton(tooltip:'View file',onPressed:busy?null:()=>view(name),icon:const Icon(Icons.visibility_outlined)),
               IconButton(tooltip:'Download file',onPressed:busy?null:()=>download(name),icon:const Icon(Icons.download)),
+              if(canDeletePrivateFile(projectId:widget.projectId,expenseId:widget.expenseId))IconButton(tooltip:'Delete file',onPressed:busy?null:()=>deleteFile(name),color:Theme.of(context).colorScheme.error,icon:const Icon(Icons.delete_outline)),
             ])),
             const Divider(),
           ],
