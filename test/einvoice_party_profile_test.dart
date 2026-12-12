@@ -4,6 +4,9 @@ import 'package:almaskan_erp/einvoice_party_profile.dart';
 
 void main(){
   test('TIN and UAE structured address validation',(){
+    expect(suggestTinFromTrn('199000000100003'),'1990000001');
+    expect(suggestTinFromTrn('125784857485120'),isNull);
+    expect(suggestTinFromTrn(''),isNull);
     expect(partyFieldError('tin','1990000001'),isNull);
     expect(partyFieldError('tin',''),isNull);
     expect(partyFieldError('tin','123456789012345'),isNotNull);
