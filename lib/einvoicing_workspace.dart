@@ -114,15 +114,8 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       return Wrap(spacing:12,runSpacing:12,children:[for(final card in cards)SizedBox(width:width,child:card)]);
     });
   }
-  Widget table(List<String> headings,List<DataRow> rows)=>LayoutBuilder(builder:(context,c)=>SingleChildScrollView(
-    scrollDirection:Axis.horizontal,
-    child:ConstrainedBox(constraints:BoxConstraints(minWidth:c.maxWidth),child:DataTable(
-      headingRowColor:WidgetStatePropertyAll(ErpStyle.canvas),headingTextStyle:const TextStyle(color:ErpStyle.muted,fontWeight:FontWeight.w700,fontSize:12),
-      dataRowMinHeight:64,dataRowMaxHeight:80,columnSpacing:24,horizontalMargin:16,
-      columns:[for(final title in headings)DataColumn(label:Text(title))],rows:rows,
-    )),
-  ));
-  bool get hasSample=>connection.sample?['invoice_number']!=null;
+  Widget table(List<String> headings,List<DataRow> rows)=>_HorizontalInvoiceTable(headings:headings,rows:rows);
+
   void sampleDetails(){
     final sample=connection.sample;
     if(sample==null)return;
@@ -159,16 +152,16 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       const SizedBox(height:16),
       if(connection.busy&&s==null)const LinearProgressIndicator()
       else if(connection.status==null)const Text('Connection status unavailable. Refresh to load the register.')
-      else if(!hasSample)Text(state=='connection_changed'?'The saved sample belongs to a different authorization.':'No saved sandbox invoice available.')
+      else if(s==null||s['invoice_number']==null)Text(state=='connection_changed'?'The saved sample belongs to a different authorization.':'No saved sandbox invoice available.')
       else table(['Invoice no.','Counterparty','Saved date (UAE)','Total','Status','Delivery','Tax report','Actions'],[
         DataRow(cells:[
-          DataCell(SizedBox(width:180,child:Text(s!['invoice_number'].toString(),maxLines:2,overflow:TextOverflow.ellipsis)),onTap:sampleDetails),
+          DataCell(SizedBox(width:180,child:Text(s['invoice_number'].toString(),maxLines:2,overflow:TextOverflow.ellipsis)),onTap:sampleDetails),
           const DataCell(Text('Synthetic ERP Test Buyer')),
-          DataCell(Text(dateLabel(s?['validated_at']))),
+          DataCell(Text(dateLabel(s['validated_at']))),
           const DataCell(Text('1,050.00 AED')),
           DataCell(statusPill(pretty(docStatus),tone(docStatus))),
-          DataCell(statusPill(pretty(s?['delivery_status']),tone(s?['delivery_status']))),
-          DataCell(statusPill(tax,s?['sandbox_tax_response']=='reported'?const Color(0xFF167548):ErpStyle.muted)),
+          DataCell(statusPill(pretty(s['delivery_status']),tone(s['delivery_status']))),
+          DataCell(statusPill(tax,s['sandbox_tax_response']=='reported'?const Color(0xFF167548):ErpStyle.muted)),
           DataCell(TextButton(onPressed:sampleDetails,child:const Text('View details'))),
         ]),
       ]),
@@ -247,7 +240,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
       SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Invoice no. or customer',labelText:'Search'))),
-      SizedBox(width:190,child:DropdownButtonFormField<String>(value:filter,decoration:const InputDecoration(labelText:'Readiness status'),items:const [
+      SizedBox(width:190,child:DropdownButtonFormField<String>(key:ValueKey(filter),value:filter,decoration:const InputDecoration(labelText:'Readiness status'),items:const [
         DropdownMenuItem(value:'all',child:Text('All statuses')),
         DropdownMenuItem(value:'gaps',child:Text('Data gaps')),
         DropdownMenuItem(value:'basic',child:Text('Basic checks passed')),
@@ -308,4 +301,30 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     else if(tab==3)pending('Incoming invoices','Supplier invoice reception and review will be available after the inbound sandbox integration is verified.',Icons.inbox_outlined)
     else pending('Electronic credit notes','Credit note submission will be enabled after correction and reconciliation testing.',Icons.assignment_return_outlined),
   ]));
+}
+
+class _HorizontalInvoiceTable extends StatefulWidget{
+  const _HorizontalInvoiceTable({required this.headings,required this.rows});
+  final List<String> headings;
+  final List<DataRow> rows;
+  @override
+  State<_HorizontalInvoiceTable> createState()=>_HorizontalInvoiceTableState();
+}
+class _HorizontalInvoiceTableState extends State<_HorizontalInvoiceTable>{
+  final scroll=ScrollController();
+  @override
+  void dispose(){scroll.dispose();super.dispose();}
+  @override
+  Widget build(BuildContext context)=>LayoutBuilder(builder:(context,c)=>Scrollbar(
+    controller:scroll,thumbVisibility:true,
+    child:SingleChildScrollView(
+      controller:scroll,scrollDirection:Axis.horizontal,
+      padding:const EdgeInsets.only(bottom:10),
+      child:ConstrainedBox(constraints:BoxConstraints(minWidth:c.maxWidth),child:DataTable(
+        headingRowColor:const WidgetStatePropertyAll(ErpStyle.canvas),headingTextStyle:const TextStyle(color:ErpStyle.muted,fontWeight:FontWeight.w700,fontSize:12),
+        dataRowMinHeight:64,dataRowMaxHeight:80,columnSpacing:24,horizontalMargin:16,
+        columns:[for(final title in widget.headings)DataColumn(label:Text(title))],rows:widget.rows,
+      )),
+    ),
+  ));
 }

@@ -74,6 +74,7 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.text('Connected (Sandbox)'),findsNothing);
     expect(find.text('Status unavailable'),findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-dashboard-tab')));
     await tester.tap(find.byKey(const ValueKey('einvoice-dashboard-tab')));
     await tester.pumpAndSettle();
     expect(find.text('Status unavailable'),findsOneWidget);
@@ -114,6 +115,7 @@ void main(){
     await tester.tap(find.text('Test API access'));
     await tester.pumpAndSettle();
     expect(find.text('Read API verified'),findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-dashboard-tab')));
     await tester.tap(find.byKey(const ValueKey('einvoice-dashboard-tab')));
     await tester.pumpAndSettle();
     expect(find.text('Read API verified'),findsOneWidget);
