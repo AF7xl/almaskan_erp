@@ -6,6 +6,7 @@ import 'service_catalog.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_defaults.dart';
+import 'einvoice_party_profile.dart';
 
 const profileFields = <String,String>{
   'short_name':'Company display name', 'legal_name':'Legal company name',
@@ -26,7 +27,7 @@ String numberPreview(String kind,int year,int number) =>
 
 typedef ProfileLoader=Future<Map<String,dynamic>> Function(int companyId);
 typedef SequenceLoader=Future<List<Map<String,dynamic>>> Function(int companyId,int year);
-const settingsSections=['Company profile','Document numbering','Services & rates','Branding'];
+const settingsSections=['Company profile','Document numbering','Services & rates','Branding','E-invoicing details'];
 
 class CompanySettings extends StatefulWidget {
   const CompanySettings({super.key,required this.companyId,required this.onSaved,this.profileLoader,this.sequenceLoader});
@@ -207,6 +208,7 @@ class _CompanySettingsState extends State<CompanySettings> {
       if(section=='Company profile')profile()
       else if(section=='Document numbering')numbering()
       else if(section=='Services & rates')ServicesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId)
+      else if(section=='E-invoicing details')EInvoicePartyProfile(key:ValueKey('einvoice-${widget.companyId}'),companyId:widget.companyId)
       else PrivateFilesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId),
     ]);
   }

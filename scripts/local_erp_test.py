@@ -90,6 +90,21 @@ assert rest("erp_company", token=a)[0]["id"] == 1
 assert rest("erp_company", token=b)[0]["id"] == 2
 deny(lambda: rest("erp_customers", token=None))
 customer = insert("erp_customers", {"company_id": 1, "name": "CI synthetic customer"}, a)
+# Separate e-invoicing profile metadata, isolated from commercial records.
+cp = insert("erp_einvoice_company_profiles", {"company_id": 1, "tin": "1990000001", "street": "Synthetic Street", "city": "Sharjah", "emirate": "SHJ"}, a)
+bp = insert("erp_einvoice_customer_profiles", {"company_id": 1, "customer_id": customer["id"], "tin": "1990000002", "street": "Synthetic Buyer Street", "city": "Sharjah", "emirate": "SHJ"}, a)
+assert cp["revision"] == 1 and bp["revision"] == 1
+assert not rest("erp_einvoice_company_profiles", token=b)
+assert not rest("erp_einvoice_customer_profiles", token=b)
+deny(lambda: insert("erp_einvoice_customer_profiles", {"company_id": 2, "customer_id": customer["id"]}, b))
+deny(lambda: rest("erp_einvoice_company_profiles", "PATCH", {"company_id": 2}, a, query="company_id=eq.1"))
+deny(lambda: rest("erp_einvoice_company_profiles", "PATCH", {"tin": "123456789012345"}, a, query="company_id=eq.1"))
+deny(lambda: rest("erp_einvoice_customer_profiles", "PATCH", {"emirate": "INVALID"}, a, query="company_id=eq.1"))
+assert rest("erp_einvoice_customer_profiles", "PATCH", {"city": "Dubai"}, b, query="company_id=eq.1") == []
+updated_profile = rest("erp_einvoice_company_profiles", "PATCH", {"city": "Dubai", "revision": 2}, a, query="company_id=eq.1&revision=eq.1")
+assert len(updated_profile) == 1 and updated_profile[0]["revision"] == 2
+assert rest("erp_einvoice_company_profiles", "PATCH", {"city": "Ajman"}, a, query="company_id=eq.1&revision=eq.1") == []
+print("EINVOICE_PROFILE_SECURITY_PASS")
 project = insert("erp_projects", {"company_id": 1, "customer_id": customer["id"], "name": "CI synthetic project"}, a)
 assert not rest("erp_projects", token=b, query="id=eq." + project["id"])
 deny(lambda: insert("erp_projects", {"company_id": 2, "customer_id": customer["id"], "name": "Wrong company"}, b))
@@ -297,6 +312,7 @@ protected_tables = [
     "erp_allocations", "erp_expenses", "erp_project_material_costs",
     "erp_expense_history", "erp_services", "erp_record_removals",
     "erp_quote_cancellations", "erp_quote_unapprovals",
+    "erp_einvoice_company_profiles", "erp_einvoice_customer_profiles",
 ]
 for table in protected_tables:
     inaccessible(table, b)
