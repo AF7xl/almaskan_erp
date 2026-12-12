@@ -37,6 +37,8 @@ void main(){
       companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'not_connected'},loader:(id) async=>[example(),{...example(),'id':'foreign','company_id':2,'invoice_number':'FOREIGN-ONLY'}],
     )))));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
     expect(find.textContaining('TEST-01'),findsOneWidget);
     expect(find.textContaining('FOREIGN-ONLY'),findsNothing);
     expect(find.text('Read-only preparation'),findsOneWidget);
@@ -59,6 +61,7 @@ void main(){
     expect(find.text('Connected (Sandbox)'),findsOneWidget);
     expect(find.text('Test TIN: 1990000001'),findsNothing);
     expect(find.text('Outgoing invoice readiness'),findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.tap(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.pumpAndSettle();
     expect(find.text('Connected (Sandbox)'),findsOneWidget);
@@ -66,6 +69,7 @@ void main(){
     expect(find.text('Outgoing invoice readiness'),findsNothing);
     expect(find.text('Connect Wafeq'),findsNothing);
     expect(calls,1);
+    await tester.ensureVisible(find.text('Refresh connection'));
     await tester.tap(find.text('Refresh connection'));
     await tester.pumpAndSettle();
     expect(find.text('Connected (Sandbox)'),findsNothing);
@@ -103,6 +107,7 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
     expect(find.text('API access not tested'),findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.tap(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Test API access'));
@@ -112,6 +117,7 @@ void main(){
     await tester.tap(find.byKey(const ValueKey('einvoice-dashboard-tab')));
     await tester.pumpAndSettle();
     expect(find.text('Read API verified'),findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.tap(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Test API access'));
@@ -133,6 +139,8 @@ void main(){
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Validate sample invoice'));
     await tester.tap(find.text('Validate sample invoice'));
     await tester.pumpAndSettle();
@@ -142,7 +150,10 @@ void main(){
   testWidgets('read-only grant cannot validate a sample invoice',(tester) async{
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'authorized','invoice_permission':false},loader:(id) async=>[])))));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
     expect(find.text('Validate sample invoice'),findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.tap(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.pumpAndSettle();
     expect(find.text('Approve invoice permissions'),findsOneWidget);
@@ -158,6 +169,8 @@ void main(){
       return {'operation_status':'tracked','sample':{'status':'accepted','invoice_number':'ERP-TEST-demo','document_id':'inv_demo','submission_status':'queued','delivery_status':'sent','tdd_status':'not_reported'}};
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Submit sandbox invoice'));
     await tester.tap(find.text('Submit sandbox invoice'));
@@ -187,6 +200,8 @@ void main(){
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Submit sandbox invoice'));
     await tester.tap(find.text('Submit sandbox invoice'));
     await tester.pumpAndSettle();
@@ -205,6 +220,8 @@ void main(){
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Check delivery status'));
     await tester.tap(find.text('Check delivery status'));
     await tester.pumpAndSettle();
@@ -222,6 +239,8 @@ void main(){
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Check delivery status'));
     await tester.tap(find.text('Check delivery status'));
     await tester.pumpAndSettle();
@@ -236,11 +255,33 @@ void main(){
     final sample={'status':'accepted','invoice_number':'ERP-TEST-demo','document_id':'inv_demo','submission_status':'queued','provider_document_status':'delivered','delivery_status':'forwarded','sandbox_tax_response':'reported','tdd_status':null};
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'authorized','invoice_permission':true,'sample':sample},loader:(id) async=>[])))));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
     expect(find.text('Initial submission: queued'),findsOneWidget);
     expect(find.text('Wafeq document status: delivered'),findsOneWidget);
     expect(find.text('Tax report: Reported (simulated)'),findsOneWidget);
     expect(find.text('Real FTA reporting is disabled in sandbox.'),findsOneWidget);
     expect(find.text('FTA status: unverified (sandbox)'),findsNothing);
     expect(find.text('Submit sandbox invoice'),findsNothing);
+  });
+
+  testWidgets('outgoing register search filters ERP documents; future tabs do not claim working integrations',(tester) async{
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
+      companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'authorized','invoice_permission':true},
+      loader:(id) async=>[example(),{...example(),'id':'second','invoice_number':'OTHER-02'}],
+    )))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(TextField));
+    await tester.enterText(find.byType(TextField),'TEST-01');
+    await tester.pumpAndSettle();
+    expect(find.text('TEST-01'),findsOneWidget);
+    expect(find.text('OTHER-02'),findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-incoming-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-incoming-tab')));
+    await tester.pumpAndSettle();
+    expect(find.text('Not enabled yet'),findsOneWidget);
+    expect(find.text('Validate sample invoice'),findsNothing);
   });
 }

@@ -16,17 +16,22 @@ Future<List<Map<String,dynamic>>> loadEInvoiceReadiness(int companyId) async =>
     .order('issued_at',ascending:false).order('id').limit(100);
 
 class EInvoicingWorkspace extends StatefulWidget {
-  const EInvoicingWorkspace({super.key,required this.companyId,this.loader=loadEInvoiceReadiness,this.connectionCall=callSandboxConnection});
+  const EInvoicingWorkspace({super.key,required this.companyId,this.companyName='',this.loader=loadEInvoiceReadiness,this.connectionCall=callSandboxConnection});
   final int companyId;
+  final String companyName;
   final EInvoiceReadinessLoader loader;
   final SandboxConnectionCall connectionCall;
   @override
   State<EInvoicingWorkspace> createState()=>_EInvoicingWorkspaceState();
 }
+
 class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   late Future<List<Map<String,dynamic>>> future;
   late WafeqSandboxController connection;
+  final search=TextEditingController();
   int tab=0;
+  String filter='all';
+  DateTimeRange? dates;
   void setup(){
     future=widget.loader(widget.companyId);
     connection=WafeqSandboxController(companyId:widget.companyId,call:widget.connectionCall);
@@ -38,102 +43,269 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   void didUpdateWidget(covariant EInvoicingWorkspace oldWidget){
     super.didUpdateWidget(oldWidget);
     if(oldWidget.companyId!=widget.companyId||oldWidget.connectionCall!=widget.connectionCall){
-      connection.dispose();
-      tab=0;
-      setup();
-    }else if(oldWidget.loader!=widget.loader){
-      future=widget.loader(widget.companyId);
-    }
+      connection.dispose();tab=0;search.clear();filter='all';dates=null;setup();
+    }else if(oldWidget.loader!=widget.loader){future=widget.loader(widget.companyId);}
   }
   @override
-  void dispose(){connection.dispose();super.dispose();}
+  void dispose(){search.dispose();connection.dispose();super.dispose();}
   void refresh()=>setState(()=>future=widget.loader(widget.companyId));
+  void selectTab(int value)=>setState(()=>tab=value);
   Widget panel(Widget child)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:child));
-  @override
-  Widget build(BuildContext context)=>ListenableBuilder(listenable:connection,builder:(context,_)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    panel(Wrap(spacing:12,runSpacing:8,children:[
-      ChoiceChip(key:const ValueKey('einvoice-dashboard-tab'),avatar:const Icon(Icons.dashboard_outlined,size:18),label:const Text('Dashboard'),selected:tab==0,onSelected:(_)=>setState(()=>tab=0)),
-      ChoiceChip(key:const ValueKey('einvoice-connection-tab'),avatar:const Icon(Icons.link,size:18),label:const Text('ASP Connection'),selected:tab==1,onSelected:(_)=>setState(()=>tab=1)),
-    ])),
-    const SizedBox(height:12),
-    if(tab==1)WafeqSandboxConnection(controller:connection)
-    else ...[
+  Widget heading(String title,String subtitle)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(title,style:Theme.of(context).textTheme.titleLarge),
+    const SizedBox(height:5),
+    Text(subtitle,style:const TextStyle(color:ErpStyle.muted)),
+  ]);
+  Widget tabButton(int index,String label,IconData icon,String key)=>ChoiceChip(
+    key:ValueKey(key),avatar:Icon(icon,size:18),label:Text(label),selected:tab==index,
+    onSelected:(_)=>selectTab(index),
+  );
+  Widget statusPill(String value,Color color)=>Container(
+    padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
+    decoration:BoxDecoration(color:color.withValues(alpha:.09),borderRadius:BorderRadius.circular(6)),
+    child:Text(value,style:TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:color)),
+  );
+  String pretty(Object? v){
+    final s=v?.toString()??'';
+    if(s.isEmpty)return '—';
+    return s.split('_').map((p)=>p.isEmpty?p:p[0].toUpperCase()+p.substring(1)).join(' ');
+  }
+  Color tone(Object? value)=>switch(value){
+    'delivered'||'delivered_confirmed'||'reported'||'validated'=>const Color(0xFF167548),
+    'failed'||'rejected'=>const Color(0xFFB42318),
+    'needs_review'||'attention_required'||'connection_changed'=>const Color(0xFF996000),
+    'forwarded'||'sent'||'accepted'=>const Color(0xFF3455A4),
+    _=>ErpStyle.muted,
+  };
+  String dateLabel(Object? value){
+    final d=DateTime.tryParse(value?.toString()??'');
+    if(d==null)return '—';
+    final local=d.toUtc().add(const Duration(hours:4));
+    return '${local.year}-${local.month.toString().padLeft(2,'0')}-${local.day.toString().padLeft(2,'0')}';
+  }
+  String calendarLabel(DateTime d)=>'${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+  Widget metric(String title,String value,IconData icon,Color color)=>Container(
+    padding:const EdgeInsets.all(16),
+    decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(12)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Icon(icon,color:color,size:22),const SizedBox(height:12),
+      Text(value,style:Theme.of(context).textTheme.headlineMedium),
+      const SizedBox(height:4),Text(title,style:const TextStyle(color:ErpStyle.muted,fontSize:12)),
+    ]),
+  );
+  Widget metrics(){
+    final sample=connection.sample;
+    final known=connection.status!=null&&connection.state=='authorized'&&!connection.busy;
+    final valid=sample!=null&&const ['validated','submitting','accepted','needs_review'].contains(sample['status']);
+    final accepted=sample?['status']=='accepted';
+    final delivered=accepted&&sample?['provider_document_status']=='delivered';
+    final review=const ['needs_review','connection_changed','submitting'].contains(sample?['status'])||const ['failed','rejected','attention_required'].contains(sample?['delivery_status'])||sample?['provider_document_status']=='failed';
+    String count(bool v)=>known?(v?'1':'0'):'—';
+    final cards=[
+      metric('Saved test invoices',count(valid),Icons.receipt_long_outlined,ErpStyle.brand),
+      metric('Validated',count(valid),Icons.fact_check_outlined,const Color(0xFF3455A4)),
+      metric('Accepted',count(accepted),Icons.cloud_done_outlined,const Color(0xFF167548)),
+      metric('Provider delivered',count(delivered),Icons.local_shipping_outlined,const Color(0xFF167548)),
+      metric('Needs review',count(review),Icons.warning_amber_outlined,const Color(0xFF996000)),
+    ];
+    return LayoutBuilder(builder:(context,c){
+      final cols=c.maxWidth>=1000?5:c.maxWidth>=620?3:2;
+      final width=(c.maxWidth-(cols-1)*12)/cols;
+      return Wrap(spacing:12,runSpacing:12,children:[for(final card in cards)SizedBox(width:width,child:card)]);
+    });
+  }
+  Widget table(List<String> headings,List<DataRow> rows)=>LayoutBuilder(builder:(context,c)=>SingleChildScrollView(
+    scrollDirection:Axis.horizontal,
+    child:ConstrainedBox(constraints:BoxConstraints(minWidth:c.maxWidth),child:DataTable(
+      headingRowColor:WidgetStatePropertyAll(ErpStyle.canvas),headingTextStyle:const TextStyle(color:ErpStyle.muted,fontWeight:FontWeight.w700,fontSize:12),
+      dataRowMinHeight:64,dataRowMaxHeight:80,columnSpacing:24,horizontalMargin:16,
+      columns:[for(final title in headings)DataColumn(label:Text(title))],rows:rows,
+    )),
+  ));
+  bool get hasSample=>connection.sample?['invoice_number']!=null;
+  void sampleDetails(){
+    final sample=connection.sample;
+    if(sample==null)return;
+    showDialog<void>(context:context,builder:(context)=>AlertDialog(
+      title:const Text('Sandbox invoice details'),
+      content:SizedBox(width:540,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Synthetic ERP Test Buyer • AED 1,050.00',style:TextStyle(fontWeight:FontWeight.bold)),
+        const SizedBox(height:12),
+        SelectableText('Invoice: ${sample['invoice_number']}'),
+        SelectableText('Wafeq document: ${sample['document_id']??'Not assigned'}'),
+        const SizedBox(height:12),
+        Text('Initial acknowledgment: ${pretty(sample['submission_status'])}'),
+        Text('Latest document status: ${pretty(sample['provider_document_status'])}'),
+        Text('Delivery: ${pretty(sample['delivery_status'])}'),
+        Text('Tax response: ${sample['sandbox_tax_response']=='reported'?'Reported (simulated)':sample['tdd_status']=='not_reported'?'Not reported':'Unverified'}'),
+        const Divider(height:24),
+        const Text('Taxable amount: AED 1,000.00'),
+        const Text('VAT (5%): AED 50.00'),
+        const Text('Total: AED 1,050.00'),
+        const SizedBox(height:12),
+        const Text('Sandbox only. No real FTA reporting or financial posting.'),
+      ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
+    ));
+  }
+  Widget sandboxTable(){
+    final s=connection.sample;
+    final state=s?['status'];
+    final doc=s?['provider_document_status'];
+    final tax=s?['sandbox_tax_response']=='reported'?'Reported (simulated)':s?['tdd_status']=='not_reported'?'Not reported':state=='accepted'?'Unverified':'—';
+    final docStatus=doc??(state=='accepted'?s?['submission_status']:state);
+    return panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      heading(tab==0?'Recent sandbox activity':'Sandbox invoice register','Only the saved test invoice for the selected company.'),
+      const SizedBox(height:16),
+      if(connection.busy&&s==null)const LinearProgressIndicator()
+      else if(connection.status==null)const Text('Connection status unavailable. Refresh to load the register.')
+      else if(!hasSample)Text(state=='connection_changed'?'The saved sample belongs to a different authorization.':'No saved sandbox invoice available.')
+      else table(['Invoice no.','Counterparty','Saved date (UAE)','Total','Status','Delivery','Tax report','Actions'],[
+        DataRow(cells:[
+          DataCell(SizedBox(width:180,child:Text(s!['invoice_number'].toString(),maxLines:2,overflow:TextOverflow.ellipsis)),onTap:sampleDetails),
+          const DataCell(Text('Synthetic ERP Test Buyer')),
+          DataCell(Text(dateLabel(s?['validated_at']))),
+          const DataCell(Text('1,050.00 AED')),
+          DataCell(statusPill(pretty(docStatus),tone(docStatus))),
+          DataCell(statusPill(pretty(s?['delivery_status']),tone(s?['delivery_status']))),
+          DataCell(statusPill(tax,s?['sandbox_tax_response']=='reported'?const Color(0xFF167548):ErpStyle.muted)),
+          DataCell(TextButton(onPressed:sampleDetails,child:const Text('View details'))),
+        ]),
+      ]),
+      if(tab==0)...[
+        const SizedBox(height:12),
+        Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:()=>selectTab(2),icon:const Icon(Icons.arrow_forward),label:const Text('Open outgoing invoices'))),
+      ],
+    ]));
+  }
+  Widget overview()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Wrap(spacing:12,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
         const Icon(Icons.link,color:ErpStyle.brand,size:26),
         Text('Wafeq ASP',style:Theme.of(context).textTheme.titleLarge),
         WafeqConnectionBadge(controller:connection),
       ]),
-      const SizedBox(height:8),
-      const Text('Sandbox only • Production submission disabled'),
-      if(connection.state=='authorized')Text(connection.apiLabel,style:TextStyle(color:connection.apiVerified?const Color(0xFF167548):ErpStyle.muted,fontWeight:FontWeight.w700)),
+      const SizedBox(height:10),
+      if(widget.companyName.isNotEmpty)Text(widget.companyName,style:const TextStyle(fontWeight:FontWeight.bold)),
+      if(connection.state=='authorized')...[
+        Text(connection.invoicePermission?'Invoice permissions: Read + write':'Invoice permissions: Read only'),
+        Text(connection.apiLabel,style:TextStyle(color:connection.apiVerified?const Color(0xFF167548):ErpStyle.muted,fontWeight:FontWeight.w700)),
+      ],
+      if(connection.checkedAt!=null)Text('API check (UTC): ${connection.checkedAt}'),
       const SizedBox(height:12),
       Wrap(spacing:10,runSpacing:8,children:[
-        OutlinedButton.icon(onPressed:()=>setState(()=>tab=1),icon:const Icon(Icons.settings_outlined),label:const Text('Manage connection')),
+        OutlinedButton.icon(onPressed:()=>selectTab(1),icon:const Icon(Icons.settings_outlined),label:const Text('Manage connection')),
         OutlinedButton.icon(onPressed:connection.busy?null:connection.refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh status')),
       ]),
       if(connection.message!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(connection.message!)),
     ])),
     const SizedBox(height:12),
-    WafeqSampleValidation(controller:connection),
-    const SizedBox(height:12),
+    heading('Sandbox activity','Counts are for the selected company and our saved sandbox sample only.'),
+    const SizedBox(height:12),metrics(),const SizedBox(height:12),sandboxTable(),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        const Icon(Icons.shield_outlined,color:ErpStyle.brand,size:30),
-        Text('E-invoicing readiness',style:Theme.of(context).textTheme.titleLarge),
-        const Chip(label:Text('Read-only preparation')),
-      ]),
-      const SizedBox(height:8),
-      const Text('Wafeq is our first sandbox provider. No invoice data is sent outside the ERP by this readiness module.'),
+      heading('Outgoing invoice readiness','Review existing ERP invoices separately. Real invoice transmission is disabled.'),
       const SizedBox(height:12),
-      const Text('Production submission is disabled.'),
+      OutlinedButton(onPressed:()=>selectTab(2),child:const Text('Review issued ERP invoices')),
     ])),
+  ]);
+  Future<void> pickDates() async{
+    final now=DateTime.now();
+    final picked=await showDateRangePicker(context:context,firstDate:DateTime(2000),lastDate:DateTime(now.year+10),initialDateRange:dates);
+    if(mounted&&picked!=null)setState(()=>dates=picked);
+  }
+  bool match(EInvoiceReadiness r){
+    final q=search.text.trim().toLowerCase();
+    if(q.isNotEmpty&&!('${r.number} ${r.buyerName}'.toLowerCase().contains(q)))return false;
+    if(filter=='gaps'&&r.gaps.isEmpty||filter=='basic'&&r.gaps.isNotEmpty)return false;
+    final range=dates;
+    if(range!=null){
+      final dt=DateTime.tryParse(r.invoice['issued_at']?.toString()??'');
+      if(dt==null)return false;
+      final local=dt.toUtc().add(const Duration(hours:4));
+      final day=DateTime(local.year,local.month,local.day);
+      if(day.isBefore(range.start)||day.isAfter(range.end))return false;
+    }
+    return true;
+  }
+  void readinessDetails(EInvoiceReadiness row)=>showDialog<void>(context:context,builder:(context)=>AlertDialog(
+    title:Text(row.number),
+    content:SizedBox(width:560,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(row.buyerName),Text('AED ${docMoney(row.invoice['total_fils'])}'),
+      const Divider(height:24),const Text('Saved invoice data',style:TextStyle(fontWeight:FontWeight.bold)),
+      if(row.gaps.isEmpty)const Text('No gaps found in these preliminary checks.'),
+      for(final gap in row.gaps)Text('• $gap'),
+      const SizedBox(height:16),
+      const Text('Required before submission',style:TextStyle(fontWeight:FontWeight.bold)),
+      for(final review in row.reviews)Text('• $review'),
+    ]))),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
+  ));
+  Widget readiness()=>panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    heading('Outgoing invoice readiness','Latest 100 issued ERP documents only. Preliminary checks, not ASP validation or submission.'),
+    const SizedBox(height:12),
+    const Align(alignment:Alignment.centerLeft,child:Chip(label:Text('Read-only preparation'))),
+    const SizedBox(height:12),
+    Wrap(spacing:12,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
+      SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Invoice no. or customer',labelText:'Search'))),
+      SizedBox(width:190,child:DropdownButtonFormField<String>(value:filter,decoration:const InputDecoration(labelText:'Readiness status'),items:const [
+        DropdownMenuItem(value:'all',child:Text('All statuses')),
+        DropdownMenuItem(value:'gaps',child:Text('Data gaps')),
+        DropdownMenuItem(value:'basic',child:Text('Basic checks passed')),
+      ],onChanged:(v)=>setState(()=>filter=v??'all'))),
+      OutlinedButton.icon(onPressed:pickDates,icon:const Icon(Icons.date_range),label:Text(dates==null?'All dates':'${calendarLabel(dates!.start)} – ${calendarLabel(dates!.end)}')),
+      TextButton(onPressed:()=>setState((){search.clear();filter='all';dates=null;}),child:const Text('Reset filters')),
+      OutlinedButton.icon(onPressed:refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh checks')),
+    ]),
     const SizedBox(height:16),
-    panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,runSpacing:8,children:[
-        Text('Outgoing invoice readiness',style:Theme.of(context).textTheme.titleLarge),
-        OutlinedButton.icon(onPressed:refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh checks')),
-      ]),
-      const SizedBox(height:8),
-      const Text('Review the latest 100 issued documents from the selected company. This is a preliminary data check, not UAE compliance validation or submission history.'),
-      const SizedBox(height:12),
-      FutureBuilder<List<Map<String,dynamic>>>(future:future,builder:(context,state){
-        if(state.connectionState!=ConnectionState.done)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
-        if(state.hasError)return const Text('Unable to load issued invoices. Verify company access and retry.');
-        final rows=(state.data??[]).where((r)=>r['company_id']==widget.companyId&&r['status']=='issued').map(EInvoiceReadiness.new).toList();
-        if(rows.isEmpty)return const Text('No issued invoices found for this company.');
-        final needs=rows.where((r)=>r.gaps.isNotEmpty).length;
-        return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Wrap(spacing:8,runSpacing:8,children:[
-            Chip(label:Text('${rows.length} reviewed')),
-            Chip(label:Text('$needs with data gaps')),
-            const Chip(label:Text('All require scope review')),
+    FutureBuilder<List<Map<String,dynamic>>>(future:future,builder:(context,state){
+      if(state.connectionState!=ConnectionState.done)return const LinearProgressIndicator();
+      if(state.hasError)return const Text('Unable to load issued invoices. Verify company access and retry.');
+      final rows=(state.data??[]).where((r)=>r['company_id']==widget.companyId&&r['status']=='issued').map(EInvoiceReadiness.new).toList();
+      final visible=rows.where(match).toList();
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text('${visible.length} of ${rows.length} issued documents • All require scope review',style:const TextStyle(color:ErpStyle.muted)),
+        const SizedBox(height:10),
+        if(visible.isEmpty)Text(rows.isEmpty?'No issued invoices found for this company.':'No invoices match the filters.')
+        else table(['Invoice no.','Customer','Type','Issued date (UAE)','Total','Readiness','Actions'],[
+          for(final row in visible)DataRow(cells:[
+            DataCell(Text(row.number),onTap:()=>readinessDetails(row)),
+            DataCell(SizedBox(width:180,child:Text(row.buyerName,maxLines:2,overflow:TextOverflow.ellipsis))),
+            DataCell(Text(row.taxInvoice?'Tax invoice':'Invoice')),
+            DataCell(Text(dateLabel(row.invoice['issued_at']))),
+            DataCell(Text('AED ${docMoney(row.invoice['total_fils'])}')),
+            DataCell(statusPill(row.gaps.isEmpty?'Basic checks passed':'Data gaps found',row.gaps.isEmpty?const Color(0xFF3455A4):const Color(0xFF996000))),
+            DataCell(TextButton(onPressed:()=>readinessDetails(row),child:const Text('Review'))),
           ]),
-          const SizedBox(height:12),
-          for(final row in rows)ExpansionTile(
-            key:ValueKey(row.invoice['id']),
-            title:Text('${row.number}  •  ${row.buyerName}'),
-            subtitle:Text('${row.taxInvoice?'Tax invoice':'Invoice'} | AED ${docMoney(row.invoice['total_fils'])} | ${row.gaps.isEmpty?'Basic checks passed':'Data gaps found'}'),
-            childrenPadding:const EdgeInsets.fromLTRB(16,0,16,16),
-            expandedCrossAxisAlignment:CrossAxisAlignment.start,
-            children:[
-              const Text('Saved invoice data',style:TextStyle(fontWeight:FontWeight.bold)),
-              if(row.gaps.isEmpty)const Text('No gaps found in these preliminary checks.'),
-              for(final gap in row.gaps)Text('• $gap'),
-              const SizedBox(height:12),
-              const Text('Required before submission',style:TextStyle(fontWeight:FontWeight.bold)),
-              for(final review in row.reviews)Text('• $review'),
-            ],
-          ),
-        ]);
-      }),
+        ]),
+      ]);
+    }),
+  ]));
+  Widget pending(String title,String message,IconData icon)=>panel(Padding(padding:const EdgeInsets.symmetric(vertical:24),child:Column(children:[
+    Icon(icon,size:42,color:ErpStyle.muted),const SizedBox(height:16),
+    Text(title,style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:8),
+    const Text('Not enabled yet',style:TextStyle(fontWeight:FontWeight.bold,color:ErpStyle.muted)),
+    const SizedBox(height:10),Text(message,textAlign:TextAlign.center),
+  ])));
+  @override
+  Widget build(BuildContext context)=>ListenableBuilder(listenable:connection,builder:(context,_)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:const Color(0xFFFFF5DD),border:Border.all(color:const Color(0xFFE8C46C)),borderRadius:BorderRadius.circular(10)),
+      child:const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Icon(Icons.science_outlined,color:Color(0xFF996000)),SizedBox(width:10),
+        Expanded(child:Text('Sandbox — FTA reporting is simulated. No real invoice transmission or live billing.',style:TextStyle(color:Color(0xFF805000),fontWeight:FontWeight.w700))),
+      ])),
+    const SizedBox(height:12),
+    panel(Wrap(spacing:8,runSpacing:8,children:[
+      tabButton(0,'Overview',Icons.dashboard_outlined,'einvoice-dashboard-tab'),
+      tabButton(2,'Outgoing Invoices',Icons.receipt_long_outlined,'einvoice-outgoing-tab'),
+      tabButton(3,'Incoming Invoices',Icons.inbox_outlined,'einvoice-incoming-tab'),
+      tabButton(4,'Credit Notes',Icons.assignment_return_outlined,'einvoice-credit-tab'),
+      tabButton(1,'ASP Connection',Icons.link,'einvoice-connection-tab'),
     ])),
     const SizedBox(height:12),
-    panel(const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('Other e-invoicing workflows',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
-      SizedBox(height:8),
-      Text('Incoming supplier invoices and electronic credit notes are future milestones. Sandbox delivery status is shown on the saved sample.'),
-    ])),
-    ],
+    if(tab==0)overview()
+    else if(tab==1)WafeqSandboxConnection(controller:connection)
+    else if(tab==2)...[sandboxTable(),WafeqSampleValidation(controller:connection),const SizedBox(height:12),readiness()]
+    else if(tab==3)pending('Incoming invoices','Supplier invoice reception and review will be available after the inbound sandbox integration is verified.',Icons.inbox_outlined)
+    else pending('Electronic credit notes','Credit note submission will be enabled after correction and reconciliation testing.',Icons.assignment_return_outlined),
   ]));
 }

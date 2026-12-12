@@ -153,7 +153,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     ErpModule.settings=>'Manage company information, numbering and services.',
   };
   Widget moduleContent(){
-    if(selected==ErpModule.einvoicing)return EInvoicingWorkspace(key:ValueKey('$companyId-einvoicing'),companyId:companyId);
+    if(selected==ErpModule.einvoicing)return EInvoicingWorkspace(key:ValueKey('$companyId-einvoicing'),companyId:companyId,companyName:company['legal_name']?.toString()??'');
     if(selected==ErpModule.settings)return CompanySettings(key:ValueKey(companyId),companyId:companyId,onSaved:updateCompany);
     if(selected==ErpModule.projects||selected==ErpModule.customers)return RecordsWorkspace(key:ValueKey('$companyId-${selected.name}'),companyId:companyId,projectsMode:selected==ErpModule.projects,initialProjectId:initialProjectId,onOpenProject:(id)=>setState((){initialProjectId=id;selected=ErpModule.projects;}));
     if(selected==ErpModule.finance)return PaymentsWorkspace(key:ValueKey('$companyId-finance'),companyId:companyId);
