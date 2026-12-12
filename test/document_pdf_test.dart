@@ -45,6 +45,25 @@ void main(){
     expect(isPdfBytes(bytes),isTrue);
     expect(bytes.length,greaterThan(1000));
   });
+  test('spacious branded receipt with payment reference fits one A4 page',() async{
+    final image=base64Decode('iVBORw0KGgoAAAANSUhEUgAAABQAAAAPCAIAAABr+ngCAAAAGklEQVR4nGOcJmfEQC5gIlvnqOZRzaOasQMAbgcBBJkaGDAAAAAASUVORK5CYII=');
+    final assets=DocumentAssets(logo:pw.MemoryImage(image),stamp:pw.MemoryImage(image),signature:pw.MemoryImage(image));
+    final bytes=await buildReceiptVoucher({...snapshot,'receipt_number':'RV-26-01',
+      'received_date':'2026-12-09','amount_fils':1250000,'method':'bank_transfer',
+      'reference':'BANK-12345678','notes':'Payment received against the two listed invoices.',
+      'company_snapshot':{...company,'legal_name':'Synthetic Technical Services L.L.C.','address':'Industrial area, Sharjah, United Arab Emirates'},
+      'customer_snapshot':{...customer,'name':'Synthetic General Contracting LLC','address':'Business district, Dubai, United Arab Emirates','trn':'123456789012345'}},
+      [{'invoice_number':'INV-26-01','amount_fils':750000},{'invoice_number':'INV-26-02','amount_fils':450000}],assets:assets);
+    expect(isPdfBytes(bytes),isTrue);
+    expect(RegExp(r'/Type\s*/Page\b').allMatches(latin1.decode(bytes)).length,1);
+  });
+  test('receipt with no allocation and long allocation register render safely',() async{
+    final row=<String,dynamic>{...snapshot,'receipt_number':'RV-26-02','received_date':'2026-12-09','amount_fils':800000,'method':'cash'};
+    expect(isPdfBytes(await buildReceiptVoucher(row,[])),isTrue);
+    final long=await buildReceiptVoucher(row,[for(var i=1;i<=80;i++){'invoice_number':'INV-26-$i','amount_fils':10000}]);
+    expect(isPdfBytes(long),isTrue);
+    expect(RegExp(r'/Type\s*/Page\b').allMatches(latin1.decode(long)).length,greaterThan(1));
+  });
   test('full tax credit note renders real PDF bytes',() async{
     final bytes=await buildInvoiceCreditPdf({
       'credit_number':'INV-26-01-CN1','credit_date':'2026-12-09','reason':'Synthetic full cancellation',

@@ -40,7 +40,58 @@ pw.Widget _table(List<String> headers,List<List<String>> data,Map<int,pw.Alignme
 Future<void> saveReceiptVoucher(BuildContext context,Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines)=>exportArchivedPdf(context,receipt,'receipt',receipt['receipt_number'] as String,() async{
   final assets=await DocumentAssets.fromSnapshot(receipt['company_snapshot'] as Map);
   return buildReceiptVoucher(receipt,initialLines,assets:assets);
-});
+},allowUpdatedLayout:true);
+
+final _receiptInk=PdfColor.fromHex('#252A32');
+final _receiptMuted=PdfColor.fromHex('#68717B');
+final _receiptLine=PdfColor.fromHex('#DFE3E8');
+final _receiptTint=PdfColor.fromHex('#FAF1F1');
+
+pw.Widget _receiptLabel(String text)=>pw.Text(text,style:pw.TextStyle(fontSize:9,fontWeight:pw.FontWeight.bold,color:_receiptMuted,letterSpacing:.6));
+pw.Widget _receiptHeader(Map company,String number,DocumentAssets assets)=>pw.Column(
+  crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
+    pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+      pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+        if(assets.logo!=null)...[
+          pw.Image(assets.logo!,width:112,height:78,fit:pw.BoxFit.contain),
+          pw.SizedBox(height:8),
+        ],
+        pw.Text(_s(company,'legal_name'),style:pw.TextStyle(fontSize:12,fontWeight:pw.FontWeight.bold,color:_receiptInk)),
+        pw.SizedBox(height:5),
+        for(final k in ['address','trn','phone','email'])if(_s(company,k).trim().isNotEmpty)
+          pw.Padding(padding:const pw.EdgeInsets.only(bottom:2),child:pw.Text(k=='trn'?'TRN: ${_s(company,k)}':_s(company,k),style:pw.TextStyle(fontSize:9,color:_receiptMuted,lineSpacing:1))),
+      ])),
+      pw.SizedBox(width:24),
+      pw.SizedBox(width:180,child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.end,children:[
+        pw.Text('RECEIPT',style:pw.TextStyle(fontSize:25,fontWeight:pw.FontWeight.bold,color:documentPdfRed)),
+        pw.Text('VOUCHER',style:pw.TextStyle(fontSize:25,fontWeight:pw.FontWeight.bold,color:_receiptInk)),
+        pw.SizedBox(height:12),
+        _receiptLabel('RECEIPT NO.'),
+        pw.SizedBox(height:4),
+        pw.Text(number,style:pw.TextStyle(fontSize:12,fontWeight:pw.FontWeight.bold,color:_receiptInk),textAlign:pw.TextAlign.right),
+      ])),
+    ]),
+    pw.SizedBox(height:20),
+    pw.Container(height:2,color:documentPdfRed),
+  ],
+);
+pw.Widget _receiptMeta(String label,String value)=>pw.Padding(
+  padding:const pw.EdgeInsets.only(bottom:9),child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+    _receiptLabel(label),pw.SizedBox(height:3),
+    pw.Text(value,style:pw.TextStyle(fontSize:11,color:_receiptInk,lineSpacing:2)),
+  ]),
+);
+String _receiptMethod(String value)=>switch(value){
+  'cash'=>'Cash','bank_transfer'=>'Bank transfer','cheque'=>'Cheque','other'=>'Other',
+  _=>value.replaceAll('_',' '),
+};
+pw.Widget _receiptTotal(String label,int fils,{bool strong=false})=>pw.Padding(
+  padding:const pw.EdgeInsets.symmetric(vertical:5),child:pw.Row(children:[
+    pw.Expanded(child:pw.Text(label,style:pw.TextStyle(fontSize:10,color:_receiptMuted))),
+    pw.SizedBox(width:12),
+    pw.Text('AED ${_m(fils)}',style:pw.TextStyle(fontSize:11,fontWeight:strong?pw.FontWeight.bold:pw.FontWeight.normal,color:strong?documentPdfRed:_receiptInk)),
+  ]),
+);
 
 Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines,{DocumentAssets assets=const DocumentAssets()}) async{
   final pdf=await _document();
@@ -49,27 +100,88 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
   final number=_s(receipt,'receipt_number');
   final allocated=initialLines.fold<int>(0,(s,l)=>s+_f(l['amount_fils']));
   final amount=_f(receipt['amount_fils']);
-  pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.all(32),
-    header:(_)=>_header(company,'RECEIPT VOUCHER',number,assets:assets),
-    footer:(c)=>pw.Text('Page ${c.pageNumber} of ${c.pagesCount}'),
+  pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.fromLTRB(38,36,38,32),maxPages:200,
+    header:(c)=>c.pageNumber==1?_receiptHeader(company,number,assets):pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
+      pw.Text('RECEIPT VOUCHER  |  $number',style:pw.TextStyle(fontSize:10,fontWeight:pw.FontWeight.bold,color:_receiptInk)),
+      pw.Divider(color:_receiptLine),pw.SizedBox(height:8),
+    ]),
+    footer:(c)=>pw.Column(children:[
+      pw.Divider(color:_receiptLine),
+      pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[
+        pw.Text(number,style:pw.TextStyle(fontSize:8,color:_receiptMuted)),
+        pw.Text('Page ${c.pageNumber} of ${c.pagesCount}',style:pw.TextStyle(fontSize:8,color:_receiptMuted)),
+      ]),
+    ]),
     build:(_)=>[
-      pw.Text('Received from: ${_s(customer,'name')}'),
-      pw.Text('Date: ${_s(receipt,'received_date')}'),
-      pw.Text('Payment method: ${_s(receipt,'method').replaceAll('_',' ')}'),
-      if(_s(receipt,'reference').isNotEmpty)pw.Text('Payment reference: ${_s(receipt,'reference')}'),
-      pw.SizedBox(height:16),
-      pw.Container(padding:const pw.EdgeInsets.all(14),color:PdfColor.fromHex('#F5E9ED'),child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
-        pw.Text('Amount received'),pw.Text('AED ${_m(amount)}',style:pw.TextStyle(fontSize:22,fontWeight:pw.FontWeight.bold)),
-        pw.Text(amountWords(amount)),
-      ])),
-      pw.SizedBox(height:14),
-      pw.Text('Allocation at time of receipt',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),
-      if(initialLines.isEmpty)pw.Text('No invoice allocation at time of receipt.')
-      else _table(['Invoice reference','Allocated AED'],[for(final line in initialLines)[_s(line,'invoice_number'),_m(line['amount_fils'])]],{1:pw.Alignment.centerRight}),
-      pw.SizedBox(height:10),
-      pw.Text('Initially allocated: AED ${_m(allocated)}'),pw.Text('Initial unallocated credit: AED ${_m(amount-allocated)}'),
-      if(_s(receipt,'notes').isNotEmpty)pw.Text('Notes: ${_s(receipt,'notes')}'),
-      assets.signatureBlock(),pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[pw.Text('Received by'),pw.Text('Authorized signature')]),
+      pw.SizedBox(height:23),
+      pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+        pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+          _receiptLabel('RECEIVED FROM'),
+          pw.SizedBox(height:7),
+          pw.Text(_s(customer,'name'),style:pw.TextStyle(fontSize:15,fontWeight:pw.FontWeight.bold,color:_receiptInk,lineSpacing:2)),
+          if(_s(customer,'address').trim().isNotEmpty)pw.Padding(padding:const pw.EdgeInsets.only(top:5),child:pw.Text(_s(customer,'address'),style:pw.TextStyle(fontSize:10,color:_receiptMuted,lineSpacing:2))),
+          if(_s(customer,'trn').trim().isNotEmpty)pw.Padding(padding:const pw.EdgeInsets.only(top:4),child:pw.Text('TRN: ${_s(customer,'trn')}',style:pw.TextStyle(fontSize:10,color:_receiptMuted))),
+        ])),
+        pw.SizedBox(width:28),
+        pw.SizedBox(width:180,child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+          _receiptMeta('RECEIPT DATE',commercialDate(receipt['received_date'])),
+          _receiptMeta('PAYMENT METHOD',_receiptMethod(_s(receipt,'method'))),
+          if(_s(receipt,'reference').trim().isNotEmpty)_receiptMeta('PAYMENT REFERENCE',_s(receipt,'reference')),
+        ])),
+      ]),
+      pw.SizedBox(height:19),
+      pw.Container(
+        decoration:pw.BoxDecoration(color:_receiptTint,borderRadius:pw.BorderRadius.circular(8),border:pw.Border.all(color:PdfColor.fromHex('#EAD4D5'),width:.7)),
+        padding:const pw.EdgeInsets.symmetric(horizontal:20,vertical:17),
+        child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
+          _receiptLabel('TOTAL AMOUNT RECEIVED'),
+          pw.SizedBox(height:8),
+          pw.Text('AED ${_m(amount)}',style:pw.TextStyle(fontSize:30,fontWeight:pw.FontWeight.bold,color:documentPdfRed)),
+          pw.SizedBox(height:8),
+          pw.Text(amountWords(amount),style:pw.TextStyle(fontSize:11,color:_receiptInk,lineSpacing:3)),
+        ]),
+      ),
+      pw.SizedBox(height:26),
+      pw.Text('Payment allocation',style:pw.TextStyle(fontSize:14,fontWeight:pw.FontWeight.bold,color:_receiptInk)),
+      pw.SizedBox(height:4),
+      pw.Text('At the time of receipt',style:pw.TextStyle(fontSize:9,color:_receiptMuted)),
+      pw.SizedBox(height:11),
+      if(initialLines.isEmpty)
+        pw.Container(padding:const pw.EdgeInsets.all(12),decoration:pw.BoxDecoration(border:pw.Border.all(color:_receiptLine)),child:pw.Text('No invoice allocation at time of receipt.',style:pw.TextStyle(fontSize:10,color:_receiptMuted)))
+      else pw.TableHelper.fromTextArray(
+        headers:['Invoice number','Allocated amount (AED)'],
+        data:[for(final line in initialLines)[_s(line,'invoice_number'),_m(line['amount_fils'])]],
+        columnWidths:{0:const pw.FlexColumnWidth(2),1:const pw.FlexColumnWidth(1)},
+        headerDecoration:pw.BoxDecoration(color:documentPdfRed),
+        headerStyle:pw.TextStyle(fontSize:10,fontWeight:pw.FontWeight.bold,color:PdfColors.white),
+        headerAlignments:{0:pw.Alignment.centerLeft,1:pw.Alignment.centerRight},
+        cellStyle:pw.TextStyle(fontSize:11,color:_receiptInk),
+        cellAlignments:{0:pw.Alignment.centerLeft,1:pw.Alignment.centerRight},
+        cellPadding:const pw.EdgeInsets.symmetric(horizontal:12,vertical:10),
+        border:pw.TableBorder(horizontalInside:pw.BorderSide(color:_receiptLine,width:.6),bottom:pw.BorderSide(color:_receiptLine,width:.6)),
+      ),
+      pw.SizedBox(height:12),
+      pw.Align(alignment:pw.Alignment.centerRight,child:pw.SizedBox(width:320,child:pw.Column(children:[
+        _receiptTotal('Initially allocated',allocated),
+        _receiptTotal('Initial unallocated credit',amount-allocated,strong:true),
+      ]))),
+      if(_s(receipt,'notes').trim().isNotEmpty)...[
+        pw.SizedBox(height:18),_receiptLabel('NOTES'),pw.SizedBox(height:6),
+        pw.Text(_s(receipt,'notes'),style:pw.TextStyle(fontSize:10,color:_receiptInk,lineSpacing:3)),
+      ],
+      pw.SizedBox(height:25),
+      pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.end,children:[
+        pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+          pw.SizedBox(height:45),pw.Container(height:.7,color:_receiptLine),pw.SizedBox(height:8),
+          pw.Text('Received by',style:pw.TextStyle(fontSize:10,color:_receiptMuted)),
+        ])),
+        pw.SizedBox(width:55),
+        pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+          assets.signatureBlock(compact:true),pw.SizedBox(height:5),
+          pw.Container(height:.7,color:_receiptLine),pw.SizedBox(height:8),
+          pw.Text('Authorized signature',style:pw.TextStyle(fontSize:10,color:_receiptMuted)),
+        ])),
+      ]),
     ],
   ));
   return pdf.save();
