@@ -231,4 +231,16 @@ void main(){
     expect(find.text('FTA: not_reported (sandbox)'),findsNothing);
     expect(find.text('Submit sandbox invoice'),findsNothing);
   });
+
+  testWidgets('sandbox reported response is persisted as simulated, not real FTA reporting',(tester) async{
+    final sample={'status':'accepted','invoice_number':'ERP-TEST-demo','document_id':'inv_demo','submission_status':'queued','provider_document_status':'delivered','delivery_status':'forwarded','sandbox_tax_response':'reported','tdd_status':null};
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'authorized','invoice_permission':true,'sample':sample},loader:(id) async=>[])))));
+    await tester.pumpAndSettle();
+    expect(find.text('Initial submission: queued'),findsOneWidget);
+    expect(find.text('Wafeq document status: delivered'),findsOneWidget);
+    expect(find.text('Tax report: Reported (simulated)'),findsOneWidget);
+    expect(find.text('Real FTA reporting is disabled in sandbox.'),findsOneWidget);
+    expect(find.text('FTA status: unverified (sandbox)'),findsNothing);
+    expect(find.text('Submit sandbox invoice'),findsNothing);
+  });
 }

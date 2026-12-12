@@ -284,10 +284,13 @@ class WafeqSampleValidation extends StatelessWidget{
         Text(controller.sampleLabel,style:const TextStyle(fontWeight:FontWeight.bold)),
         if(controller.sample?['invoice_number']!=null)Text('Saved test invoice: ${controller.sample?['invoice_number']}'),
         if(controller.sample?['document_id']!=null)Text('Wafeq document: ${controller.sample?['document_id']}'),
-        if(controller.sample?['submission_status']!=null)Text('Submission: ${controller.sample?['submission_status']}'),
+        if(controller.sample?['submission_status']!=null)Text('Initial submission: ${controller.sample?['submission_status']}'),
+        if(controller.sample?['provider_document_status']!=null)Text('Wafeq document status: ${controller.sample?['provider_document_status']}'),
         if(controller.sample?['delivery_status']!=null)Text('Simulated delivery: ${controller.sample?['delivery_status']}'),
-        if(controller.sample?['tdd_status']!=null)Text('FTA: ${controller.sample?['tdd_status']} (sandbox)')
+        if(controller.sample?['sandbox_tax_response']=='reported')const Text('Tax report: Reported (simulated)',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.w700))
+        else if(controller.sample?['tdd_status']!=null)Text('FTA: ${controller.sample?['tdd_status']} (sandbox)')
         else if(controller.sample?['delivery_status']!=null)const Text('FTA status: unverified (sandbox)',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.w700)),
+        if(controller.sample?['delivery_status']!=null)const Text('Real FTA reporting is disabled in sandbox.'),
         if(controller.sample?['http_status']!=null)Text('Submission HTTP status: ${controller.sample?['http_status']}'),
         const SizedBox(height:10),
         Wrap(spacing:12,runSpacing:8,children:[

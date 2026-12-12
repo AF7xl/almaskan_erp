@@ -104,7 +104,7 @@ async function startUpgrade(row:Row|undefined,user:string){
   return json({authorization_url:url.toString()});
 }
 const SAMPLES="erp_wafeq_sandbox_samples";
-type Sample={company_id:number;connection_attempt_id:string;taxpayer_id:string;grant_id:string;invoice_number:string;idempotency_key:string;payload:string;status:string;document_id:string|null;submission_status:string|null;delivery_status:string|null;tdd_status:string|null;http_status:number|null;validated_at:string;updated_at:string};
+type Sample={company_id:number;connection_attempt_id:string;taxpayer_id:string;grant_id:string;invoice_number:string;idempotency_key:string;payload:string;status:string;document_id:string|null;submission_status:string|null;delivery_status:string|null;tdd_status:string|null;sandbox_tax_response:string|null;provider_document_status:string|null;http_status:number|null;validated_at:string;updated_at:string};
 async function getSample(company:number):Promise<Sample|undefined>{
   return (await rest(SAMPLES,{select:"*",company_id:"eq."+company,limit:"1"}))[0];
 }
@@ -114,7 +114,7 @@ function matchesSample(row:Row|undefined,sample:Sample|undefined):boolean{
 function publicSample(row:Row|undefined,sample:Sample|undefined){
   if(!sample)return null;
   if(!matchesSample(row,sample))return {status:"connection_changed"};
-  return {status:sample.status,invoice_number:sample.invoice_number,document_id:sample.document_id,submission_status:sample.submission_status,delivery_status:sample.delivery_status,tdd_status:sample.tdd_status,http_status:sample.http_status,validated_at:sample.validated_at,updated_at:sample.updated_at};
+  return {status:sample.status,invoice_number:sample.invoice_number,document_id:sample.document_id,submission_status:sample.submission_status,delivery_status:sample.delivery_status,tdd_status:sample.tdd_status,sandbox_tax_response:sample.sandbox_tax_response,provider_document_status:sample.provider_document_status,http_status:sample.http_status,validated_at:sample.validated_at,updated_at:sample.updated_at};
 }
 function validationFromSaved(row:Row,sample:Sample){
   if(!matchesSample(row,sample))return {validation_status:"permission_required",sample:publicSample(row,sample)};
@@ -207,10 +207,10 @@ async function trackSample(row:Row|undefined,user:string,company:number){
     stage="authorization_recheck_failed";
     if(!await activeAccess(user,company)||!matchesSample(await getRow(company),sample))return {operation_status:"permission_required"};
     stage="status_save_failed";
-    const changed=await rest(SAMPLES,{company_id:"eq."+company,invoice_number:"eq."+sample.invoice_number,document_id:"eq."+sample.document_id,status:"eq.accepted",updated_at:"eq."+sample.updated_at},"PATCH",{delivery_status:parsed.delivery_status,tdd_status:parsed.tdd_status,updated_at:now()});
+    const changed=await rest(SAMPLES,{company_id:"eq."+company,invoice_number:"eq."+sample.invoice_number,document_id:"eq."+sample.document_id,status:"eq.accepted",updated_at:"eq."+sample.updated_at},"PATCH",{delivery_status:parsed.delivery_status,tdd_status:parsed.tdd_status??null,sandbox_tax_response:parsed.sandbox_tax_response??null,provider_document_status:parsed.provider_document_status??null,updated_at:now()});
     const current=changed[0]??await getSample(company);
     if(!current||!matchesSample(row,current))return {operation_status:"permission_required"};
-    return {operation_status:"tracked",...(current.tdd_status===null?{tracking_reason:parsed.tax_reason??"tax_status_not_returned",...(parsed.observed_tax_status?{observed_tax_status:parsed.observed_tax_status}:{})}:{}),sample:publicSample(row,current)};
+    return {operation_status:"tracked",...(current.tdd_status===null&&current.sandbox_tax_response!=="reported"?{tracking_reason:parsed.tax_reason??"tax_status_not_returned",...(parsed.observed_tax_status?{observed_tax_status:parsed.observed_tax_status}:{})}:{}),sample:publicSample(row,current)};
   }catch{return unavailable(stage);}
 }
 // Fixed synthetic sample. No caller-supplied payload and no ERP invoice lookup.
