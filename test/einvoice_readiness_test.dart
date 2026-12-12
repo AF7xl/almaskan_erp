@@ -405,13 +405,13 @@ void main(){
 
   testWidgets('XML evidence is read separately without resubmitting invoices',(tester) async{
     final actions=<String>[];
-    final accepted={'stage':'advance','status':'accepted','invoice_number':'ERP-MAP-A','net_fils':300000,'vat_fils':15000,'total_fils':315000,'xml_status':'pending','amount_status':'total_matched'};
+    final accepted={'stage':'advance','status':'accepted','invoice_number':'ERP-MAP-A','net_fils':300000,'vat_fils':15000,'total_fils':315000,'xml_status':'mismatch','xml_result':{'checks':{'line':null}},'amount_status':'total_matched'};
     final batch={'state':'prepared','next_stage':null,'rows':[accepted]};
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
       companyId:1,loader:(id) async=>[],connectionCall:(id,action) async{
         actions.add(action);
         if(action=='status')return {'configured':true,'state':'authorized','invoice_permission':true,'contract':batch};
-        return {'operation_status':'xml_checked','contract':{...batch,'rows':[{...accepted,'xml_status':'matched','xml_result':{'status':'matched','net_fils':300000,'vat_fils':15000,'total_fils':315000,'reference_count':0,'checks':{'amounts':true}}}]}};
+        return {'operation_status':'xml_checked','contract':{...batch,'rows':[{...accepted,'xml_status':'matched','xml_result':{'status':'matched','verifier_version':2,'net_fils':300000,'vat_fils':15000,'total_fils':315000,'reference_count':0,'checks':{'amounts':true}}}]}};
       },
     )))));
     await tester.pumpAndSettle();

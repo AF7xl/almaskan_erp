@@ -28,7 +28,7 @@ class WafeqSandboxController extends ChangeNotifier {
   bool get canPrepareContract=>canValidateFixtures&&contract?['state']=='not_prepared';
   bool get canSendContract=>canValidateFixtures&&const ['advance','progress','final'].contains(nextContract);
   bool get canTrackContract=>canProbe&&contract?['state']=='prepared'&&(contract?['rows'] as List? ?? []).any((r)=>r is Map&&r['status']=='accepted');
-  bool get canVerifyContractXml=>canTrackContract&&invoicePermission&&!upgradePending&&(contract?['rows'] as List? ?? []).any((r)=>r is Map&&r['status']=='accepted'&&!const ['matched','mismatch'].contains(r['xml_status']));
+  bool get canVerifyContractXml=>canTrackContract&&invoicePermission&&!upgradePending&&(contract?['rows'] as List? ?? []).any((r)=>r is Map&&r['status']=='accepted'&&(!const ['matched','mismatch'].contains(r['xml_status'])||r['xml_result'] is! Map||r['xml_result']['verifier_version']!=2));
   void readContract(Object? value){contract=value is Map?Map<String,dynamic>.from(value):null;}
   Future<void> contractOperation(String action) async{
     if(_disposed||!(action=='prepare_contract'?canPrepareContract:action=='track_contract'?canTrackContract:action=='verify_contract_xml'?canVerifyContractXml:canSendContract&&action=='send_contract_$nextContract'))return;
@@ -425,6 +425,7 @@ class WafeqPercentageValidation extends StatelessWidget{
               for(final entry in (row['xml_result']['checks'] as Map).entries)
                 Chip(avatar:Icon(entry.value==true?Icons.check_circle_outline:Icons.error_outline,size:16,color:entry.value==true?const Color(0xFF167548):const Color(0xFF996000)),label:Text(entry.key.toString().replaceAll('_',' '))),
             ]),
+            if(row['xml_result']['line_values'] is Map)Text('XML line: quantity ${row['xml_result']['line_values']['quantity']??'—'} • unit ${row['xml_result']['line_values']['unit']??'—'} • price ${row['xml_result']['line_values']['price']??'—'} • VAT rate ${row['xml_result']['line_values']['vat_percent']??'—'}%'),
             if(row['xml_result']['reason']!=null)Text('Reason: ${row['xml_result']['reason']}'),
             if(row['xml_result']['redirect_host']!=null)SelectableText('Download host needs verification: ${row['xml_result']['redirect_host']}'),
             if(row['xml_sha256']!=null)SelectableText('XML fingerprint: ${row['xml_sha256']}',style:const TextStyle(fontSize:11)),

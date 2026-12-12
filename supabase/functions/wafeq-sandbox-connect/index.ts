@@ -355,7 +355,7 @@ async function downloadContractXml(row:Row,key:string,documentId:string):Promise
   }catch{return {ok:false,reason:"xml_download_unavailable"};}
 }
 async function verifyContractXml(row:Row,user:string,company:number,s:ContractSample){
-  if(s.status!=="accepted"||!s.document_id||s.xml_status==="matched"||s.xml_status==="mismatch")return;
+  if(s.status!=="accepted"||!s.document_id||(["matched","mismatch"].includes(s.xml_status)&&s.xml_result?.verifier_version===2))return;
   if(!await contractGrant(row,user,company))return;
   const key=sandboxKey();if(!key)return;
   const downloaded=await downloadContractXml(row,key,s.document_id);
@@ -381,6 +381,9 @@ async function verifyContractXml(row:Row,user:string,company:number,s:ContractSa
     }
   }
   if(!await contractGrant(row,user,company))return;
+  if(s.xml_sha256&&sha!==s.xml_sha256){return;}
+  if(["matched","mismatch"].includes(s.xml_status)&&evidence.status==="unavailable"){return;}
+  evidence={...evidence,verifier_version:2};
   await rest(CONTRACT,{company_id:"eq."+company,stage:"eq."+s.stage,batch_id:"eq."+s.batch_id,grant_id:"eq."+row.grant_id,document_id:"eq."+s.document_id,status:"eq.accepted",updated_at:"eq."+s.updated_at},"PATCH",{xml_status:evidence.status,xml_checked_at:now(),xml_sha256:sha,xml_result:evidence,updated_at:now()});
 }
 async function contractOperation(row:Row|undefined,user:string,company:number,action:string){
