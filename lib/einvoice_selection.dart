@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
 import 'einvoice_readiness.dart';
+import 'einvoice_conversion_panel.dart';
 import 'record_actions.dart';
 
 const eInvoiceFields='id,company_id,invoice_number,status,kind,billing_mode,issued_at,supply_date,company_snapshot,customer_snapshot,net_fils,vat_fils,total_fils,lines';
@@ -66,6 +67,10 @@ Future<void> showEInvoicePreparation(BuildContext context,List<EInvoiceReadiness
         const SizedBox(height:8),
         const Text('Before sending',style:TextStyle(fontWeight:FontWeight.bold)),
         for(final review in row.reviews)Text('• $review'),
+        if(row.taxInvoice&&row.invoice['company_id'] is int&&EInvoiceReadiness.field(row.invoice,'id').isNotEmpty)...[
+          const SizedBox(height:12),
+          EInvoiceConversionPanel(key:ValueKey(EInvoiceReadiness.field(row.invoice,'id')),companyId:row.invoice['company_id'] as int,invoiceId:EInvoiceReadiness.field(row.invoice,'id')),
+        ],
         const Divider(height:28),
       ],
       const Text('Next: verify electronic addresses, VAT treatment and the production taxpayer before enabling submission. No approval or invoice status has been changed.'),
