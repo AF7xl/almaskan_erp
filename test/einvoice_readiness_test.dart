@@ -147,4 +147,52 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.text('Approve invoice permissions'),findsOneWidget);
   });
+
+  testWidgets('saved sample submission requires confirmation and accepted sample cannot be resent',(tester) async{
+    var sends=0,tracks=0;
+    Future<Map<String,dynamic>> call(int id,String action) async{
+      expect(id,1);
+      if(action=='status')return {'configured':true,'state':'authorized','tin':'1990000001','invoice_permission':true,'upgrade_state':'none','sample':{'status':'validated','invoice_number':'ERP-TEST-demo'}};
+      if(action=='send_sample'){sends++;return {'operation_status':'accepted','sample':{'status':'accepted','invoice_number':'ERP-TEST-demo','document_id':'inv_demo','submission_status':'queued'}};}
+      expect(action,'track_sample');tracks++;
+      return {'operation_status':'tracked','sample':{'status':'accepted','invoice_number':'ERP-TEST-demo','document_id':'inv_demo','submission_status':'queued','delivery_status':'sent','tdd_status':'not_reported'}};
+    }
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Submit sandbox invoice'));
+    await tester.tap(find.text('Submit sandbox invoice'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(sends,0);
+    await tester.ensureVisible(find.text('Submit sandbox invoice'));
+    await tester.tap(find.text('Submit sandbox invoice'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm sandbox submission'));
+    await tester.pumpAndSettle();
+    expect(sends,1);
+    expect(find.text('Submit sandbox invoice'),findsNothing);
+    expect(find.text('Accepted by Wafeq (Sandbox)'),findsOneWidget);
+    await tester.ensureVisible(find.text('Check delivery status'));
+    await tester.tap(find.text('Check delivery status'));
+    await tester.pumpAndSettle();
+    expect(tracks,1);
+    expect(find.text('Simulated delivery: sent'),findsOneWidget);
+    expect(find.text('FTA: not_reported (sandbox)'),findsOneWidget);
+  });
+  testWidgets('uncertain sandbox result blocks resend until reconciliation',(tester) async{
+    Future<Map<String,dynamic>> call(int id,String action) async{
+      if(action=='status')return {'configured':true,'state':'authorized','invoice_permission':true,'sample':{'status':'validated','invoice_number':'ERP-TEST-demo'}};
+      throw StateError('connection lost');
+    }
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Submit sandbox invoice'));
+    await tester.tap(find.text('Submit sandbox invoice'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm sandbox submission'));
+    await tester.pumpAndSettle();
+    expect(find.text('Submission needs review — do not resend'),findsOneWidget);
+    expect(find.text('Submit sandbox invoice'),findsNothing);
+  });
 }

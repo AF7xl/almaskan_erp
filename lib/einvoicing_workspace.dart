@@ -65,7 +65,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
         WafeqConnectionBadge(controller:connection),
       ]),
       const SizedBox(height:8),
-      const Text('Sandbox only • Invoice submission not enabled'),
+      const Text('Sandbox only • Production submission disabled'),
       if(connection.state=='authorized')Text(connection.apiLabel,style:TextStyle(color:connection.apiVerified?const Color(0xFF167548):ErpStyle.muted,fontWeight:FontWeight.w700)),
       const SizedBox(height:12),
       Wrap(spacing:10,runSpacing:8,children:[
@@ -132,7 +132,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     panel(const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text('Other e-invoicing workflows',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
       SizedBox(height:8),
-      Text('Incoming supplier invoices, electronic credit notes and delivery history will be enabled only after sandbox validation.'),
+      Text('Incoming supplier invoices and electronic credit notes are future milestones. Sandbox delivery status is shown on the saved sample.'),
     ])),
     ],
   ]));

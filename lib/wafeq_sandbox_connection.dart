@@ -19,11 +19,24 @@ class WafeqSandboxController extends ChangeNotifier {
   bool busy=false, _disposed=false;
   String? message;
   String? apiStatus,checkedAt;
-  Map<String,dynamic>? validation;
+  Map<String,dynamic>? validation,sample;
+  String? sampleMessage;
+  String? get sampleState=>sample?['status']?.toString();
+  bool get canSend=>canProbe&&invoicePermission&&!upgradePending&&sampleState=='validated';
+  bool get canTrack=>canProbe&&invoicePermission&&!upgradePending&&sampleState=='accepted';
+  void readSample(Object? value){sample=value is Map?Map<String,dynamic>.from(value):null;}
+  String get sampleLabel=>switch(sampleState){
+    'validated'=>'Validated — ready for sandbox submission',
+    'submitting'=>'Submission reserved — check provider before retrying',
+    'accepted'=>'Accepted by Wafeq (Sandbox)',
+    'needs_review'=>'Submission needs review — do not resend',
+    'connection_changed'=>'Sample belongs to a different authorization',
+    _=>'No saved test invoice',
+  };
   bool get invoicePermission=>status?['invoice_permission']==true;
   bool get upgradePending=>const ['pending','exchanging'].contains(status?['upgrade_state']);
   bool get canUpgrade=>canProbe&&!invoicePermission&&!upgradePending;
-  bool get canValidate=>canProbe&&invoicePermission&&!upgradePending;
+  bool get canValidate=>canProbe&&invoicePermission&&!upgradePending&&sample==null;
   String get validationLabel=>switch(validation?['validation_status']){
     'validated'=>'Sample invoice validated',
     'invalid'=>'Sample invoice has validation errors',
@@ -59,10 +72,10 @@ class WafeqSandboxController extends ChangeNotifier {
   void _changed(){if(!_disposed)notifyListeners();}
   Future<void> refresh() async{
     if(busy||_disposed)return;
-    busy=true;message=null;apiStatus=null;checkedAt=null;validation=null;_changed();
+    busy=true;message=null;apiStatus=null;checkedAt=null;validation=null;sample=null;sampleMessage=null;_changed();
     try{
       final result=await call(companyId,'status');
-      if(!_disposed)status=result;
+      if(!_disposed){status=result;readSample(result['sample']);}
     }catch(_){if(!_disposed){status=null;message='Unable to verify sandbox connection. Retry.';}}
     finally{if(!_disposed){busy=false;_changed();}}
   }
@@ -101,8 +114,33 @@ class WafeqSandboxController extends ChangeNotifier {
     busy=true;message=null;validation=null;_changed();
     try{
       final result=await call(companyId,'validate_sample');
-      if(!_disposed)validation=result;
+      if(!_disposed){validation=result;readSample(result['sample']);}
     }catch(_){if(!_disposed)validation={'validation_status':'unavailable'};}
+    finally{if(!_disposed){busy=false;_changed();}}
+  }
+  Future<void> runSampleOperation(String action) async{
+    if(_disposed||!(action=='send_sample'?canSend:action=='track_sample'&&canTrack))return;
+    busy=true;sampleMessage=null;_changed();
+    try{
+      final result=await call(companyId,action);
+      if(!_disposed){
+        if(result['sample'] is Map)readSample(result['sample']);
+        final outcome=result['operation_status'];
+        sampleMessage=switch(outcome){
+          'accepted'=>'Wafeq accepted the test invoice. Check delivery separately.',
+          'tracked'=>'Sandbox delivery status refreshed.',
+          'already_reserved'=>'This sample is already reserved or submitted; no new invoice was created.',
+          'setup_required'=>'Sandbox API key setup required.',
+          'permission_required'=>'Sandbox permission required. Refresh connection.',
+          'tracking_unavailable'=>'Delivery status could not be verified. Try checking again.',
+          _=>'Review required. Refresh connection and inspect Wafeq before resending.',
+        };
+        if(action=='send_sample'&&result['sample'] is! Map&&outcome!='setup_required'&&outcome!='permission_required')sample={...?sample,'status':'needs_review'};
+      }
+    }catch(_){if(!_disposed){
+      if(action=='send_sample')sample={...?sample,'status':'needs_review'};
+      sampleMessage='Request result unknown. Refresh connection and inspect Wafeq before taking further action.';
+    }}
     finally{if(!_disposed){busy=false;_changed();}}
   }
   Future<void> connect() async{
@@ -189,7 +227,7 @@ class WafeqSandboxConnection extends StatelessWidget {
       if(controller.busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
       if(controller.message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(controller.message!)),
       const SizedBox(height:16),
-      const Text('Sandbox only. Production access, revocation and invoice submission are not enabled. Do not use real taxpayer or invoice data.'),
+      const Text('Sandbox only. Production access and revocation are not enabled. Do not use real taxpayer or invoice data.'),
     ])));
   }
 }
@@ -205,10 +243,10 @@ class WafeqSampleValidation extends StatelessWidget{
       const SizedBox(height:8),
       const Text('Synthetic gypsum installation • AED 1,000.00 + AED 50.00 VAT = AED 1,050.00'),
       const SizedBox(height:6),
-      const Text('Validation only. No invoice is saved, sent to a buyer or reported to the FTA.'),
+      const Text('Test data only. Validation saves a separate sandbox sample; submission requires confirmation. No real invoice or FTA report.'),
       const SizedBox(height:12),
       if(!controller.invoicePermission)Text(controller.upgradePending?'Invoice permission approval is pending. Refresh connection after approval.':'Approve invoice permissions in ASP Connection first.'),
-      if(controller.invoicePermission)FilledButton.icon(onPressed:controller.canValidate?controller.validateSample:null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Validate sample invoice')),
+      if(controller.invoicePermission&&controller.sample==null)FilledButton.icon(onPressed:controller.canValidate?controller.validateSample:null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Validate sample invoice')),
       if(result!=null)...[
         const SizedBox(height:12),
         Text(controller.validationLabel,style:TextStyle(fontWeight:FontWeight.bold,color:result['validation_status']=='validated'?const Color(0xFF167548):const Color(0xFF996000))),
@@ -219,6 +257,25 @@ class WafeqSampleValidation extends StatelessWidget{
         if(result['errors'] is List&&(result['errors'] as List).isNotEmpty)Text('Errors: ${(result['errors'] as List).join(', ')}'),
         if(result['warnings'] is List&&(result['warnings'] as List).isNotEmpty)Text('Warnings: ${(result['warnings'] as List).join(', ')}'),
       ],
+      if(controller.sample!=null)...[
+        const SizedBox(height:16),
+        Text(controller.sampleLabel,style:const TextStyle(fontWeight:FontWeight.bold)),
+        if(controller.sample?['invoice_number']!=null)Text('Saved test invoice: ${controller.sample?['invoice_number']}'),
+        if(controller.sample?['document_id']!=null)Text('Wafeq document: ${controller.sample?['document_id']}'),
+        if(controller.sample?['submission_status']!=null)Text('Submission: ${controller.sample?['submission_status']}'),
+        if(controller.sample?['delivery_status']!=null)Text('Simulated delivery: ${controller.sample?['delivery_status']}'),
+        if(controller.sample?['tdd_status']!=null)Text('FTA: ${controller.sample?['tdd_status']} (sandbox)'),
+        if(controller.sample?['http_status']!=null)Text('Submission HTTP status: ${controller.sample?['http_status']}'),
+        const SizedBox(height:10),
+        Wrap(spacing:12,runSpacing:8,children:[
+          if(controller.sampleState=='validated')FilledButton.icon(onPressed:controller.canSend?() async{
+            final confirmed=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:const Text('Submit sandbox invoice?'),content:const Text('Send the saved fictional AED 1,050 test invoice to Wafeq sandbox. No real invoices or FTA reports. Only one submission is allowed for this sample.'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Confirm sandbox submission'))]));
+            if(confirmed==true)await controller.runSampleOperation('send_sample');
+          }:null,icon:const Icon(Icons.send_outlined),label:const Text('Submit sandbox invoice')),
+          if(controller.sampleState=='accepted')OutlinedButton.icon(onPressed:controller.canTrack?()=>controller.runSampleOperation('track_sample'):null,icon:const Icon(Icons.refresh),label:const Text('Check delivery status')),
+        ]),
+      ],
+      if(controller.sampleMessage!=null)Padding(padding:const EdgeInsets.only(top:10),child:Text(controller.sampleMessage!)),
     ])));
   }
 }
