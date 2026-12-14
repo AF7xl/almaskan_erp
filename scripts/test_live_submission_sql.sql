@@ -379,3 +379,54 @@ begin
  if public.erp_incoming_parse_xml(replace(x,'500.00','501.00'),m,'199000000100003') is not null or public.erp_incoming_parse_xml(x,m,'199000000300003') is not null or public.erp_incoming_parse_xml('<!DOCTYPE x>'||x,m,'199000000100003') is not null then raise exception 'Invalid incoming XML accepted';end if;
  raise notice 'EINVOICE_INCOMING_XML_PARSE_PASS';
 end $$;
+
+begin;
+create or replace function public.erp_incoming_release_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
+create or replace function public.erp_incoming_accounting_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
+do $$
+declare u uuid; v uuid; attempt uuid:=gen_random_uuid(); doc uuid; h text; e jsonb; r jsonb; eid uuid; payment uuid; req uuid:=gen_random_uuid(); day date; project uuid; xml text;
+begin
+ select reviewed_by into strict u from public.erp_einvoice_local_reviews;
+ select id into strict v from auth.users where email like 'ci-independent-%@example.com';
+ select id into project from public.erp_projects where company_id=1 order by id limit 1;
+ update public.erp_company set trn='199000000100003' where id=1;
+ insert into public.erp_incoming_grants(company_id,attempt_id,taxpayer_id,grant_id,tin,scopes,approved_by) values(1,attempt,'txpay_ci_incoming','tgr_ci_incoming','1990000001',array['inbound:read','invoices:read','taxpayer:read'],u);
+ xml:=$xml$<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2">
+ <cbc:ID>CI-IN-XML</cbc:ID><cbc:IssueDate>2026-12-01</cbc:IssueDate><cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>AED</cbc:DocumentCurrencyCode>
+ <cac:AccountingSupplierParty><cac:Party><cbc:EndpointID schemeID="0235">1990000002</cbc:EndpointID><cac:PartyTaxScheme><cbc:CompanyID>199000000200003</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme><cac:PartyLegalEntity><cbc:RegistrationName>Fictional supplier</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>
+ <cac:AccountingCustomerParty><cac:Party><cbc:EndpointID schemeID="0235">1990000001</cbc:EndpointID><cac:PartyTaxScheme><cbc:CompanyID>199000000100003</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme></cac:Party></cac:AccountingCustomerParty>
+ <cac:TaxTotal><cbc:TaxAmount currencyID="AED">50.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="AED">1000.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="AED">50.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>5</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>
+ <cac:LegalMonetaryTotal><cbc:TaxExclusiveAmount currencyID="AED">1000.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="AED">1050.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="AED">1050.00</cbc:PayableAmount></cac:LegalMonetaryTotal>
+ <cac:InvoiceLine><cbc:InvoicedQuantity unitCode="EA">2</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="AED">1000.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Fictional goods</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>5</cbc:Percent></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="AED">500.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine></Invoice>$xml$;
+ e:=public.erp_incoming_parse_xml(xml,$meta${"document_id":"inv_ci_xml","invoice_number":"CI-IN-XML","status":"received","invoice_type_code":"380","currency":"AED","seller_id":"0235:1990000002","buyer_id":"0235:1990000001","total":"1050.00"}$meta$::jsonb,'199000000100003');
+ r:=public.erp_incoming_ingest(1,u,attempt,e);doc:=(r->>'id')::uuid;
+ select evidence_sha256,issue_date into strict h,day from public.erp_incoming_documents where id=doc;
+ perform public.erp_incoming_review(1,u,doc,h,'approved_for_accounting_review','Synthetic review');
+ begin
+  perform public.erp_review_incoming_vat(1,u,doc,h,0,'Synthetic tax evidence',true,false,false);
+  raise exception 'Self review accepted';
+ exception when insufficient_privilege then null;
+ end;
+ perform public.erp_review_incoming_vat(1,v,doc,h,0,'Synthetic tax evidence',true,false,false);
+ r:=public.erp_post_incoming_expense(1,u,doc,h,'material','Synthetic project supplies',jsonb_build_array(jsonb_build_object('project_id',project,'net_fils',100000)));
+ eid:=(r->>'expense_id')::uuid;
+ if r->>'status' is distinct from 'posted' or not exists(select 1 from public.erp_expenses where id=eid and gross_fils=105000 and recoverable_vat_fils=0 and unallocated_net_fils=0) then raise exception 'Expense posting failed';end if;
+ if public.erp_post_incoming_expense(1,u,doc,h,'material','Synthetic project supplies','[]')->>'expense_id' is distinct from eid::text then raise exception 'Posting retry duplicated';end if;
+ r:=public.erp_record_supplier_payment(1,u,doc,req,40000,day,'CI payment 001');payment:=(r->>'id')::uuid;
+ if public.erp_record_supplier_payment(1,u,doc,req,40000,day,'CI payment 001')->>'id' is distinct from payment::text then raise exception 'Payment retry duplicated';end if;
+ begin
+  perform public.erp_record_supplier_payment(1,u,doc,gen_random_uuid(),65001,day,'CI overpayment');
+  raise exception 'Overpayment accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ r:=public.erp_list_supplier_payables(1,u);
+ if r#>>'{rows,0,outstanding_fils}' is distinct from '65000' then raise exception 'Payable balance incorrect';end if;
+ perform public.erp_reverse_supplier_payment(1,u,payment,'Synthetic correction');
+ r:=public.erp_list_supplier_payables(1,u);
+ if r#>>'{rows,0,outstanding_fils}' is distinct from '105000' then raise exception 'Payment reversal incorrect';end if;
+ raise notice 'EINVOICE_INCOMING_ACCOUNTING_PAYMENT_PASS';
+end $$;
+rollback;
+do $$begin
+ if public.erp_incoming_accounting_enabled() or exists(select 1 from public.erp_incoming_postings) or exists(select 1 from public.erp_supplier_payment_entries) then raise exception 'Accounting fixture rollback failed';end if;
+end $$;

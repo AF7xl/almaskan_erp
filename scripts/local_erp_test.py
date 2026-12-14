@@ -612,3 +612,10 @@ print('EINVOICE_INCOMING_ACL_PASS')
 deny(lambda:request('/rest/v1/rpc/erp_incoming_load_grant','POST',{'p_company':1,'p_user':review_user},admin=True))
 deny(lambda:request('/rest/v1/rpc/erp_incoming_ingest_xml','POST',{'p_company':1,'p_user':review_user,'p_attempt':review_draft['id'],'p_meta':{},'p_xml':'<Invoice/>'},admin=True))
 print('EINVOICE_INCOMING_XML_ACL_PASS')
+
+for table in ['erp_incoming_vat_reviews','erp_incoming_postings','erp_supplier_payment_entries','erp_supplier_payment_reversals']:
+    deny(lambda:rest(table,'POST',{},admin=True))
+    deny(lambda:rest(table,token=a))
+assert request('/rest/v1/rpc/erp_list_supplier_payables','POST',{'p_company':1,'p_user':review_user},admin=True)['rows']==[]
+deny(lambda:request('/rest/v1/rpc/erp_list_supplier_payables','POST',{'p_company':1,'p_user':foreign_user},admin=True))
+print('EINVOICE_INCOMING_ACCOUNTING_ACL_PASS')
