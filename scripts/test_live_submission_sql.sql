@@ -1,0 +1,104 @@
+-- Disposable local CI database only. All fixtures and the temporary release
+-- override roll back. Never run against the hosted project.
+\set ON_ERROR_STOP on
+begin;
+do $$
+begin
+ if public.erp_live_submission_release_enabled() then raise exception 'Release unexpectedly enabled'; end if;
+ begin
+   perform public.erp_live_claim_submission(1,gen_random_uuid(),gen_random_uuid());
+   raise exception 'Release lock bypassed';
+ exception when insufficient_privilege then null;
+ end;
+end $$;
+-- Simulate a future release exclusively within this isolated test transaction.
+create or replace function public.erp_live_submission_release_enabled()
+returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
+do $$
+declare
+ original public.erp_einvoice_local_drafts%rowtype;
+ d public.erp_einvoice_local_drafts%rowtype;
+ i public.erp_invoices%rowtype;
+ v uuid; other_v uuid; mismatch_v uuid; stale_v uuid; rid uuid; attempt uuid:=gen_random_uuid();
+ reviewer uuid;
+ body text; fingerprint text; response jsonb; ev jsonb; claimed jsonb;
+begin
+ -- Use only the synthetic invoice already provisioned by local_erp_test.py.
+ select x.* into strict original from public.erp_einvoice_local_drafts x join public.erp_einvoice_local_reviews r on r.draft_id=x.id where x.company_id=1;
+ select * into strict i from public.erp_invoices where id=original.invoice_id and company_id=1;
+ select reviewed_by into strict reviewer from public.erp_einvoice_local_reviews where draft_id=original.id;
+ body:=jsonb_build_object('source_id',i.id::text,'invoice_number',i.invoice_number,'currency','AED','customer',jsonb_build_object('id','0235:1990000002'))::text;
+ fingerprint:=encode(sha256(convert_to(body,'UTF8')),'hex');
+ ev:=jsonb_build_object('draft_status','draft_prepared','send_enabled',false,'draft',body::jsonb);
+ insert into public.erp_einvoice_local_drafts(company_id,invoice_id,source_version,content_sha256,evidence,prepared_by)
+ values(1,i.id,i.version,encode(sha256(convert_to(ev::text,'UTF8')),'hex'),ev,reviewer) returning * into d;
+ insert into public.erp_einvoice_local_reviews(draft_id,reviewed_by,evidence_sha256) values(d.id,reviewer,d.content_sha256);
+ insert into public.erp_wafeq_live_connections(company_id,attempt_id,initiator,expected_tin,external_id,status,expires_at,taxpayer_id,grant_id,tin)
+ values(1,attempt,reviewer,'1990000001','almaskan-live-ci-'||attempt,'authorized',now()+interval '10 minutes','txpay_ci_fixture','tgr_ci_fixture','1990000001');
+ response:=jsonb_build_object('valid',true,'invoice_type_code','380','route','delivery','invoice_id',i.invoice_number,'effective_recipient_id','0235:1990000002','errors','[]'::jsonb,'warnings','[]'::jsonb);
+ -- Reject provider checks with warnings or unconfirmed routes.
+ begin
+   insert into public.erp_einvoice_live_validations(company_id,draft_id,connection_attempt_id,grant_id,taxpayer_id,payload,payload_sha256,response)
+   values(1,d.id,attempt,'tgr_ci_fixture','txpay_ci_fixture',body,fingerprint,response||'{"route":"unconfirmed"}'::jsonb);
+   raise exception 'Unconfirmed route accepted';
+ exception when check_violation then null;
+ end;
+ insert into public.erp_einvoice_live_validations(company_id,draft_id,connection_attempt_id,grant_id,taxpayer_id,payload,payload_sha256,response,validated_at)
+ values(1,d.id,attempt,'tgr_ci_fixture','txpay_ci_fixture',body,fingerprint,response,now()-interval '2 minutes') returning id into v;
+ begin
+   perform public.erp_live_reserve_validated_invoice(1,v,reviewer);
+   raise exception 'Missing approval accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ insert into public.erp_einvoice_live_approvals(validation_id,approved_by,approved_at) values(v,reviewer,now()-interval '1 minute');
+ insert into public.erp_einvoice_live_validations(company_id,draft_id,connection_attempt_id,grant_id,taxpayer_id,payload,payload_sha256,response,validated_at)
+ values(1,d.id,attempt,'tgr_ci_fixture','txpay_ci_fixture',body,fingerprint,response||'{"effective_recipient_id":"0235:1990000003"}'::jsonb,now()-interval '2 minutes') returning id into mismatch_v;
+ insert into public.erp_einvoice_live_approvals(validation_id,approved_by,approved_at) values(mismatch_v,reviewer,now()-interval '1 minute');
+ begin
+   perform public.erp_live_reserve_validated_invoice(1,mismatch_v,reviewer);
+   raise exception 'Recipient mismatch accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ insert into public.erp_einvoice_live_validations(company_id,draft_id,connection_attempt_id,grant_id,taxpayer_id,payload,payload_sha256,response,validated_at)
+ values(1,d.id,attempt,'tgr_ci_fixture','txpay_ci_fixture',body,fingerprint,response,now()-interval '20 minutes') returning id into stale_v;
+ insert into public.erp_einvoice_live_approvals(validation_id,approved_by,approved_at) values(stale_v,reviewer,now()-interval '19 minutes');
+ begin
+   perform public.erp_live_reserve_validated_invoice(1,stale_v,reviewer);
+   raise exception 'Stale validation accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ begin
+   perform public.erp_live_reserve_validated_invoice(2,v,reviewer);
+   raise exception 'Foreign company reservation accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ rid:=public.erp_live_reserve_validated_invoice(1,v,reviewer);
+ if rid is null or public.erp_live_reserve_validated_invoice(1,v,reviewer) is distinct from rid then raise exception 'Reservation not idempotent'; end if;
+ insert into public.erp_einvoice_live_validations(company_id,draft_id,connection_attempt_id,grant_id,taxpayer_id,payload,payload_sha256,response,validated_at)
+ values(1,d.id,attempt,'tgr_ci_fixture','txpay_ci_fixture',body,fingerprint,response,now()-interval '2 minutes') returning id into other_v;
+ insert into public.erp_einvoice_live_approvals(validation_id,approved_by,approved_at) values(other_v,reviewer,now()-interval '1 minute');
+ begin
+   perform public.erp_live_reserve_validated_invoice(1,other_v,reviewer);
+   raise exception 'Second original reservation accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ claimed:=public.erp_live_claim_submission(1,rid,reviewer);
+ if claimed->>'status' is distinct from 'submitting' or claimed->>'payload' is distinct from body or claimed->>'idempotency_key' is distinct from 'erp-live-'||i.id::text||'-'||fingerprint then raise exception 'Claim does not preserve approved bytes'; end if;
+ if public.erp_live_claim_submission(1,rid,reviewer) is not null then raise exception 'Second claim accepted'; end if;
+ if not public.erp_live_finish_submission(1,rid,'submitting','uncertain') then raise exception 'Uncertain outcome not saved'; end if;
+ if public.erp_live_claim_submission(1,rid,reviewer) is not null then raise exception 'Uncertain outcome was resubmittable'; end if;
+ if public.erp_live_finish_submission(1,rid,'submitting','accepted','inv_ci_fixture','queued') then raise exception 'Stale transition accepted'; end if;
+ if not public.erp_live_finish_submission(1,rid,'uncertain','accepted','inv_ci_fixture','queued') then raise exception 'Receipt recovery not persisted'; end if;
+ begin
+   update public.erp_einvoice_live_submissions set idempotency_key='changed' where id=rid;
+   raise exception 'Immutable reservation changed';
+ exception when invalid_parameter_value or check_violation then null;
+ end;
+ if (select count(*) from public.erp_einvoice_live_submissions where company_id=1 and invoice_id=i.id)<>1 then raise exception 'Original uniqueness failed'; end if;
+ raise notice 'EINVOICE_LIVE_ATOMIC_SQL_FIXTURE_PASS';
+end $$;
+rollback;
+do $$
+begin
+ if public.erp_live_submission_release_enabled() or exists(select 1 from public.erp_einvoice_live_submissions) or exists(select 1 from public.erp_einvoice_live_validations) then raise exception 'Fixture did not roll back'; end if;
+end $$;
