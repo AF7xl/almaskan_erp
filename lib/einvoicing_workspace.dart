@@ -5,6 +5,7 @@ import 'erp_theme.dart';
 import 'wafeq_sandbox_connection.dart';
 import 'wafeq_live_setup.dart';
 import 'einvoice_submission_register.dart';
+import 'einvoice_credit_workspace.dart';
 import 'einvoice_readiness.dart';
 import 'commercial_document_format.dart';
 
@@ -316,7 +317,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     else if(tab==7)WafeqLiveSetup(key:ValueKey('live-setup-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==5)EInvoiceDraftRegister(key:ValueKey('draft-register-${widget.companyId}'),companyId:widget.companyId,call:widget.connectionCall)
     else if(tab==3)pending('Incoming invoices','Supplier invoice reception and review will be available after the inbound sandbox integration is verified.',Icons.inbox_outlined)
-    else pending('Electronic credit notes','Credit note submission will be enabled after correction and reconciliation testing.',Icons.assignment_return_outlined),
+    else EInvoiceCreditWorkspace(key:ValueKey('credit-workspace-${widget.companyId}'),companyId:widget.companyId),
   ]));
 }
 
