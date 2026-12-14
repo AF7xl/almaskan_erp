@@ -11,6 +11,11 @@ Deno.serve(createTrackingHandler({
  claim:()=>rpc("erp_live_claim_next_tracking",{}),
  active:(j:any)=>rpc("erp_live_tracking_lease_active",{p_company:j.company_id,p_submission:j.submission_id,p_lease:j.lease_token}),
  finish:(j:any,http:number,raw:unknown,retry:number|null)=>rpc("erp_live_finish_tracking",{p_company:j.company_id,p_submission:j.submission_id,p_lease:j.lease_token,p_http:http,p_raw:raw,p_retry_after:retry}),
+ credit:{
+   claim:()=>rpc("erp_claim_credit_check",{}),
+   active:(j:any)=>rpc("erp_credit_check_active",{p_company:j.company_id,p_draft:j.draft_id,p_lease:j.lease_token}),
+   finish:(j:any,r:any,d:any,retry:number)=>rpc("erp_finish_credit_check",{p_company:j.company_id,p_draft:j.draft_id,p_lease:j.lease_token,p_receipt_http:r.http,p_receipt:r.body,p_doc_http:d.http,p_doc:d.body,p_retry_after:retry})
+ },
  recovery:{
    claim:()=>rpc("erp_live_claim_recovery",{}),
    active:(j:any)=>rpc("erp_live_recovery_lease_active",{p_company:j.company_id,p_submission:j.submission_id,p_lease:j.lease_token}),

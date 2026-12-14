@@ -22,7 +22,7 @@ async function limitedJson(response){
    return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
  }catch{return null;}finally{reader.releaseLock();}
 }
-export function createTrackingHandler({enabled,secret,key,claim,active,finish,recovery=null,fetcher=fetch,now=()=>Date.now()}){
+export function createTrackingHandler({enabled,secret,key,claim,active,finish,recovery=null,credit=null,fetcher=fetch,now=()=>Date.now()}){
  return async req=>{
    if(req.method!=="POST")return json({status:"method_not_allowed"},405);
    if(!enabled||typeof secret!=="string"||!/^[A-Za-z0-9_-]{43,128}$/.test(secret)||typeof key!=="string"||!/^pk_live_[A-Za-z0-9_-]+$/.test(key))return json({status:"locked"},503);
@@ -34,7 +34,33 @@ export function createTrackingHandler({enabled,secret,key,claim,active,finish,re
      if(!body||Array.isArray(body)||typeof body!=="object"||Object.keys(body).length!==0)return json({status:"invalid_request"},400);
    }
    const kind=req.headers.get("x-erp-worker-kind")??"tracking";
-   if(!["tracking","recovery"].includes(kind))return json({status:"invalid_request"},400);
+   if(!["tracking","recovery","credit"].includes(kind))return json({status:"invalid_request"},400);
+   if(kind==="credit"){
+     if(!credit)return json({status:"locked"},503);
+     try{
+       const j=await credit.claim();
+       if(j===null)return json({status:"idle"});
+       if(!j||!Number.isSafeInteger(j.company_id)||j.company_id<=0||!uuid(j.draft_id)||!uuid(j.lease_token)||!pref(j.taxpayer_id,"txpay_")||!pref(j.grant_id,"tgr_")||!["submitting","uncertain","accepted"].includes(j.status)||!new RegExp("^erp-credit-"+j.draft_id+"-[a-f0-9]{64}$").test(j.idempotency_key??"")||!Number.isFinite(Date.parse(j.lease_until))||Date.parse(j.lease_until)<=now()+40000||await credit.active(j)!==true)return json({status:"lease_unconfirmed"},409);
+       const headers={Authorization:"Api-Key "+key,"x-ae-taxpayer-id":j.taxpayer_id,"x-ae-grant-id":j.grant_id,Accept:"application/json"};
+       const get=async(path,h)=>{
+         try{
+           const r=await fetcher("https://api.wafeq.com/ae/v1"+path,{method:"GET",headers:h,redirect:"error",signal:AbortSignal.timeout(15000)});
+           const hint=r.headers.get("Retry-After"),retry=r.status===429&&hint!==null&&/^[0-9]{1,9}$/.test(hint)?Math.min(86400,Number(hint)):null;
+           if([200,202].includes(r.status))return {http:r.status,body:await limitedJson(r),retry};
+           await r.body?.cancel();return {http:r.status,body:null,retry};
+         }catch{return {http:0,body:null,retry:null};}
+       };
+       const empty={http:0,body:null,retry:null};
+       let receipt=empty,document=empty,doc=j.document_id;
+       if(j.status!=="accepted"){
+         receipt=await get("/submissions/receipt",{...headers,"Idempotency-Key":j.idempotency_key});
+         const b=receipt.body;doc=b&&b.success!==false&&pref(b.document_id,"inv_")&&((receipt.http===202&&b.status==="queued")||(receipt.http===200&&["delivered","failed"].includes(b.status)))?b.document_id:null;
+       }
+       if(pref(doc,"inv_")&&await credit.active(j)===true)document=await get("/invoices/"+encodeURIComponent(doc),headers);
+       const saved=await credit.finish(j,receipt,document,Math.max(receipt.retry??0,document.retry??0));
+       return ["observed","unconfirmed","lease_lost","authorization_changed"].includes(saved?.status)?json({status:saved.status}):json({status:"completion_unconfirmed"},503);
+     }catch{return json({status:"worker_unavailable"},503);}
+   }
    if(kind==="recovery"){
      if(!recovery)return json({status:"locked"},503);
      try{

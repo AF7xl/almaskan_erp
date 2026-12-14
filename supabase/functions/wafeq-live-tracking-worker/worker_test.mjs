@@ -40,3 +40,10 @@ test("scheduled recovery only reads the original receipt and document; empty Cro
  const res=await h(new Request("https://example.com",{method:"POST",headers:{"x-erp-tracking-secret":secret,"x-erp-worker-kind":"recovery"},body:"{}"}));
  assert.deepEqual(await res.json(),{status:"accepted"});assert.equal(calls.length,2);assert.ok(calls.every(x=>x.opts.method==="GET"));assert.equal(calls[0].opts.headers["Idempotency-Key"],j.idempotency_key);assert.equal(calls[1].url,"https://api.wafeq.com/ae/v1/invoices/inv_ci");
 });
+
+test("credit job recovers only by receipt and document GET",async()=>{
+ const calls=[],j={...job,draft_id:id,status:"uncertain",idempotency_key:"erp-credit-"+id+"-"+"a".repeat(64)};
+ const {h}=setup({credit:{claim:async()=>j,active:async()=>true,finish:async(_j,r,d)=>{assert.equal(r.http,202);assert.equal(d.http,200);return {status:"observed"};}},fetcher:async(url,opts)=>{calls.push({url,opts});return new Response(JSON.stringify(url.endsWith("/receipt")?{document_id:"inv_credit",status:"queued"}:{document_id:"inv_credit"}),{status:url.endsWith("/receipt")?202:200});}});
+ const res=await h(new Request("https://example.com",{method:"POST",headers:{"x-erp-tracking-secret":secret,"x-erp-worker-kind":"credit"},body:"{}"}));
+ assert.deepEqual(await res.json(),{status:"observed"});assert.equal(calls.length,2);assert.ok(calls.every(x=>x.opts.method==="GET"));assert.equal(calls[0].opts.headers["Idempotency-Key"],j.idempotency_key);assert.ok(calls[1].url.endsWith("/invoices/inv_credit"));
+});

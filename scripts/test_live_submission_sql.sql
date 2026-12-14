@@ -238,8 +238,12 @@ begin
  if not public.erp_credit_mark_uncertain(1,credit_id) then raise exception 'Credit uncertainty not saved'; end if;
  credit_doc:=jsonb_build_object('document_id','inv_credit_ci','source_id',credit_id::text,'invoice_number',credit_number->>'credit_note_number','invoice_type_code','381','previous_document_id','inv_ci_fixture','currency','AED','recipient_id','0235:1990000002','total','1050.00','delivery_status','delivered_confirmed','tdd_status','reported');
  if public.erp_credit_record_observation(1,credit_id,202,'{"document_id":"inv_credit_ci","status":"queued"}',credit_doc||'{"total":"1050.01"}'::jsonb) is not null then raise exception 'Mismatched credit observation accepted'; end if;
- outcome:=public.erp_credit_record_observation(1,credit_id,202,'{"document_id":"inv_credit_ci","status":"queued"}',credit_doc);
- if outcome->>'status' is distinct from 'observed' or outcome->>'reporting_status' is distinct from 'reported' then raise exception 'Credit recovery failed: %',outcome; end if;
+ update public.erp_einvoice_credit_check_jobs set next_check_at=clock_timestamp()-interval '1 second' where draft_id=credit_id;
+ leased:=public.erp_claim_credit_check();token:=(leased->>'lease_token')::uuid;
+ if token is null or leased->>'draft_id' is distinct from credit_id::text or leased ? 'payload' or public.erp_claim_credit_check() is not null or not public.erp_credit_check_active(1,credit_id,token) then raise exception 'Credit recovery lease invalid';end if;
+ if public.erp_finish_credit_check(1,credit_id,gen_random_uuid(),202,'{"document_id":"inv_credit_ci","status":"queued"}',200,credit_doc)->>'status' is distinct from 'lease_lost' then raise exception 'Wrong credit lease accepted';end if;
+ outcome:=public.erp_finish_credit_check(1,credit_id,token,202,'{"document_id":"inv_credit_ci","status":"queued"}',200,credit_doc);
+ if outcome->>'status' is distinct from 'observed' or outcome->>'reporting_status' is distinct from 'reported' or outcome->>'delay_seconds' is distinct from '86400' then raise exception 'Credit recovery failed: %',outcome; end if;
  raise notice 'EINVOICE_CREDIT_ISSUANCE_RECOVERY_SQL_PASS';
  if (select effective_total_fils from public.erp_invoice_balances where id=i.id)<>315000 then raise exception 'Unposted credit changed invoice balance'; end if;
  begin
