@@ -18,3 +18,6 @@ A single confirmation now saves a content-deduplicated draft, rechecks the same 
 
 ### Combined sandbox reconciliation
 After an explicitly confirmed fictional submission the client automatically checks delivery and amounts; if the provider reports delivered and the amount matches, it requests XML verification. The same combined refresh is available for subsequent reads. No automated resend, no live data or background worker. Production automatic tracking will require separate authorized live webhook/worker implementation.
+
+## M14.5–14.6 — synthetic status refresh and receipt recovery
+Read-only GET /submissions/receipt uses the original immutable idempotency key in the existing sandbox taxpayer/grant. Recovery only promotes an uncertain synthetic record after a second independently identified matching document and exact AED total; no new key, no POST or automatic resubmission. An unresolved result remains blocked. The diagnostics screen polls accepted pending evidence every 15 seconds, at most four times while open; terminal failures/mismatches stop automatic checks. This is foreground sandbox polling, not a production background worker. Live setup remains locked: https://wafeq-e-invoicing-asp.readme.io/docs/go-live . Receipt reference: https://wafeq-e-invoicing-asp.readme.io/reference/get_submission_receipt_api_v1_submissions_receipt_get .

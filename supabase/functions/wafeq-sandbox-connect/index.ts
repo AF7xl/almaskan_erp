@@ -3,6 +3,7 @@ import { percentageFixtures } from "./percentage_fixtures.ts";
 import { guideErpInvoice } from "./erp_invoice_preview.mjs";
 import { syntheticErpDraft } from "./synthetic_erp_draft.mjs";
 import { readContractTotal, nextContractStage } from "./contract_reconciliation.mjs";
+import { readSubmissionReceipt, matchRecoveredDocument } from "./submission_recovery.mjs";
 // Sandbox-only OAuth authorization. No financial API or token persistence.
 const AUTH="https://einvoicing.wafeq.com/sandbox/oauth/authorize";
 const TOKEN="https://einvoicing.wafeq.com/sandbox/oauth/token";
@@ -567,6 +568,29 @@ async function erpTestOperation(row:Row|undefined,user:string,company:number,act
   }
   if(!sample||!matchesSample(row,sample))return await result("review_required");
   const filters={company_id:"eq."+company,source_id:"eq."+sample.source_id,grant_id:"eq."+row.grant_id,connection_attempt_id:"eq."+row.attempt_id};
+  if(action==="recover_erp_test"){
+    if(!["submitting","needs_review"].includes(sample.status)||sample.document_id)return await result("not_eligible");
+    try{
+      const saved=JSON.parse(sample.payload),issue=saved.issue_date;
+      if(typeof issue!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(issue))return await result("review_required");
+      const expected=syntheticErpDraft(row.tin,sample.source_id,Date.parse(issue+"T00:00:00Z"));
+      if(JSON.stringify(expected.payload)!==sample.payload||expected.net_fils!==sample.net_fils||expected.vat_fils!==sample.vat_fils||expected.total_fils!==sample.total_fils||expected.payload.invoice_number!==sample.invoice_number||sample.idempotency_key!==sample.invoice_number)return await result("review_required");
+      if(!await contractGrant(row,user,company))return {operation_status:"permission_required"};
+      // Only a GET with the original immutable key; no retry or new key.
+      const response=await fetch("https://api.wafeq.com/ae/v1/submissions/receipt",{method:"GET",redirect:"error",signal:AbortSignal.timeout(10000),headers:{...providerHeaders(row,key),"Idempotency-Key":sample.idempotency_key}});
+      if(![200,202].includes(response.status)){await response.body?.cancel();return await result("receipt_unconfirmed");}
+      const receipt=readSubmissionReceipt(response.status,await response.json());
+      if(!receipt)return await result("receipt_unconfirmed");
+      if(!await contractGrant(row,user,company))return {operation_status:"permission_required"};
+      const detail=await fetch("https://api.wafeq.com/ae/v1/invoices/"+encodeURIComponent(receipt.document_id),{method:"GET",redirect:"error",signal:AbortSignal.timeout(10000),headers:providerHeaders(row,key)});
+      if(detail.status!==200){await detail.body?.cancel();return await result("receipt_unconfirmed");}
+      const raw=await detail.json();
+      if(!matchRecoveredDocument(raw,sample,receipt.document_id))return await result("receipt_unconfirmed");
+      if(!await contractGrant(row,user,company))return {operation_status:"permission_required"};
+      const updated=await rest(ERP_TEST,{...filters,status:"eq."+sample.status,updated_at:"eq."+sample.updated_at,document_id:"is.null"},"PATCH",{status:"accepted",document_id:receipt.document_id,submission_status:receipt.status,http_status:response.status,updated_at:now()});
+      return await result(updated.length===1?"receipt_recovered":"receipt_unconfirmed");
+    }catch{return await result("receipt_unconfirmed");}
+  }
   if(action==="verify_erp_test_xml"){
     if(sample.status!=="accepted"||!sample.document_id)return await result("not_eligible");
     try{
@@ -768,7 +792,7 @@ Deno.serve(async(req:Request)=>{
     const data=JSON.parse(raw);
     if(raw.length>1024&&!["prepare_erp_draft","prepare_reviewed_erp_draft"].includes(data.action))return json({error:"Invalid request"},400);
     const company=data.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","list_local_drafts","recheck_local_draft","prepare_reviewed_erp_draft","production_gate"].includes(data.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","recover_erp_test","list_local_drafts","recheck_local_draft","prepare_reviewed_erp_draft","production_gate"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     if(data.action==="list_local_drafts")return await listLocalDrafts(user,company);
     if(data.action==="recheck_local_draft")return json(await recheckLocalDraft(user,company,data.draft_id));
@@ -778,7 +802,7 @@ Deno.serve(async(req:Request)=>{
     if(data.action==="production_gate")return json({mode:"sandbox_only",send_enabled:false,requirements:["live_asp_subscription","live_company_onboarding","verified_seller_and_buyer_identity","tax_and_credit_note_review","live_submission_and_tracking_acceptance"]});
     const existing=await getRow(company);
     if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company)),erp_test:publicErpTest(existing,await getErpTest(company))}: {})});
-    if(["prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml"].includes(data.action))return json(await erpTestOperation(existing,user,company,data.action));
+    if(["prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","recover_erp_test"].includes(data.action))return json(await erpTestOperation(existing,user,company,data.action));
     if(data.action==="upgrade")return await startUpgrade(existing,user);
     if(data.action==="validate_sample")return json(await validateSample(existing,user,company));
     if(data.action==="validate_percentage_fixtures")return json(await validatePercentageFixtures(existing,user,company));

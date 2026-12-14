@@ -195,6 +195,11 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     ])),
     const SizedBox(height:12),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      heading('Production activation','Live sending is locked. Sandbox documents never become production documents.'),
+      const SizedBox(height:8),
+      const Text('Requires live ASP subscription, separate business onboarding and grant, verified parties and tax treatment, plus live delivery and reporting acceptance.'),
+    ])),
+    panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       heading('Local draft history','Find prepared invoices and outstanding review requirements.'),
       const SizedBox(height:12),
       OutlinedButton(onPressed:()=>selectTab(5),child:const Text('Open draft register')),

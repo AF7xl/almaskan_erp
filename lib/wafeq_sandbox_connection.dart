@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -29,6 +30,8 @@ class WafeqSandboxController extends ChangeNotifier {
   bool get canPrepareErpTest=>canValidateFixtures&&erpTest==null;
   bool get canSendErpTest=>canValidateFixtures&&erpTest?['status']=='validated';
   bool get canTrackErpTest=>canValidateFixtures&&erpTest?['status']=='accepted';
+  bool get canRecoverErpTest=>canValidateFixtures&&const ['submitting','needs_review'].contains(erpTest?['status']);
+  bool get erpEvidencePending=>erpTest?['status']=='accepted'&&!const ['failed','rejected','attention_required','not_applicable'].contains(erpTest?['delivery_status'])&&erpTest?['provider_document_status']!='failed'&&erpTest?['amount_status']!='mismatch'&&erpTest?['xml_status']!='mismatch'&&!(erpTest?['provider_document_status']=='delivered'&&erpTest?['amount_status']=='total_matched'&&erpTest?['xml_status']=='matched'&&const ['reported','not_reported'].contains(erpTest?['sandbox_tax_response']));
   bool get canVerifyErpTestXml=>canTrackErpTest&&!const ['matched','mismatch'].contains(erpTest?['xml_status']);
   Future<void> refreshErpEvidence() async{
     if(!canTrackErpTest||_disposed)return;
@@ -39,7 +42,7 @@ class WafeqSandboxController extends ChangeNotifier {
   }
   void readErpTest(Object? value){erpTest=value is Map?Map<String,dynamic>.from(value):null;}
   Future<void> runErpTest(String action) async{
-    if(_disposed||!(action=='prepare_erp_test'?canPrepareErpTest:action=='send_erp_test'?canSendErpTest:action=='verify_erp_test_xml'?canVerifyErpTestXml:action=='track_erp_test'&&canTrackErpTest))return;
+    if(_disposed||!(action=='prepare_erp_test'?canPrepareErpTest:action=='send_erp_test'?canSendErpTest:action=='verify_erp_test_xml'?canVerifyErpTestXml:action=='recover_erp_test'?canRecoverErpTest:action=='track_erp_test'&&canTrackErpTest))return;
     busy=true;erpTestMessage=null;_changed();
     try{
       final result=await call(companyId,action);
@@ -54,6 +57,8 @@ class WafeqSandboxController extends ChangeNotifier {
           'already_prepared'=>'Existing test document retained.',
           'accepted'=>'Sandbox document accepted. Check delivery and amounts.',
           'tracked'=>'Provider observations refreshed.',
+          'receipt_recovered'=>'Original sandbox receipt recovered. No invoice was resent.',
+          'receipt_unconfirmed'=>'Receipt not confirmed. Keep the original key and retry lookup only; do not resend.',
           'xml_checked'=>'XML verification checked. Review the saved result below.',
           'validation_failed'=>'Sandbox validation failed. No document submitted (HTTP ${result['http_status']??'unknown'}).',
           'tracking_unavailable'=>'Provider status could not be verified. Refresh or retry tracking only.',
@@ -496,9 +501,38 @@ class WafeqPercentageValidation extends StatelessWidget{
   }
 }
 
-class WafeqGuidedErpTest extends StatelessWidget{
+class WafeqGuidedErpTest extends StatefulWidget{
   const WafeqGuidedErpTest({super.key,required this.controller});
   final WafeqSandboxController controller;
+  @override
+  State<WafeqGuidedErpTest> createState()=>_WafeqGuidedErpTestState();
+}
+class _WafeqGuidedErpTestState extends State<WafeqGuidedErpTest>{
+  WafeqSandboxController get controller=>widget.controller;
+  Timer? _poll;
+  int _attempts=0;
+  void _syncPolling(){
+    if(!controller.erpEvidencePending||_attempts>=4){_poll?.cancel();_poll=null;return;}
+    _poll??=Timer.periodic(const Duration(seconds:15),(_){
+      if(!mounted||!controller.erpEvidencePending||_attempts>=4){_poll?.cancel();_poll=null;return;}
+      if(controller.canTrackErpTest){
+        _attempts++;
+        unawaited(controller.refreshErpEvidence());
+      }
+    });
+  }
+  @override
+  void initState(){super.initState();controller.addListener(_syncPolling);_syncPolling();}
+  @override
+  void didUpdateWidget(covariant WafeqGuidedErpTest oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.controller!=controller){
+      oldWidget.controller.removeListener(_syncPolling);_poll?.cancel();_poll=null;_attempts=0;
+      controller.addListener(_syncPolling);_syncPolling();
+    }
+  }
+  @override
+  void dispose(){controller.removeListener(_syncPolling);_poll?.cancel();super.dispose();}
   String amount(Object? value)=>value is int?'AED ${(value/100).toStringAsFixed(2)}':'—';
   @override
   Widget build(BuildContext context){
@@ -556,6 +590,7 @@ class WafeqGuidedErpTest extends StatelessWidget{
             final confirmed=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:const Text('Submit fictional ERP test invoice?'),content:const Text('Send only the dedicated AED 1,296.30 synthetic invoice to Wafeq sandbox. Actual invoice drafts cannot be sent. This test can be submitted only once.'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Confirm sandbox submission'))]));
             if(confirmed==true){await controller.runErpTest('send_erp_test');await controller.refreshErpEvidence();}
           }:null,icon:const Icon(Icons.send_outlined),label:const Text('Submit ERP test invoice')),
+          if(const ['submitting','needs_review'].contains(s['status']))OutlinedButton.icon(onPressed:controller.canRecoverErpTest?() async{await controller.runErpTest('recover_erp_test');await controller.refreshErpEvidence();}:null,icon:const Icon(Icons.manage_search),label:const Text('Recover original receipt')),
           if(s['status']=='accepted')OutlinedButton.icon(onPressed:controller.canTrackErpTest?controller.refreshErpEvidence:null,icon:const Icon(Icons.refresh),label:const Text('Refresh delivery, total & XML')),
           if(s['status']=='accepted')OutlinedButton.icon(onPressed:controller.canVerifyErpTestXml?()=>controller.runErpTest('verify_erp_test_xml'):null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Verify ERP test XML')),
         ]),
@@ -564,6 +599,7 @@ class WafeqGuidedErpTest extends StatelessWidget{
       OutlinedButton(onPressed:controller.busy?null:controller.refresh,child:const Text('Reload ERP test status')),
       if(controller.erpTestMessage!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(controller.erpTestMessage!)),
       const SizedBox(height:8),
+      if(controller.erpEvidencePending)Text(_attempts<4?'Pending evidence is refreshed automatically while this screen is open.':'Automatic checks paused. Refresh evidence when needed.'),
       const Text('Sandbox only. No real FTA reporting or customer delivery.'),
     ]);
   }
