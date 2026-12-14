@@ -52,11 +52,11 @@ class _IncomingAccountingDialogState extends State<IncomingAccountingDialog>{
   Text('Invoice: ${widget.row['invoice_number']} · ${_money(widget.row['total_fils'])}'),
   if(posting)...[
    Text('Reviewed recoverable VAT: ${_money(widget.row['recoverable_fils'])}'),
-   DropdownButtonFormField<String>(initialValue:kind,items:const [DropdownMenuItem(value:'material',child:Text('Material expense')),DropdownMenuItem(value:'admin',child:Text('Administrative expense'))],onChanged:busy||attempted?null:(v)=>setState((){kind=v!;project=null;})),
+   DropdownButtonFormField<String>(value:kind,items:const [DropdownMenuItem(value:'material',child:Text('Material expense')),DropdownMenuItem(value:'admin',child:Text('Administrative expense'))],onChanged:busy||attempted?null:(v)=>setState((){kind=v!;project=null;})),
    if(kind=='material')FutureBuilder<List<Map<String,dynamic>>>(future:projects,builder:(context,s){
     if(s.connectionState!=ConnectionState.done)return const LinearProgressIndicator();
     if(s.hasError)return const Text('Project list unavailable. Leave unallocated or close and retry.');
-    return DropdownButtonFormField<String>(initialValue:project,isExpanded:true,decoration:const InputDecoration(labelText:'Allocate full taxable amount to project (optional)'),items:[const DropdownMenuItem<String>(value:null,child:Text('Unallocated')),for(final p in s.data??[])DropdownMenuItem(value:p['id'] as String,child:Text('${p['project_number']} · ${p['name']}',overflow:TextOverflow.ellipsis))],onChanged:busy||attempted?null:(v)=>setState(()=>project=v));
+    return DropdownButtonFormField<String>(value:project,isExpanded:true,decoration:const InputDecoration(labelText:'Allocate full taxable amount to project (optional)'),items:[const DropdownMenuItem<String>(value:null,child:Text('Unallocated')),for(final p in s.data??[])DropdownMenuItem(value:p['id'] as String,child:Text('${p['project_number']} · ${p['name']}',overflow:TextOverflow.ellipsis))],onChanged:busy||attempted?null:(v)=>setState(()=>project=v));
    }),
   ]else ...[
    const Text('A different authorized reviewer must confirm the actual supply, tax eligibility and timing. Zero recovery is allowed. This is not a VAT return.'),
