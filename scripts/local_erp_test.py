@@ -596,3 +596,15 @@ deny(lambda:rest('erp_einvoice_credit_xml_evidence',admin=True,query='select=xml
 deny(lambda:rest('erp_einvoice_credit_xml_evidence',token=a,query='select=observation_id'))
 deny(lambda:request('/rest/v1/rpc/erp_record_credit_xml','POST',{'p_company':1,'p_draft':review_draft['id'],'p_xml':'<CreditNote/>','p_sha':'0'*64},admin=True))
 print('EINVOICE_CREDIT_XML_EVIDENCE_ACL_PASS')
+
+incoming_list='/rest/v1/rpc/erp_list_incoming_workspace'
+deny(lambda:request(incoming_list,'POST',{'p_company':1,'p_user':review_user},token=a))
+deny(lambda:request(incoming_list,'POST',{'p_company':1,'p_user':foreign_user},admin=True))
+incoming_workspace=request(incoming_list,'POST',{'p_company':1,'p_user':review_user},admin=True)
+assert incoming_workspace['rows']==[] and incoming_workspace['financial_posted'] is False and incoming_workspace['sync_enabled'] is False
+deny(lambda:rest('erp_incoming_documents',token=a))
+deny(lambda:rest('erp_incoming_documents',admin=True,query='select=evidence'))
+deny(lambda:rest('erp_incoming_grants',admin=True))
+deny(lambda:rest('erp_incoming_documents','POST',{},admin=True))
+deny(lambda:request('/rest/v1/rpc/erp_incoming_ingest','POST',{'p_company':1,'p_user':review_user,'p_attempt':review_draft['id'],'p_evidence':{}},admin=True))
+print('EINVOICE_INCOMING_ACL_PASS')

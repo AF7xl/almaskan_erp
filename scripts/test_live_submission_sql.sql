@@ -316,3 +316,48 @@ do $$
 begin
  if public.erp_live_credit_posting_enabled() or exists(select 1 from public.erp_einvoice_credit_postings) or public.erp_live_credit_issue_enabled() or exists(select 1 from public.erp_einvoice_credit_issuances) or public.erp_live_credit_draft_enabled() or exists(select 1 from public.erp_einvoice_credit_drafts) or public.erp_live_submission_release_enabled() or exists(select 1 from public.erp_einvoice_live_submissions) or exists(select 1 from public.erp_einvoice_live_validations) then raise exception 'Fixture did not roll back'; end if;
 end $$;
+
+-- Separate synthetic inbound fixture, always rolled back.
+begin;
+create or replace function public.erp_incoming_release_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
+do $$
+declare u uuid; foreign_u uuid; attempt uuid:=gen_random_uuid(); e jsonb; r jsonb; doc uuid; h text; before_count bigint;
+begin
+ select reviewed_by into strict u from public.erp_einvoice_local_reviews;
+ select id into strict foreign_u from auth.users where email like 'ci-b-%@example.com';
+ update public.erp_company set trn='199000000100003' where id=1;
+ select count(*) into before_count from public.erp_expenses;
+ insert into public.erp_incoming_grants(company_id,attempt_id,taxpayer_id,grant_id,tin,scopes,approved_by) values(1,attempt,'txpay_ci_incoming','tgr_ci_incoming','1990000001',array['inbound:read','invoices:read','taxpayer:read'],u);
+ e:=jsonb_build_object('provider_document_id','inv_ci_incoming','direction','inbound','currency','AED','invoice_type_code','380','buyer_trn','199000000100003','supplier_trn','199000000200003','supplier_name','Fictional supplier','invoice_number','CI-IN-001','issue_date',(clock_timestamp() at time zone 'Asia/Dubai')::date::text,'net_fils',500000,'vat_fils',25000,'total_fils',525000);
+ r:=public.erp_incoming_ingest(1,u,attempt,e);doc:=(r->>'id')::uuid;
+ if r->>'status' is distinct from 'received_for_review' or doc is null then raise exception 'Incoming fixture not received';end if;
+ if public.erp_incoming_ingest(1,u,attempt,e)->>'status' is distinct from 'already_received' then raise exception 'Incoming retry duplicated';end if;
+ if public.erp_incoming_ingest(1,u,attempt,e||'{"supplier_name":"Changed"}')->>'status' is distinct from 'conflict' then raise exception 'Changed evidence accepted';end if;
+ if public.erp_incoming_ingest(1,u,attempt,e||'{"provider_document_id":"inv_ci_duplicate","invoice_number":"ci-in-001"}')->>'status' is distinct from 'conflict' then raise exception 'Supplier invoice duplicate accepted';end if;
+ begin
+  perform public.erp_incoming_ingest(1,u,attempt,e||'{"total_fils":525001}');
+  raise exception 'Bad total accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ begin
+  perform public.erp_incoming_ingest(1,foreign_u,attempt,e);
+  raise exception 'Foreign user accepted';
+ exception when insufficient_privilege then null;
+ end;
+ select evidence_sha256 into strict h from public.erp_incoming_documents where id=doc;
+ begin
+  perform public.erp_incoming_review(1,u,doc,repeat('0',64),'approved_for_accounting_review','Synthetic review');
+  raise exception 'Bad review fingerprint accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ r:=public.erp_incoming_review(1,u,doc,h,'approved_for_accounting_review','Synthetic review');
+ if r->>'status' is distinct from 'approved_for_accounting_review' or r->>'financial_posted' is distinct from 'false' then raise exception 'Incoming review failed';end if;
+ r:=public.erp_list_incoming_workspace(1,u);
+ if jsonb_array_length(r->'rows')<>1 or r#>>'{rows,0,status}' is distinct from 'approved_for_accounting_review' or (r#>'{rows,0}') ? 'grant_id' then raise exception 'Incoming inbox wrong';end if;
+ if (select count(*) from public.erp_expenses)<>before_count then raise exception 'Incoming review posted expense';end if;
+ raise notice 'EINVOICE_INCOMING_INBOX_REVIEW_PASS';
+end $$;
+rollback;
+do $$begin
+ if public.erp_incoming_release_enabled() or exists(select 1 from public.erp_incoming_documents) or exists(select 1 from public.erp_incoming_grants) then raise exception 'Incoming fixture rollback failed';end if;
+end $$;
