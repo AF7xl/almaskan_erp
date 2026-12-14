@@ -33,3 +33,18 @@ test("linked history cannot be overridden; preview does not infer transmission",
   assert.equal(d.draft_status,"draft_prepared",JSON.stringify(d));
   assert.ok(d.draft_requirements.includes("prior_einvoice_confirmation"));
 });
+
+test("first partial linked or manual invoice can be progress without inventing earlier billing",()=>{
+  const linked={...a,quote_id:id(95),family_id:id(96)};
+  const context={...ctx,history:[linked],historyComplete:true};
+  const selected={...options,stage:"progress",prior_ids:[]};
+  const d=guideErpInvoice(linked,context,selected);
+  assert.equal(d.draft_status,"draft_prepared",JSON.stringify(d));
+  assert.equal(d.confirmed_stage,"progress");
+  assert.equal(d.draft_prior_net_fils,0);
+  assert.equal(d.draft_remaining_fils,700000);
+  assert.equal(d.send_enabled,false);
+  assert.equal(guideErpInvoice(a,ctx,selected).draft_status,"draft_prepared");
+  for(const stage of ["final","standalone"])assert.equal(guideErpInvoice(linked,context,{...selected,stage}).draft_status,"blocked");
+  assert.equal(guideErpInvoice(linked,{...context,historyComplete:false},selected).draft_status,"blocked");
+});

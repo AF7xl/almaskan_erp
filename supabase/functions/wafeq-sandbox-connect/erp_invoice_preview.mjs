@@ -76,7 +76,7 @@ export function guideErpInvoice(row,context,options=null){
   if(!Array.isArray(options.prior_ids)||options.prior_ids.length>20||new Set(options.prior_ids).size!==options.prior_ids.length||!options.prior_ids.every(id))return fail("invalid_prior_selection");
   let prior=preview.previous_net_fils,refs=preview.references;
   if(linked){
-    if(options.prior_ids.length||preview.suggested_stage!==options.stage||prior===null||preview.blockers.includes("contract_history_review"))return fail("contract_history_review");
+    if(options.prior_ids.length||prior===null||preview.blockers.includes("contract_history_review"))return fail("contract_history_review");
   }else{
     if(context.manualCandidatesComplete!==true)return fail("contract_history_review");
     const selected=options.prior_ids.map(key=>candidates.find(x=>x.id===key));
@@ -88,8 +88,11 @@ export function guideErpInvoice(row,context,options=null){
   }
   const remaining=preview.base_fils-prior-preview.net_fils;
   if(!Number.isSafeInteger(prior)||prior<0||remaining<0)return fail("overbilling");
+  // The first partial billing may be an advance OR completed-work progress.
+  // The user classifies its purpose; financial history still controls the
+  // allowed totals. This is a local draft, never authorization to transmit.
   const stage=options.stage;
-  if((stage==="advance"&&(prior!==0||remaining<=0))||(stage==="standalone"&&(prior!==0||remaining!==0))||(stage==="progress"&&(prior<=0||remaining<=0))||(stage==="final"&&(prior<=0||remaining!==0)))return fail("stage_history_mismatch");
+  if((stage==="advance"&&(prior!==0||remaining<=0))||(stage==="standalone"&&(prior!==0||remaining!==0))||(stage==="progress"&&remaining<=0)||(stage==="final"&&(prior<=0||remaining!==0)))return fail("stage_history_mismatch");
   // User confirmations here are provisional only. No verified-identity or
   // verified-history flags are fabricated to satisfy the production mapper.
   const localFields=preview.blockers.filter(x=>!["contract_history_review","prior_einvoice_confirmation","scope_and_tax_review","due_date_review","production_identity_review"].includes(x));

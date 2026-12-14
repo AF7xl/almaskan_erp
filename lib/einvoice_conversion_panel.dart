@@ -81,8 +81,38 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
   int? paymentTermDays;
   bool detailsConfirmed=false,historyConfirmed=false,scopeConfirmed=false;
   final selectedPrior=<String>{};
-  static const stages={'advance':'Advance','progress':'Progress','final':'Final','standalone':'Full / standalone'};
-  bool get canBuild=>!busy&&stage!=null&&dueDate!=null&&detailsConfirmed&&historyConfirmed&&scopeConfirmed;
+  static const stages={'advance':'Advance','progress':'Progress','final':'Final','standalone':'Full invoice'};
+  String? get stageIssue{
+    final data=result;
+    if(data==null||stage==null)return null;
+    if(data['history_mode']=='linked'&&data['previous_net_fils']==null&&data['suggested_stage']==null)return 'Quotation billing history needs review. Selecting a stage cannot resolve missing history.';
+    if(data['history_mode']=='manual'&&data['history_candidates_complete']!=true)return 'Project billing history is incomplete.';
+    final base=data['base_fils'],net=data['net_fils'];
+    if(base is! int||net is! int)return null;
+    int prior=0;
+    if(data['history_mode']=='linked'){
+      final saved=data['previous_net_fils'];
+      if(saved is! int)return 'Quotation billing history needs review.';
+      prior=saved;
+    }else{
+      final candidates=data['prior_candidates'];
+      if(candidates is List){
+        for(final candidate in candidates){
+          if(candidate is Map&&selectedPrior.contains(candidate['id'])&&candidate['net_fils'] is int){
+            prior+=candidate['net_fils'] as int;
+          }
+        }
+      }
+    }
+    final remaining=base-prior-net;
+    if(remaining<0)return 'This invoice and earlier billing exceed the contract amount.';
+    if(stage=='advance'&&(prior!=0||remaining<=0))return 'Advance requires no previous billing and a remaining contract balance.';
+    if(stage=='progress'&&remaining<=0)return 'Progress requires a remaining contract balance. Check Final or Full invoice.';
+    if(stage=='final'&&(prior<=0||remaining!=0))return 'Final requires earlier billing and no remaining contract balance.';
+    if(stage=='standalone'&&(prior!=0||remaining!=0))return 'Full invoice requires the entire contract amount with no earlier billing.';
+    return null;
+  }
+  bool get canBuild=>!busy&&stage!=null&&stageIssue==null&&dueDate!=null&&detailsConfirmed&&historyConfirmed&&scopeConfirmed;
   void change(VoidCallback update)=>setState((){update();draftResult=null;});
   @override
   void didUpdateWidget(covariant EInvoiceConversionPanel oldWidget){
@@ -170,8 +200,9 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       const Divider(height:24),
       const Text('2. Confirm billing and payment',style:TextStyle(fontWeight:FontWeight.bold)),
       const SizedBox(height:8),
-      DropdownButtonFormField<String>(key:ValueKey('billing-stage-$stage'),value:stage,isExpanded:true,decoration:const InputDecoration(labelText:'Billing stage'),items:[for(final e in stages.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||linked?null:(v)=>change((){stage=v;historyConfirmed=false;})),
-      if(linked&&stage==null)const Text('Quotation history needs review before a draft can be completed.'),
+      DropdownButtonFormField<String>(key:ValueKey('billing-stage-$stage'),value:stage,isExpanded:true,decoration:const InputDecoration(labelText:'Billing stage'),items:[for(final e in stages.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy?null:(v)=>change((){stage=v;historyConfirmed=false;})),
+      const Text('Select the purpose of this invoice. A first partial invoice can be Advance or Progress.'),
+      if(stageIssue!=null)Text(stageIssue!,style:const TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.w600)),
       const SizedBox(height:10),
       const Text('Payment terms',style:TextStyle(fontWeight:FontWeight.bold)),
       const SizedBox(height:4),

@@ -38,13 +38,28 @@ void main(){
     addTearDown(()=>tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoiceConversionPanel(
       companyId:1,invoiceId:'invoice-test',
-      call:(company,id) async=>{'status':'prepared_locally','send_enabled':false,'guide_version':1,'history_mode':'linked','suggested_stage':'advance','issue_date':'2026-12-12','invoice_number':'TEST-01','net_fils':300000,'vat_fils':15000,'total_fils':315000,'buyer_details':{'name':'Test Buyer','address':'Test street','trn':'199000000200003'},'seller_details':{'name':'Test Seller'},'blockers':['production_identity_review'],'prior_candidates':[]},
+      call:(company,id) async=>{'status':'prepared_locally','send_enabled':false,'guide_version':1,'history_mode':'linked','suggested_stage':'advance','base_fils':1000000,'previous_net_fils':0,'issue_date':'2026-12-12','invoice_number':'TEST-01','net_fils':300000,'vat_fils':15000,'total_fils':315000,'buyer_details':{'name':'Test Buyer','address':'Test street','trn':'199000000200003'},'seller_details':{'name':'Test Seller'},'blockers':['production_identity_review'],'prior_candidates':[]},
       draftCall:(company,id,options) async{sent.add(options);return {'status':'prepared_locally','draft_status':'draft_prepared','send_enabled':false,'total_fils':315000,'draft_prior_net_fils':0,'draft_remaining_fils':700000,'draft':{'invoice_number':'TEST-01'},'draft_requirements':['production_identity_review']};},
     )))));
     await tester.tap(find.text('Prepare invoice data'));
     await tester.pumpAndSettle();
     final build=find.ancestor(of:find.text('Build local draft'),matching:find.byWidgetPredicate((widget)=>widget is FilledButton));
     expect(tester.widget<FilledButton>(build).onPressed,isNull);
+    final stage=find.byKey(const ValueKey('billing-stage-advance'));
+    await tester.ensureVisible(stage);
+    await tester.tap(stage);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Final').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Final requires earlier billing and no remaining contract balance.'),findsOneWidget);
+    final finalStage=find.byKey(const ValueKey('billing-stage-final'));
+    await tester.ensureVisible(finalStage);
+    await tester.tap(finalStage);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Progress').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('billing-stage-progress')),findsOneWidget);
+    expect(find.text('Final requires earlier billing and no remaining contract balance.'),findsNothing);
     final term=find.byKey(const ValueKey('payment-term-30'));
     await tester.ensureVisible(term);
     await tester.tap(term);
@@ -65,7 +80,7 @@ void main(){
     await tester.ensureVisible(build);
     await tester.tap(build);
     await tester.pumpAndSettle();
-    expect(sent.single['stage'],'advance');
+    expect(sent.single['stage'],'progress');
     expect(sent.single['due_date'],'2026-12-19');
     expect(sent.single['prior_ids'],isEmpty);
     expect(sent.single['scope_confirmed'],true);
