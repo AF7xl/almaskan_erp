@@ -12,7 +12,7 @@ begin
  end;
 end $$;
 -- Simulate a future release exclusively within this isolated test transaction.
-create or replace function public.erp_live_credit_draft_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $select true$;
+create or replace function public.erp_live_credit_draft_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 create or replace function public.erp_live_submission_release_enabled()
 returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 do $$
@@ -194,6 +194,23 @@ begin
  exception when invalid_parameter_value then null;
  end;
  if (select count(*) from public.erp_einvoice_credit_drafts where original_submission_id=rid)<>2 or exists(select 1 from public.erp_invoice_credits where invoice_id=i.id) then raise exception 'Credit planning affected accounting or duplicate prevention'; end if;
+ begin
+   perform public.erp_abandon_live_credit_draft(1,reviewer,(credit_first->>'id')::uuid,'Synthetic discard reason');
+   raise exception 'Out of order abandonment accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ outcome:=public.erp_abandon_live_credit_draft(1,reviewer,(credit_second->>'id')::uuid,'Synthetic discard reason');
+ if outcome->>'status' is distinct from 'abandoned' then raise exception 'Abandonment failed'; end if;
+ if public.erp_abandon_live_credit_draft(1,reviewer,(credit_second->>'id')::uuid,'Synthetic discard reason') is distinct from outcome then raise exception 'Abandonment not idempotent'; end if;
+ credit_second:=public.erp_prepare_live_credit_draft(1,reviewer,rid,gen_random_uuid(),200000,'Synthetic replacement plan');
+ if credit_second->>'remaining_net_fils' is distinct from '0' or credit_second->>'remaining_vat_fils' is distinct from '0' then raise exception 'Abandonment did not restore capacity'; end if;
+ outcome:=public.erp_list_einvoice_credit_workspace(1,reviewer);
+ if jsonb_array_length(outcome->'originals')<>1 or jsonb_array_length(outcome->'plans')<>3 or outcome#>>'{originals,0,available_net_fils}' is distinct from '0' then raise exception 'Workspace amounts mismatch'; end if;
+ begin
+   perform public.erp_list_einvoice_credit_workspace(2,reviewer);
+   raise exception 'Cross-company credit workspace accepted';
+ exception when insufficient_privilege then null;
+ end;
  raise notice 'EINVOICE_CREDIT_PLANNING_SQL_PASS';
  update public.erp_einvoice_live_tracking_jobs set next_check_at=clock_timestamp()-interval '1 second' where submission_id=rid;
  leased:=public.erp_live_claim_tracking(1); token:=(leased#>>'{lease,lease_token}')::uuid;

@@ -558,3 +558,12 @@ for token in [a,b]:
     deny(lambda:request('/rest/v1/rpc/erp_prepare_live_credit_draft','POST',credit_args,token=token))
 deny(lambda:request('/rest/v1/rpc/erp_prepare_live_credit_draft','POST',credit_args,admin=True))
 print('EINVOICE_CREDIT_DRAFT_ACL_PASS')
+
+credit_list='/rest/v1/rpc/erp_list_einvoice_credit_workspace'
+deny(lambda:request(credit_list,'POST',{'p_company':1,'p_user':review_user},token=a))
+deny(lambda:request(credit_list,'POST',{'p_company':1,'p_user':foreign_user},admin=True))
+credit_workspace=request(credit_list,'POST',{'p_company':1,'p_user':review_user},admin=True)
+assert credit_workspace['originals']==[] and credit_workspace['plans']==[] and credit_workspace['send_enabled'] is False and credit_workspace['financial_posted'] is False
+deny(lambda:rest('erp_einvoice_credit_abandonments','POST',{},admin=True))
+deny(lambda:request('/rest/v1/rpc/erp_abandon_live_credit_draft','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id'],'p_reason':'Synthetic discard'},admin=True))
+print('EINVOICE_CREDIT_WORKSPACE_SCOPE_PASS')
