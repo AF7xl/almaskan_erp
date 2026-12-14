@@ -30,6 +30,13 @@ class WafeqSandboxController extends ChangeNotifier {
   bool get canSendErpTest=>canValidateFixtures&&erpTest?['status']=='validated';
   bool get canTrackErpTest=>canValidateFixtures&&erpTest?['status']=='accepted';
   bool get canVerifyErpTestXml=>canTrackErpTest&&!const ['matched','mismatch'].contains(erpTest?['xml_status']);
+  Future<void> refreshErpEvidence() async{
+    if(!canTrackErpTest||_disposed)return;
+    await runErpTest('track_erp_test');
+    if(!_disposed&&canVerifyErpTestXml&&erpTest?['provider_document_status']=='delivered'&&erpTest?['amount_status']=='total_matched'&&erpTestMessage=='Provider observations refreshed.'){
+      await runErpTest('verify_erp_test_xml');
+    }
+  }
   void readErpTest(Object? value){erpTest=value is Map?Map<String,dynamic>.from(value):null;}
   Future<void> runErpTest(String action) async{
     if(_disposed||!(action=='prepare_erp_test'?canPrepareErpTest:action=='send_erp_test'?canSendErpTest:action=='verify_erp_test_xml'?canVerifyErpTestXml:action=='track_erp_test'&&canTrackErpTest))return;
@@ -547,9 +554,9 @@ class WafeqGuidedErpTest extends StatelessWidget{
         Wrap(spacing:12,runSpacing:8,children:[
           if(s['status']=='validated')FilledButton.icon(onPressed:controller.canSendErpTest?() async{
             final confirmed=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:const Text('Submit fictional ERP test invoice?'),content:const Text('Send only the dedicated AED 1,296.30 synthetic invoice to Wafeq sandbox. Actual invoice drafts cannot be sent. This test can be submitted only once.'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Confirm sandbox submission'))]));
-            if(confirmed==true){await controller.runErpTest('send_erp_test');}
+            if(confirmed==true){await controller.runErpTest('send_erp_test');await controller.refreshErpEvidence();}
           }:null,icon:const Icon(Icons.send_outlined),label:const Text('Submit ERP test invoice')),
-          if(s['status']=='accepted')OutlinedButton.icon(onPressed:controller.canTrackErpTest?()=>controller.runErpTest('track_erp_test'):null,icon:const Icon(Icons.refresh),label:const Text('Check ERP test delivery & total')),
+          if(s['status']=='accepted')OutlinedButton.icon(onPressed:controller.canTrackErpTest?controller.refreshErpEvidence:null,icon:const Icon(Icons.refresh),label:const Text('Refresh delivery, total & XML')),
           if(s['status']=='accepted')OutlinedButton.icon(onPressed:controller.canVerifyErpTestXml?()=>controller.runErpTest('verify_erp_test_xml'):null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Verify ERP test XML')),
         ]),
       ],

@@ -15,3 +15,6 @@ The actual review dialog automatically loads the preview, requires a single expl
 
 ## M14.3 — combined local review receipt and production gate
 A single confirmation now saves a content-deduplicated draft, rechecks the same fingerprint on the server, and records an immutable local review receipt (first successful review for that draft). The database rejects foreign, changed, removed and credited sources. The receipt is a historical observation, not legal/tax verification or a queue; it never authorizes a send. An uncertain receipt is safely repeatable for the same archive. The production gate always denies sending until separate live authorization, identity checks, tax/credit-note review and production acceptance are implemented and verified. Sandbox and live credentials and records must never be shared. Wafeq go-live: https://wafeq-e-invoicing-asp.readme.io/docs/go-live .
+
+### Combined sandbox reconciliation
+After an explicitly confirmed fictional submission the client automatically checks delivery and amounts; if the provider reports delivered and the amount matches, it requests XML verification. The same combined refresh is available for subsequent reads. No automated resend, no live data or background worker. Production automatic tracking will require separate authorized live webhook/worker implementation.

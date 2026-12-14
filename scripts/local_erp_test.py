@@ -420,3 +420,28 @@ deny(lambda:rest("erp_einvoice_local_drafts","DELETE",admin=True,query="company_
 deny(lambda:rest("erp_wafeq_erp_test","PATCH",{"payload":"changed"},admin=True,query="company_id=eq.1"))
 deny(lambda:rest("erp_wafeq_erp_test","DELETE",admin=True,query="company_id=eq.1"))
 print("EINVOICE_DRAFT_AND_SYNTHETIC_REGISTER_ACL_PASS")
+
+# Local review receipt: isolated synthetic archive, no external provider calls.
+review_user = request("/auth/v1/user",token=a)["id"]
+foreign_user = request("/auth/v1/user",token=b)["id"]
+def review_archive(source, version=None):
+    return rest("erp_einvoice_local_drafts","POST",{"company_id":1,"invoice_id":source["id"],"source_version":source["version"] if version is None else version,"content_sha256":uuid.uuid4().hex*2,"evidence":{"draft_status":"draft_prepared","send_enabled":False},"prepared_by":review_user},admin=True)[0]
+review_source=one("erp_invoices",replacement["id"])
+review_draft=review_archive(review_source)
+review_rpc="/rest/v1/rpc/erp_record_einvoice_local_review"
+review_args={"p_company":1,"p_draft":review_draft["id"],"p_user":review_user,"p_fingerprint":review_draft["content_sha256"]}
+deny(lambda:request(review_rpc,"POST",review_args,token=a))
+deny(lambda:request(review_rpc,"POST",review_args,token=b))
+deny(lambda:request(review_rpc,"POST",{**review_args,"p_user":foreign_user},admin=True))
+deny(lambda:request(review_rpc,"POST",{**review_args,"p_company":2},admin=True))
+deny(lambda:request(review_rpc,"POST",{**review_args,"p_fingerprint":"0"*64},admin=True))
+review_receipt=request(review_rpc,"POST",review_args,admin=True)
+assert review_receipt["status"]=="local_review_recorded" and review_receipt["send_enabled"] is False
+assert request(review_rpc,"POST",review_args,admin=True)==review_receipt
+assert len(rest("erp_einvoice_local_reviews",admin=True,query="draft_id=eq."+review_draft["id"]))==1
+deny(lambda:rest("erp_einvoice_local_reviews",token=a))
+deny(lambda:rest("erp_einvoice_local_reviews","PATCH",{"send_enabled":True},admin=True,query="draft_id=eq."+review_draft["id"]))
+deny(lambda:rest("erp_einvoice_local_reviews","DELETE",admin=True,query="draft_id=eq."+review_draft["id"]))
+stale_draft=review_archive(review_source,review_source["version"]+1)
+deny(lambda:request(review_rpc,"POST",{**review_args,"p_draft":stale_draft["id"],"p_fingerprint":stale_draft["content_sha256"]},admin=True))
+print("EINVOICE_LOCAL_REVIEW_RECEIPT_PASS")
