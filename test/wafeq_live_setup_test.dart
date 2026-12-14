@@ -12,6 +12,7 @@ void main(){
     expect(actions,['status']);
     expect(find.text('Production sending: locked'),findsOneWidget);
     expect(find.text('Connect live — read only'),findsNothing);
+    expect(find.text('Connect live — outgoing invoices'),findsNothing);
     expect(find.text('Verify live read access'),findsNothing);
   });
   testWidgets('connected production grant exposes read check, never a send action',(tester) async{

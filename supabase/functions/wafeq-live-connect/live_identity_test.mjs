@@ -14,3 +14,12 @@ test("live token is bound to expected company and strictly read-only scopes",()=
  assert.deepEqual(readLiveAuthorization(token,attempt),{taxpayer_id:"txpay_demo",grant_id:"tgr_demo",tin:"1990000001"});
  for(const patch of [{access_token:"wat_test_fixture"},{tin:"1990000002"},{external_id:"other"},{scope:"invoices:read taxpayer:read invoices:write"},{scope:"invoices:read"},{grant_id:"invalid"},{taxpayer_id:"invalid"}])assert.equal(readLiveAuthorization({...token,...patch},attempt),null);
 });
+
+test("explicit outgoing consent requires exact read/write/taxpayer scopes and excludes inbound",()=>{
+ const outgoing={...attempt,requested_mode:"outgoing"};
+ assert.equal(readLiveAuthorization(token,outgoing),null);
+ const authorized={...token,scope:"taxpayer:read invoices:write invoices:read"};
+ assert.deepEqual(readLiveAuthorization(authorized,outgoing),{taxpayer_id:"txpay_demo",grant_id:"tgr_demo",tin:"1990000001"});
+ assert.equal(readLiveAuthorization({...authorized,scope:authorized.scope+" inbound:read"},outgoing),null);
+ assert.equal(readLiveAuthorization(authorized,{...outgoing,requested_mode:"unknown"}),null);
+});

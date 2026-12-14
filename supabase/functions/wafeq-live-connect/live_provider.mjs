@@ -49,7 +49,7 @@ export function createLiveProvider({key,fetcher=fetch,resolveGrant,releaseGate})
  if(!validLiveKey(key)||typeof resolveGrant!=="function"||typeof releaseGate!=="function")throw Error("Live provider not configured");
  async function request(record,path,method,body,idem){
    if(await releaseGate(record)!==true||!authorizedWriteGrant(await resolveGrant(record),record)||!/^txpay_[A-Za-z0-9_-]{1,100}$/.test(record.taxpayer_id??"")||!/^tgr_[A-Za-z0-9_-]{1,100}$/.test(record.grant_id??""))return {http:0,body:null};
-   const headers={Authorization:"Api-Key "+key,"x-ae-taxpayer-id":record.taxpayer_id,"x-ae-grant-id":record.grant_id,Accept:"application/json",...(body===undefined?{}:{"Content-Type":"application/json"}),...(idem?{"Idempotency-Key":idem}:{})};
+   const headers={Authorization:"Api-Key "+key,"x-ae-taxpayer-id":record.taxpayer_id,"x-ae-grant-id":record.grant_id,Accept:"application/json",...(body===undefined?{}:{"Content-Type":"application/json"}),...(idem?{"Idempotency-Key":idem}:{}),...(method==="POST"&&path==="/invoices"?{Prefer:"respond-async"}:{})};
    try{
      const r=await fetcher(root+path,{method,headers,redirect:"error",signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body})});
      if(![200,202].includes(r.status)){await r.body?.cancel();return {http:r.status,body:null};}

@@ -35,6 +35,7 @@ test("send requires claimed state; receipt is a GET with unchanged idempotency k
  await provider.submit(record);await provider.receipt({...record,status:"uncertain"});
  assert.equal(calls[0].method,"POST");assert.equal(calls[0].url,"https://api.wafeq.com/ae/v1/invoices");
  assert.equal(calls[1].method,"GET");assert.equal(calls[1].url,"https://api.wafeq.com/ae/v1/submissions/receipt");
+ assert.equal(calls[0].headers.Prefer,"respond-async");assert.equal(calls[1].headers.Prefer,undefined);
  assert.equal(calls[0].headers["Idempotency-Key"],record.idempotency_key);assert.equal(calls[1].headers["Idempotency-Key"],record.idempotency_key);
 });
 test("recovery requires original document identity, tax type, recipient and total",async()=>{

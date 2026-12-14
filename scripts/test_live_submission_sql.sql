@@ -34,8 +34,8 @@ begin
  insert into public.erp_einvoice_local_drafts(company_id,invoice_id,source_version,content_sha256,evidence,prepared_by)
  values(1,i.id,i.version,encode(sha256(convert_to(ev::text,'UTF8')),'hex'),ev,reviewer) returning * into d;
  insert into public.erp_einvoice_local_reviews(draft_id,reviewed_by,evidence_sha256) values(d.id,reviewer,d.content_sha256);
- insert into public.erp_wafeq_live_connections(company_id,attempt_id,initiator,expected_tin,external_id,status,expires_at,taxpayer_id,grant_id,tin)
- values(1,attempt,reviewer,'1990000001','almaskan-live-ci-'||attempt,'authorized',now()+interval '10 minutes','txpay_ci_fixture','tgr_ci_fixture','1990000001');
+ insert into public.erp_wafeq_live_connections(company_id,attempt_id,initiator,expected_tin,external_id,status,expires_at,taxpayer_id,grant_id,tin,requested_mode,approved_scopes)
+ values(1,attempt,reviewer,'1990000001','almaskan-live-ci-'||attempt,'authorized',now()+interval '10 minutes','txpay_ci_fixture','tgr_ci_fixture','1990000001','outgoing',array['invoices:read','invoices:write','taxpayer:read']);
  response:=jsonb_build_object('valid',true,'invoice_type_code','380','route','delivery','invoice_id',i.invoice_number,'effective_recipient_id','0235:1990000002','errors','[]'::jsonb,'warnings','[]'::jsonb);
  -- Reject provider checks with warnings or unconfirmed routes.
  begin
@@ -73,6 +73,13 @@ begin
    raise exception 'Foreign company reservation accepted';
  exception when invalid_parameter_value then null;
  end;
+ update public.erp_wafeq_live_connections set requested_mode='read_only',approved_scopes=array['invoices:read','taxpayer:read'] where company_id=1;
+ begin
+   perform public.erp_live_reserve_validated_invoice(1,v,reviewer);
+   raise exception 'Read-only grant reserved a live transmission';
+ exception when insufficient_privilege then null;
+ end;
+ update public.erp_wafeq_live_connections set requested_mode='outgoing',approved_scopes=array['invoices:read','invoices:write','taxpayer:read'] where company_id=1;
  rid:=public.erp_live_reserve_validated_invoice(1,v,reviewer);
  if rid is null or public.erp_live_reserve_validated_invoice(1,v,reviewer) is distinct from rid then raise exception 'Reservation not idempotent'; end if;
  insert into public.erp_einvoice_live_validations(company_id,draft_id,connection_attempt_id,grant_id,taxpayer_id,payload,payload_sha256,response,validated_at)
