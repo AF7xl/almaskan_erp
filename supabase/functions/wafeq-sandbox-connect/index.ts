@@ -679,6 +679,26 @@ async function previewErpInvoice(user:string,company:number,invoiceId:unknown,op
   return {...prepared,archive_id:saved.id,archive_prepared_at:saved.prepared_at,archive_sha256:fingerprint,archive_status:"saved_locally"};
 }
 
+// Historical local evidence only. No provider call, approval, or mutation.
+async function listLocalDrafts(user:string,company:number){
+  const rows=await rest(LOCAL_DRAFTS,{select:"id,company_id,invoice_id,source_version,prepared_at,content_sha256,evidence",company_id:"eq."+company,order:"prepared_at.desc,id.desc",limit:"51"});
+  if(rows.some(r=>r.company_id!==company||!previewUuid(r.invoice_id)))throw Error("invalid draft scope");
+  const page=rows.slice(0,50),ids=[...new Set(page.map(r=>r.invoice_id))];
+  const filter="in.("+ids.join(",")+")";
+  const [sources,credits,removals]=ids.length?await Promise.all([
+    rest("erp_invoices",{select:"id,version,status,kind",company_id:"eq."+company,id:filter,limit:"51"}),
+    rest("erp_invoice_credits",{select:"invoice_id",company_id:"eq."+company,invoice_id:filter,limit:"51"}),
+    rest("erp_record_removals",{select:"record_id",company_id:"eq."+company,entity:"eq.erp_invoices",record_id:filter,limit:"51"})
+  ]):[[],[],[]];
+  if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+  const draft_rows=page.map(r=>{
+    const e=r.evidence??{},source=sources.find(s=>s.id===r.invoice_id);
+    const state=!source?"source_unavailable":removals.some(s=>s.record_id===r.invoice_id)?"removed":credits.some(s=>s.invoice_id===r.invoice_id)?"credited":source.status!=="issued"||source.kind!=="tax_invoice"?"not_eligible":source.version!==r.source_version?"source_changed":"version_matches";
+    return {id:r.id,company_id:r.company_id,invoice_id:r.invoice_id,source_version:r.source_version,prepared_at:r.prepared_at,content_sha256:r.content_sha256,invoice_number:e.draft?.invoice_number??null,buyer_name:e.buyer_snapshot?.name??null,net_fils:e.net_fils??null,vat_fils:e.vat_fils??null,total_fils:e.total_fils??null,stage:e.confirmed_stage??null,requirements:Array.isArray(e.draft_requirements)?e.draft_requirements:[],source_state:state,send_enabled:false};
+  });
+  return json({draft_rows,truncated:rows.length>50,send_enabled:false});
+}
+
 Deno.serve(async(req:Request)=>{
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
   try{
@@ -692,8 +712,9 @@ Deno.serve(async(req:Request)=>{
     const data=JSON.parse(raw);
     if(raw.length>1024&&data.action!=="prepare_erp_draft")return json({error:"Invalid request"},400);
     const company=data.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml"].includes(data.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","list_local_drafts"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+    if(data.action==="list_local_drafts")return await listLocalDrafts(user,company);
     if(data.action==="preview_erp_invoice")return json(await previewErpInvoice(user,company,data.invoice_id));
     if(data.action==="prepare_erp_draft")return json(await previewErpInvoice(user,company,data.invoice_id,data.options??{}));
     const existing=await getRow(company);

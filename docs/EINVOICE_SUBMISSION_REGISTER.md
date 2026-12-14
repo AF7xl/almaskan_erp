@@ -3,3 +3,6 @@ Actual invoice Build local draft creates immutable, content-deduplicated evidenc
 
 ## Independent synthetic ERP XML verification
 The read-only Verify ERP test XML action checks the immutable regenerated fixture and current grant, downloads only its accepted provider document through the restricted downloader and uses the same namespace-aware SQL verifier as the contract tests. Persist result, time and raw-byte SHA-256 in the synthetic register only; no XML or URLs stored. No actual invoice data, submission or FTA reporting. A mismatch requires review; unavailable checks can be retried without submission.
+
+## M14.1 — outgoing draft register
+Separate Draft Register tab lists the latest 50 immutable local evidence records for the selected active administrator's company, even without ASP authorization. Source version, removal and credit state are point-in-time review hints, not eligibility or approval. No external calls, credentials, raw structured payload, mutation, or submission. Older history is explicitly indicated. Company switching reloads and clears search. Production gate remains closed.
