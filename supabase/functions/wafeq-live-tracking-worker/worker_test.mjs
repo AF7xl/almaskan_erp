@@ -12,7 +12,7 @@ function setup(overrides={}){
  return {h,calls};
 }
 test("disabled, unauthorized, sandbox credential, and user-supplied body never claim",async()=>{
- for(const [over,req,code] of [[{enabled:false},request(),503],[{},request("bad"),401],[{key:"pk_test_fixture"},request(),503],[{},request(secret,"{}"),400]]){
+ for(const [over,req,code] of [[{enabled:false},request(),503],[{},request("bad"),401],[{key:"pk_test_fixture"},request(),503],[{},request(secret,'{"company_id":1}'),400]]){
    const {h,calls}=setup(over);assert.equal((await h(req)).status,code);assert.deepEqual(calls,[]);
  }
 });
@@ -32,4 +32,11 @@ test("rate limit is recorded without any resend",async()=>{
 test("idle queue is harmless and oversized response cannot become an observation",async()=>{
  const i=setup({claim:async()=>null});assert.deepEqual(await (await i.h(request())).json(),{status:"idle"});
  const n=setup({fetcher:async()=>new Response("x".repeat(262145))});await n.h(request());assert.equal(n.calls[1].raw,null);
+});
+
+test("scheduled recovery only reads the original receipt and document; empty Cron JSON is permitted",async()=>{
+ const calls=[],j={...job,idempotency_key:"erp-live-"+id+"-"+"a".repeat(64)};
+ const {h}=setup({recovery:{claim:async()=>j,active:async()=>true,finish:async(_j,r,d)=>{assert.equal(r.http,202);assert.equal(d.http,200);return {status:"accepted"};}},fetcher:async(url,opts)=>{calls.push({url,opts});return new Response(JSON.stringify(url.endsWith("/receipt")?{document_id:"inv_ci",status:"queued"}:{document_id:"inv_ci"}),{status:url.endsWith("/receipt")?202:200});}});
+ const res=await h(new Request("https://example.com",{method:"POST",headers:{"x-erp-tracking-secret":secret,"x-erp-worker-kind":"recovery"},body:"{}"}));
+ assert.deepEqual(await res.json(),{status:"accepted"});assert.equal(calls.length,2);assert.ok(calls.every(x=>x.opts.method==="GET"));assert.equal(calls[0].opts.headers["Idempotency-Key"],j.idempotency_key);assert.equal(calls[1].url,"https://api.wafeq.com/ae/v1/invoices/inv_ci");
 });

@@ -63,3 +63,6 @@ The production route is wired to prepare, confirm and recover. Both environment 
 
 ## M14 — customer confirmation panel
 The archived reviewed draft includes a production readiness action. Only a live response with a matching company, invoice, total, valid fingerprint and explicit send-enabled confirmation can reveal the submission action. Unknown confirmation results instruct the customer to inspect the register and never automatically retry. The production release gate stays closed; no manual tests with real invoices are authorized.
+
+## M14 — automatic receipt recovery
+An atomic submission claim enqueues receipt recovery after two minutes, including if the original request crashes before persisting an outcome. The worker supports a separate recovery schedule via `x-erp-worker-kind: recovery`. It only GETs the original receipt and independently reads the document; the database verifies identity and amounts, fences expired leases and advances the original journal. Missing or mismatched receipts back off without POST or replacement keys. Supabase Cron's empty JSON body is now accepted; any nonempty object is rejected. The worker remains disabled and SQL RPCs remain private. No schedules are activated.

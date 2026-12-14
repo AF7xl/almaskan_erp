@@ -112,7 +112,17 @@ begin
  if not public.erp_live_finish_submission(1,rid,'submitting','uncertain') then raise exception 'Uncertain outcome not saved'; end if;
  if public.erp_live_claim_submission(1,rid,reviewer) is not null then raise exception 'Uncertain outcome was resubmittable'; end if;
  if public.erp_live_finish_submission(1,rid,'submitting','accepted','inv_ci_fixture','queued') then raise exception 'Stale transition accepted'; end if;
- if not public.erp_live_finish_submission(1,rid,'uncertain','accepted','inv_ci_fixture','queued') then raise exception 'Receipt recovery not persisted'; end if;
+ update public.erp_einvoice_live_recovery_jobs set next_check_at=clock_timestamp()-interval '1 second' where submission_id=rid;
+ leased:=public.erp_live_claim_recovery();token:=(leased->>'lease_token')::uuid;
+ if token is null or leased->>'submission_id' is distinct from rid::text or leased ? 'payload' or not public.erp_live_recovery_lease_active(1,rid,token) or public.erp_live_recovery_lease_active(2,rid,token) or public.erp_live_claim_recovery() is not null then raise exception 'Recovery lease invalid'; end if;
+ observation:=jsonb_build_object('document_id','inv_ci_fixture','source_id',i.id::text,'invoice_number',i.invoice_number,'currency','AED','total',(i.total_fils::numeric/100)::numeric(14,2)::text,'invoice_type_code','380','recipient_id','0235:1990000002');
+ outcome:=public.erp_live_finish_recovery(1,rid,token,202,'{"document_id":"inv_ci_fixture","status":"queued"}'::jsonb,200,observation||'{"source_id":"wrong"}'::jsonb);
+ if outcome->>'status' is distinct from 'unconfirmed' or (select status from public.erp_einvoice_live_submissions where id=rid)<>'uncertain' then raise exception 'Mismatched recovery accepted'; end if;
+ update public.erp_einvoice_live_recovery_jobs set next_check_at=clock_timestamp()-interval '1 second' where submission_id=rid;
+ leased:=public.erp_live_claim_recovery();token:=(leased->>'lease_token')::uuid;
+ outcome:=public.erp_live_finish_recovery(1,rid,token,202,'{"document_id":"inv_ci_fixture","status":"queued"}'::jsonb,200,observation);
+ if outcome->>'status' is distinct from 'accepted' then raise exception 'Receipt recovery not persisted'; end if;
+ raise notice 'EINVOICE_AUTOMATIC_RECEIPT_RECOVERY_SQL_PASS';
  begin
    update public.erp_einvoice_live_submissions set idempotency_key='changed' where id=rid;
    raise exception 'Immutable reservation changed';

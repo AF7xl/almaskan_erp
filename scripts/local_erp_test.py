@@ -531,3 +531,9 @@ for token in [a,b]:
     deny(lambda:request('/rest/v1/rpc/erp_live_independent_gate','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id'],'p_evidence':'0'*64,'p_payload_hash':'0'*64,'p_attempt':review_draft['id']},token=token))
 deny(lambda:request('/rest/v1/rpc/erp_live_independent_gate','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id'],'p_evidence':'0'*64,'p_payload_hash':'0'*64,'p_attempt':review_draft['id']},admin=True))
 print('EINVOICE_INDEPENDENT_REVIEW_LOCK_PASS')
+
+for token in [a,b]:
+    deny(lambda:rest('erp_einvoice_live_recovery_jobs',token=token))
+deny(lambda:rest('erp_einvoice_live_recovery_jobs',admin=True))
+deny(lambda:request('/rest/v1/rpc/erp_live_claim_recovery','POST',{},admin=True))
+print('EINVOICE_AUTOMATIC_RECOVERY_LOCK_PASS')
