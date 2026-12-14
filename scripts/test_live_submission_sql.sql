@@ -13,6 +13,7 @@ begin
 end $$;
 -- Simulate a future release exclusively within this isolated test transaction.
 create or replace function public.erp_live_credit_draft_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
+create or replace function public.erp_live_credit_issue_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 create or replace function public.erp_live_submission_release_enabled()
 returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 do $$
@@ -24,7 +25,7 @@ declare
  reviewer uuid; independent_reviewer uuid; foreign_reviewer uuid;
  body text; fingerprint text; response jsonb; ev jsonb; claimed jsonb;
  leased jsonb; token uuid; replacement_token uuid; observation jsonb; outcome jsonb;
- credit_request uuid:=gen_random_uuid(); credit_first jsonb; credit_second jsonb; credit_amount jsonb;
+ credit_request uuid:=gen_random_uuid(); credit_first jsonb; credit_second jsonb; credit_amount jsonb; credit_number jsonb; credit_payload text; credit_response jsonb; credit_doc jsonb; credit_hash text; credit_id uuid;
 begin
  -- Use only the synthetic invoice already provisioned by local_erp_test.py.
  select x.* into strict original from public.erp_einvoice_local_drafts x join public.erp_einvoice_local_reviews r on r.draft_id=x.id where x.company_id=1;
@@ -212,6 +213,33 @@ begin
  exception when insufficient_privilege then null;
  end;
  raise notice 'EINVOICE_CREDIT_PLANNING_SQL_PASS';
+ credit_id:=(credit_first->>'id')::uuid;
+ begin
+   perform public.erp_credit_reserve_number(1,reviewer,credit_id);
+   raise exception 'Unreviewed credit numbered';
+ exception when insufficient_privilege then null;
+ end;
+ insert into public.erp_einvoice_credit_reviews(draft_id,reviewed_by,reason_code,evidence_reference,expires_at) values(credit_id,independent_reviewer,'DL8.61.1.C','CI correction evidence',clock_timestamp()+interval '1 day');
+ credit_number:=public.erp_credit_reserve_number(1,reviewer,credit_id);
+ if credit_number->>'status' is distinct from 'number_reserved' or credit_number is distinct from public.erp_credit_reserve_number(1,reviewer,credit_id) then raise exception 'Credit numbering not idempotent'; end if;
+ credit_payload:=jsonb_build_object('credit_note_number',credit_number->>'credit_note_number','issue_date',credit_number->>'issue_date','source_id',credit_id::text,'currency','AED','previous_invoice_source','ap','previous_document_id','inv_ci_fixture','credit_note_reason_code','DL8.61.1.C','customer',body::jsonb->'customer','line_items',jsonb_build_array(jsonb_build_object('description',credit_first->>'reason','quantity',1,'unit_code','E48','unit_price',1000,'tax_category','S','tax_percent',5)))::text;
+ credit_response:=jsonb_build_object('valid',true,'invoice_id',credit_number->>'credit_note_number','invoice_type_code','381','profile_execution_id','00000000','effective_recipient_id','0235:1990000002','route','delivery','errors','[]'::jsonb,'warnings','[]'::jsonb);
+ begin
+   perform public.erp_credit_store_validation(1,reviewer,credit_id,credit_payload,credit_response||'{"invoice_type_code":"380"}'::jsonb);
+   raise exception 'Incorrect credit type validated';
+ exception when invalid_parameter_value then null;
+ end;
+ outcome:=public.erp_credit_store_validation(1,reviewer,credit_id,credit_payload,credit_response);
+ credit_hash:=outcome->>'payload_sha256';
+ if public.erp_credit_claim(1,reviewer,credit_id,repeat('0',64)) is not null then raise exception 'Wrong credit approval accepted'; end if;
+ outcome:=public.erp_credit_claim(1,reviewer,credit_id,credit_hash);
+ if outcome->>'status' is distinct from 'submitting' or outcome->>'idempotency_key' is distinct from 'erp-credit-'||credit_id::text||'-'||credit_hash or public.erp_credit_claim(1,reviewer,credit_id,credit_hash) is not null then raise exception 'Credit claim not atomic'; end if;
+ if not public.erp_credit_mark_uncertain(1,credit_id) then raise exception 'Credit uncertainty not saved'; end if;
+ credit_doc:=jsonb_build_object('document_id','inv_credit_ci','source_id',credit_id::text,'invoice_number',credit_number->>'credit_note_number','invoice_type_code','381','previous_document_id','inv_ci_fixture','currency','AED','recipient_id','0235:1990000002','total','1050.00','delivery_status','delivered_confirmed','tdd_status','reported');
+ if public.erp_credit_record_observation(1,credit_id,202,'{"document_id":"inv_credit_ci","status":"queued"}',credit_doc||'{"total":"1050.01"}'::jsonb) is not null then raise exception 'Mismatched credit observation accepted'; end if;
+ outcome:=public.erp_credit_record_observation(1,credit_id,202,'{"document_id":"inv_credit_ci","status":"queued"}',credit_doc);
+ if outcome->>'status' is distinct from 'observed' or outcome->>'reporting_status' is distinct from 'reported' then raise exception 'Credit recovery failed: %',outcome; end if;
+ raise notice 'EINVOICE_CREDIT_ISSUANCE_RECOVERY_SQL_PASS';
  update public.erp_einvoice_live_tracking_jobs set next_check_at=clock_timestamp()-interval '1 second' where submission_id=rid;
  leased:=public.erp_live_claim_tracking(1); token:=(leased#>>'{lease,lease_token}')::uuid;
  outcome:=public.erp_live_finish_tracking(1,rid,token,200,observation||'{"source_id":"foreign"}'::jsonb);
@@ -241,5 +269,5 @@ end $$;
 rollback;
 do $$
 begin
- if public.erp_live_credit_draft_enabled() or exists(select 1 from public.erp_einvoice_credit_drafts) or public.erp_live_submission_release_enabled() or exists(select 1 from public.erp_einvoice_live_submissions) or exists(select 1 from public.erp_einvoice_live_validations) then raise exception 'Fixture did not roll back'; end if;
+ if public.erp_live_credit_issue_enabled() or exists(select 1 from public.erp_einvoice_credit_issuances) or public.erp_live_credit_draft_enabled() or exists(select 1 from public.erp_einvoice_credit_drafts) or public.erp_live_submission_release_enabled() or exists(select 1 from public.erp_einvoice_live_submissions) or exists(select 1 from public.erp_einvoice_live_validations) then raise exception 'Fixture did not roll back'; end if;
 end $$;

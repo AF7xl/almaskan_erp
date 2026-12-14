@@ -567,3 +567,10 @@ assert credit_workspace['originals']==[] and credit_workspace['plans']==[] and c
 deny(lambda:rest('erp_einvoice_credit_abandonments','POST',{},admin=True))
 deny(lambda:request('/rest/v1/rpc/erp_abandon_live_credit_draft','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id'],'p_reason':'Synthetic discard'},admin=True))
 print('EINVOICE_CREDIT_WORKSPACE_SCOPE_PASS')
+
+for table in ['erp_einvoice_credit_reviews','erp_einvoice_credit_issuances','erp_einvoice_credit_observations']:
+    deny(lambda:rest(table,token=a))
+    deny(lambda:rest(table,admin=True))
+    deny(lambda:rest(table,'POST',{},admin=True))
+deny(lambda:request('/rest/v1/rpc/erp_credit_reserve_number','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id']},admin=True))
+print('EINVOICE_CREDIT_ISSUANCE_LOCK_PASS')
