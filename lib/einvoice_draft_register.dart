@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'wafeq_sandbox_connection.dart';
 import 'commercial_document_format.dart';
 
+typedef LocalDraftRecheck=Future<Map<String,dynamic>> Function(int companyId,String draftId);
+Future<Map<String,dynamic>> recheckLocalDraft(int companyId,String draftId) async {
+  final r=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':'recheck_local_draft','draft_id':draftId});
+  if(r.status!=200||r.data is! Map)throw StateError('Local recheck failed');
+  return Map<String,dynamic>.from(r.data as Map);
+}
+
 /// Historical evidence, never an approval or submission queue.
 class EInvoiceDraftRegister extends StatefulWidget {
-  const EInvoiceDraftRegister({super.key,required this.companyId,required this.call});
+  const EInvoiceDraftRegister({super.key,required this.companyId,required this.call,this.recheck=recheckLocalDraft});
   final int companyId;
   final SandboxConnectionCall call;
+  final LocalDraftRecheck recheck;
   @override
   State<EInvoiceDraftRegister> createState()=>_EInvoiceDraftRegisterState();
 }
@@ -55,6 +64,10 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
       SelectableText('Evidence fingerprint: ${text(row['content_sha256'])}'),
       const SizedBox(height:8),
       const Text('Historical evidence only. Not approved, not ASP validated, and sending disabled.'),
+      if(row['source_state']=='version_matches'&&row['id'] is String)...[
+        const SizedBox(height:12),
+        _LocalDraftPreflight(companyId:widget.companyId,draftId:row['id'] as String,call:widget.recheck),
+      ],
     ]))),
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
   ));
@@ -90,4 +103,33 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
       ]);
     }),
   ])));
+}
+
+class _LocalDraftPreflight extends StatefulWidget {
+  const _LocalDraftPreflight({required this.companyId,required this.draftId,required this.call});
+  final int companyId;
+  final String draftId;
+  final LocalDraftRecheck call;
+  @override
+  State<_LocalDraftPreflight> createState()=>_LocalDraftPreflightState();
+}
+class _LocalDraftPreflightState extends State<_LocalDraftPreflight>{
+  bool busy=false;
+  String? message;
+  Future<void> run() async {
+    if(busy)return;
+    setState((){busy=true;message=null;});
+    String result;
+    try{
+      final r=await widget.call(widget.companyId,widget.draftId);
+      result=r['send_enabled']!=false?'Unverified response — blocked.':r['status']=='local_evidence_matches'?'Local evidence matches. External identity, tax and history review still required.':'Local recheck blocked: ${r['reason']??'unknown reason'}. Rebuild and review.';
+    }catch(_){result='Local recheck unavailable. Retry before continuing.';}
+    if(mounted)setState((){message=result;busy=false;});
+  }
+  @override
+  Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    OutlinedButton.icon(onPressed:busy?null:run,icon:const Icon(Icons.fact_check_outlined),label:const Text('Recheck local evidence')),
+    if(busy)const LinearProgressIndicator(),
+    if(message!=null)Text(message!),
+  ]);
 }

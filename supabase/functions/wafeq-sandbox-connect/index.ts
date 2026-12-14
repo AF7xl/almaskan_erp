@@ -620,7 +620,7 @@ async function erpTestOperation(row:Row|undefined,user:string,company:number,act
 }
 
 const previewUuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-async function previewErpInvoice(user:string,company:number,invoiceId:unknown,options:unknown=null){
+async function previewErpInvoice(user:string,company:number,invoiceId:unknown,options:unknown=null,recheckHash:string|null=null){
   if(!previewUuid(invoiceId))return {status:"blocked",reason:"invalid_document_id",send_enabled:false};
   const fields="id,company_id,project_id,quote_id,family_id,status,kind,billing_mode,invoice_number,subject,issued_at,supply_date,installment_percent,taxable_base_fils,prior_net_fils,net_fils,vat_fils,total_fils,lines,company_snapshot,customer_snapshot,version";
   const selected=await rest("erp_invoices",{select:fields,company_id:"eq."+company,id:"eq."+invoiceId,status:"eq.issued",limit:"1"});
@@ -668,6 +668,10 @@ async function previewErpInvoice(user:string,company:number,invoiceId:unknown,op
   // Point-in-time local evidence only; not a transactional approval or send queue.
   const evidence={draft_status:"draft_prepared",send_enabled:false,draft:prepared.draft,confirmed_stage:prepared.confirmed_stage,supply_date:prepared.supply_date,base_fils:prepared.base_fils,net_fils:prepared.net_fils,vat_fils:prepared.vat_fils,total_fils:prepared.total_fils,prior_net_fils:prepared.draft_prior_net_fils,remaining_fils:prepared.draft_remaining_fils,history_mode:prepared.history_mode,prior_credit_count:prepared.reversed_history_count,draft_requirements:prepared.draft_requirements,seller_snapshot:{name:row.company_snapshot?.legal_name,trn:row.company_snapshot?.trn,address:row.company_snapshot?.address},seller_profile:sellerProfiles[0]??null,buyer_snapshot:{id:row.customer_snapshot?.id,name:row.customer_snapshot?.name,trn:row.customer_snapshot?.trn,address:row.customer_snapshot?.address}};
   const fingerprint=hex(await digest(JSON.stringify({source_version:row.version,evidence})));
+  if(recheckHash!==null){
+    if(!await activeAccess(user,company))return {status:"blocked",reason:"access_denied",send_enabled:false};
+    return {status:fingerprint===recheckHash?"local_evidence_matches":"local_evidence_changed",send_enabled:false};
+  }
   const filters={select:"id,prepared_at,source_version",company_id:"eq."+company,invoice_id:"eq."+invoiceId,content_sha256:"eq."+fingerprint,limit:"1"};
   if(!await activeAccess(user,company))return {status:"blocked",reason:"access_denied",send_enabled:false};
   let saved=(await rest(LOCAL_DRAFTS,filters))[0];
@@ -677,6 +681,35 @@ async function previewErpInvoice(user:string,company:number,invoiceId:unknown,op
   }
   if(!saved||!await activeAccess(user,company))return {...prepared,draft:null,draft_status:"blocked",draft_reason:"draft_save_unconfirmed",send_enabled:false};
   return {...prepared,archive_id:saved.id,archive_prepared_at:saved.prepared_at,archive_sha256:fingerprint,archive_status:"saved_locally"};
+}
+
+// Read-only preflight; external review requirements stay open.
+async function recheckLocalDraft(user:string,company:number,draftId:unknown){
+  const blocked=(reason:string)=>({status:"blocked",reason,send_enabled:false});
+  if(!previewUuid(draftId))return blocked("invalid_draft_id");
+  const rows=await rest(LOCAL_DRAFTS,{select:"id,invoice_id,source_version,content_sha256,evidence",company_id:"eq."+company,id:"eq."+draftId,limit:"1"});
+  if(rows.length!==1)return blocked("draft_unavailable");
+  const saved=rows[0],e=saved.evidence;
+  if(!e||e.send_enabled!==false||e.draft_status!=="draft_prepared"||!previewUuid(saved.invoice_id)||typeof saved.content_sha256!=="string"||!/^[a-f0-9]{64}$/.test(saved.content_sha256))return blocked("invalid_archive");
+  const guide=await previewErpInvoice(user,company,saved.invoice_id);
+  if(guide.status!=="prepared_locally")return blocked("source_unavailable_or_ineligible");
+  if(guide.history_mode!==e.history_mode)return blocked("history_mode_changed");
+  const priorIds:string[]=[];
+  const refs=e.draft?.preceding_invoices??[];
+  if(!Array.isArray(refs)||refs.length>20)return blocked("invalid_archive_references");
+  if(e.history_mode==="manual"){
+    for(const ref of refs){
+      if(!ref||typeof ref.invoice_number!=="string"||typeof ref.issue_date!=="string")return blocked("invalid_archive_references");
+      const candidates=(guide.prior_candidates??[]).filter((p:any)=>p.invoice_number===ref.invoice_number&&p.issue_date===ref.issue_date);
+      if(candidates.length!==1||!previewUuid(candidates[0].id))return blocked("prior_reference_changed");
+      priorIds.push(candidates[0].id);
+    }
+  }else if(e.history_mode!=="linked")return blocked("invalid_archive");
+  const result=await previewErpInvoice(user,company,saved.invoice_id,{due_date:e.draft?.due_date,stage:e.confirmed_stage,prior_ids:priorIds,scope_confirmed:true,history_confirmed:true,details_confirmed:true},saved.content_sha256);
+  if(!await activeAccess(user,company))return blocked("access_denied");
+  if(result.status==="local_evidence_matches")return {status:"local_evidence_matches",requirements:e.draft_requirements??[],send_enabled:false};
+  if(result.status==="local_evidence_changed")return blocked("local_evidence_changed");
+  return blocked("current_preparation_blocked");
 }
 
 // Historical local evidence only. No provider call, approval, or mutation.
@@ -712,9 +745,10 @@ Deno.serve(async(req:Request)=>{
     const data=JSON.parse(raw);
     if(raw.length>1024&&data.action!=="prepare_erp_draft")return json({error:"Invalid request"},400);
     const company=data.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","list_local_drafts"].includes(data.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","list_local_drafts","recheck_local_draft"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     if(data.action==="list_local_drafts")return await listLocalDrafts(user,company);
+    if(data.action==="recheck_local_draft")return json(await recheckLocalDraft(user,company,data.draft_id));
     if(data.action==="preview_erp_invoice")return json(await previewErpInvoice(user,company,data.invoice_id));
     if(data.action==="prepare_erp_draft")return json(await previewErpInvoice(user,company,data.invoice_id,data.options??{}));
     const existing=await getRow(company);

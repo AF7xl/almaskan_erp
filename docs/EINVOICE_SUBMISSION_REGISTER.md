@@ -6,3 +6,6 @@ The read-only Verify ERP test XML action checks the immutable regenerated fixtur
 
 ## M14.1 — outgoing draft register
 Separate Draft Register tab lists the latest 50 immutable local evidence records for the selected active administrator's company, even without ASP authorization. Source version, removal and credit state are point-in-time review hints, not eligibility or approval. No external calls, credentials, raw structured payload, mutation, or submission. Older history is explicitly indicated. Company switching reloads and clears search. Production gate remains closed.
+
+## M14.2a — local eligibility recheck
+Read-only archive recheck reconstructs the guided preparation from current ERP records and saved stage, due date, and prior references; it compares the regenerated fingerprint to the original evidence hash, without creating a draft or recording approval. Manual references must resolve uniquely. Missing, changed, removed or credited sources fail closed. A match is a point-in-time local evidence result only, not production eligibility. Identity, tax scope and external history requirements stay open; no transmission.
