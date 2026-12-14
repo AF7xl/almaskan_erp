@@ -60,3 +60,6 @@ The orchestration module now connects exact archive loading, provider validation
 
 ## M14 independent review and guarded route
 The production route is wired to prepare, confirm and recover. Both environment and database release locks must pass before any provider operation. The independent review gate requires a current evidence-specific, separately reviewed attestation, exact current amounts, quote-linked standard-rate billing and complete prior reconciled delivery/reporting history. Manual billing and any family with credits/removals fail closed; this is a deliberate first-release restriction, not full regulatory coverage. No review has been fabricated or populated. Owner-only reviewer evidence and RPC privileges remain locked. Live seller/reachability checks and source fingerprint reconstruction are rerun before submission. Production confirmation must never be inferred from local review.
+
+## M14 — customer confirmation panel
+The archived reviewed draft includes a production readiness action. Only a live response with a matching company, invoice, total, valid fingerprint and explicit send-enabled confirmation can reveal the submission action. Unknown confirmation results instruct the customer to inspect the register and never automatically retry. The production release gate stays closed; no manual tests with real invoices are authorized.

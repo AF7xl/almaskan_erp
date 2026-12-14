@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'wafeq_sandbox_connection.dart';
 import 'commercial_document_format.dart';
+import 'einvoice_production_panel.dart';
 
 typedef LocalDraftRecheck=Future<Map<String,dynamic>> Function(int companyId,String draftId);
 Future<Map<String,dynamic>> recheckLocalDraft(int companyId,String draftId) async {
@@ -82,6 +83,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
         const SizedBox(height:12),
         _LocalDraftPreflight(companyId:widget.companyId,draftId:row['id'] as String,call:widget.recheck),
         if(row['local_review_at']!=null)_LiveDraftReadiness(companyId:widget.companyId,draftId:row['id'] as String,call:widget.liveCheck),
+        if(row['local_review_at']!=null&&row['invoice_number'] is String&&row['total_fils'] is int)EInvoiceProductionPanel(companyId:widget.companyId,draftId:row['id'] as String,invoiceNumber:row['invoice_number'] as String,totalFils:row['total_fils'] as int),
       ],
     ]))),
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
