@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {webcrypto} from "node:crypto";
+import {createTrackingHandler} from "./worker.mjs";
+if(!globalThis.crypto)globalThis.crypto=webcrypto;
+const secret="x".repeat(48),id="11111111-1111-4111-8111-111111111111",lease="22222222-2222-4222-8222-222222222222";
+const job={company_id:1,submission_id:id,lease_token:lease,lease_until:"2026-12-14T12:02:00Z",document_id:"inv_ci",taxpayer_id:"txpay_ci",grant_id:"tgr_ci"};
+const request=(s=secret,body=null)=>new Request("https://example.com",{method:"POST",headers:{"x-erp-tracking-secret":s},body});
+function setup(overrides={}){
+ const calls=[];
+ const h=createTrackingHandler({enabled:true,secret,key:"pk_live_fixture",now:()=>Date.parse("2026-12-14T12:00:00Z"),claim:async()=>{calls.push("claim");return job;},active:async()=>true,fetcher:async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify({document_id:"inv_ci"}));},finish:async(j,http,raw,retry)=>{calls.push({j,http,raw,retry});return {status:"observed"};},...overrides});
+ return {h,calls};
+}
+test("disabled, unauthorized, sandbox credential, and user-supplied body never claim",async()=>{
+ for(const [over,req,code] of [[{enabled:false},request(),503],[{},request("bad"),401],[{key:"pk_test_fixture"},request(),503],[{},request(secret,"{}"),400]]){
+   const {h,calls}=setup(over);assert.equal((await h(req)).status,code);assert.deepEqual(calls,[]);
+ }
+});
+test("one GET with exact scoped grant and completion, no data exposed",async()=>{
+ const {h,calls}=setup();const r=await h(request());assert.deepEqual(await r.json(),{status:"observed"});
+ assert.equal(calls.length,3);assert.equal(calls[1].url,"https://api.wafeq.com/ae/v1/invoices/inv_ci");assert.equal(calls[1].options.method,"GET");assert.equal(calls[1].options.headers["x-ae-grant-id"],job.grant_id);
+ assert.deepEqual(calls[2].raw,{document_id:"inv_ci"});
+});
+test("expired lease and changed authorization prevent provider calls",async()=>{
+ const {h,calls}=setup({active:async()=>false});assert.equal((await h(request())).status,409);assert.deepEqual(calls,["claim"]);
+ const n=setup({claim:async()=>({...job,lease_until:"2026-12-14T12:00:05Z"})});assert.equal((await n.h(request())).status,409);assert.deepEqual(n.calls,[]);
+});
+test("rate limit is recorded without any resend",async()=>{
+ const {h,calls}=setup({fetcher:async()=>new Response("rate limited",{status:429,headers:{"Retry-After":"90"}})});
+ await h(request());assert.equal(calls[1].http,429);assert.equal(calls[1].retry,90);assert.equal(calls[1].raw,null);
+});
+test("idle queue is harmless and oversized response cannot become an observation",async()=>{
+ const i=setup({claim:async()=>null});assert.deepEqual(await (await i.h(request())).json(),{status:"idle"});
+ const n=setup({fetcher:async()=>new Response("x".repeat(262145))});await n.h(request());assert.equal(n.calls[1].raw,null);
+});

@@ -97,9 +97,9 @@ begin
  end;
  if (select count(*) from public.erp_einvoice_live_submissions where company_id=1 and invoice_id=i.id)<>1 then raise exception 'Original uniqueness failed'; end if;
  -- Tracking queue is automatically created on accepted receipt.
- leased:=public.erp_live_claim_tracking(1);
- token:=(leased#>>'{lease,lease_token}')::uuid;
- if token is null or leased#>>'{record,id}' is distinct from rid::text or public.erp_live_claim_tracking(1) is not null or public.erp_live_claim_tracking(2) is not null then raise exception 'Tracking lease isolation failed'; end if;
+ leased:=public.erp_live_claim_next_tracking();
+ token:=(leased->>'lease_token')::uuid;
+ if token is null or leased->>'submission_id' is distinct from rid::text or leased ? 'payload' or not public.erp_live_tracking_lease_active(1,rid,token) or public.erp_live_tracking_lease_active(2,rid,token) or public.erp_live_claim_tracking(1) is not null or public.erp_live_claim_tracking(2) is not null then raise exception 'Tracking lease isolation failed'; end if;
  observation:=jsonb_build_object('document_id','inv_ci_fixture','source_id',i.id::text,'invoice_number',i.invoice_number,'currency','AED','total',(i.total_fils::numeric/100)::numeric(14,2)::text,'invoice_type_code','380','recipient_id','0235:1990000002','delivery_status','delivered_confirmed','tdd_status','reported');
  outcome:=public.erp_live_finish_tracking(1,rid,gen_random_uuid(),200,observation);
  if outcome->>'status' is distinct from 'lease_lost' then raise exception 'Wrong lease accepted'; end if;

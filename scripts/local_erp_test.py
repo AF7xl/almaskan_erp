@@ -498,3 +498,9 @@ for name,args in [('erp_live_claim_tracking',{'p_company':1}),('erp_live_finish_
         deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,token=token))
     deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,admin=True))
 print('EINVOICE_LIVE_TRACKING_QUEUE_RELEASE_LOCK_PASS')
+
+for name,args in [('erp_live_claim_next_tracking',{}),('erp_live_tracking_lease_active',{'p_company':1,'p_submission':review_draft['id'],'p_lease':review_draft['id']})]:
+    for token in [a,b]:
+        deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,token=token))
+    deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,admin=True))
+print('EINVOICE_LIVE_WORKER_RPC_LOCK_PASS')

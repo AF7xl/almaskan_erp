@@ -37,3 +37,6 @@ verify_jwt = false
 
 [functions.wafeq-live-connect]
 verify_jwt = false
+
+[functions.wafeq-live-tracking-worker]
+verify_jwt = false
