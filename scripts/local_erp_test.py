@@ -623,3 +623,8 @@ print('EINVOICE_INCOMING_ACCOUNTING_ACL_PASS')
 deny(lambda:rest('erp_incoming_sync_jobs',admin=True))
 deny(lambda:request('/rest/v1/rpc/erp_incoming_claim_sync','POST',{},admin=True))
 print('EINVOICE_INCOMING_SCHEDULER_ACL_PASS')
+
+assert request('/rest/v1/rpc/erp_incoming_setup_status','POST',{'p_company':1,'p_user':review_user},admin=True)['state']=='not_connected'
+deny(lambda:rest('erp_incoming_auth_attempts',admin=True,query='select=pkce_verifier'))
+deny(lambda:request('/rest/v1/rpc/erp_incoming_auth_claim','POST',{'p_hash':'0'*64},admin=True))
+print('EINVOICE_INCOMING_CONSENT_ACL_PASS')

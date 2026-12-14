@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'wafeq_live_setup.dart';
 import 'commercial_document_format.dart';
 import 'einvoice_production_panel.dart';
@@ -58,6 +59,25 @@ class _EInvoiceIncomingWorkspaceState extends State<EInvoiceIncomingWorkspace>{
     }catch(_){/* no raw provider or personal information exposed */}
     finally{if(mounted&&company==widget.companyId){setState((){busy=false;load();});ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));}}
   }
+  Future<void> inboundSetup({bool? auto})async{
+    if(busy)return;
+    final company=widget.companyId;
+    final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(auto==null?'Authorize inbound invoices':auto?'Enable automatic retrieval':'Stop automatic retrieval'),content:Text(auto==false?'Stop future automatic scans. Existing records stay unchanged.':'Inbound reception is separate from sending and may consume Wafeq credits. Confirm you are authorized to enable this access and accept applicable provider charges. No invoice is sent or paid.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm'))]));
+    if(!mounted||company!=widget.companyId||yes!=true||busy)return;
+    setState(()=>busy=true);
+    var message='Inbound operation unavailable.';
+    try{
+      final r=await widget.production(company,auto==null?'start_incoming':'set_incoming_auto_sync',{'confirmed':true,'cost_acknowledged':auto!=false,if(auto!=null)'enabled':auto});
+      if(!mounted||company!=widget.companyId)return;
+      if(r['company_id']==company&&r['environment']=='live'&&r['send_enabled']==false){
+        if(auto==null){
+          final uri=Uri.tryParse(r['authorization_url']?.toString()??'');
+          if(uri!=null&&uri.scheme=='https'&&uri.host=='einvoicing.wafeq.com'&&uri.port==443&&uri.userInfo.isEmpty&&uri.path=='/oauth/authorize'&&await launchUrl(uri,mode:LaunchMode.externalApplication))message='Complete inbound consent in Wafeq, then refresh. Automatic retrieval remains disabled.';
+        }else if(r['status']=='configured'&&r['enabled']==auto){message=auto?'Automatic retrieval preference saved. Scheduler activation is still required.':'Automatic retrieval disabled.';}
+      }
+    }catch(_){/* no provider details */}
+    finally{if(mounted&&company==widget.companyId)setState((){busy=false;syncMessage=message;load();});}
+  }
   Future<void> sync()async{
     if(busy)return;
     final company=widget.companyId;
@@ -94,9 +114,15 @@ class _EInvoiceIncomingWorkspaceState extends State<EInvoiceIncomingWorkspace>{
       final rows=(data['rows'] as List).whereType<Map>().where((r)=>r['company_id']==widget.companyId).toList();
       final visible=rows.where((r)=>incomingVisible(r,filter,search.text)).toList();
       final enabled=data['review_enabled']==true;
+      final setup=data['incoming_setup'];
+      final auto=setup is Map&&setup['auto_sync'] is Map?setup['auto_sync'] as Map:const <String,dynamic>{};
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(data['sync_enabled']!=true)const Text('Live reception is disabled. Separate inbound authorization and release approval are required.')
         else Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:busy?null:sync,icon:const Icon(Icons.cloud_download_outlined),label:Text(offset==0?'Sync received invoices':'Retrieve next page'))),
+        if(setup is Map)Text('Inbound authorization: ${setup['state']??'unconfirmed'}'),
+        if(data['onboarding_enabled']==true)OutlinedButton(onPressed:busy?null:()=>inboundSetup(),child:const Text('Authorize incoming invoices')),
+        if(data['auto_sync_available']==true||auto['enabled']==true)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Automatic supplier invoice retrieval'),subtitle:const Text('Requires separate consent and active scheduler'),value:auto['enabled']==true,onChanged:busy?null:(v)=>inboundSetup(auto:v)),
+        if(auto['last_status']!=null)Text('Last scan: ${auto['last_status']} · Attention: ${auto['last_attention']??0}'),
         if(syncMessage!=null)Text(syncMessage!),
         if(busy)const LinearProgressIndicator(),
         const SizedBox(height:8),

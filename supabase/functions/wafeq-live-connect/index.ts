@@ -10,6 +10,7 @@ const clientId=Deno.env.get("WAFEQ_LIVE_CLIENT_ID")??"",clientSecret=Deno.env.ge
 const callback=base+"/functions/v1/wafeq-live-connect";
 const configured=Deno.env.get("WAFEQ_LIVE_ONBOARDING_ENABLED")==="true"&&base.startsWith("https://")&&!!service&&/^ocl_[A-Za-z0-9_-]+$/.test(clientId)&&!!clientSecret&&validLiveKey(key);
 const outgoingConfigured=configured&&Deno.env.get("WAFEQ_LIVE_OUTGOING_ONBOARDING_ENABLED")==="true";
+const incomingConfigured=configured&&Deno.env.get("WAFEQ_INCOMING_ONBOARDING_ENABLED")==="true";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
 const json=(body:Record<string,unknown>,status=200)=>Response.json({...body,send_enabled:false},{status,headers:cors});
 const page=(message:string,status=200)=>new Response(message,{status,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"}});
@@ -86,13 +87,33 @@ async function checkDraft(req:Request,user:string,company:number,row:any,draftId
 }
 async function rowFor(company:number){return (await db(TABLE,{select:"*",company_id:"eq."+company,limit:"1"}))[0];}
 const stateOf=(r:any,tin:string|null)=>!r?"not_connected":r.status==="authorized"?r.tin===tin?(r.requested_mode==="outgoing"?"authorized_outgoing":"authorized_read_only"):"identity_changed":r.status==="failed"||Date.parse(r.expires_at)<=Date.now()?"retry":r.status;
+async function incomingRpc(name:string,args:Record<string,unknown>){
+ const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
+ if(!r.ok){await r.body?.cancel();throw Error("Inbound storage unavailable");}return await r.json();
+}
+async function handleIncomingCallback(q:URLSearchParams,hash:string){
+ if(!incomingConfigured)return page("Invalid or expired authorization.",400);
+ let row:any;
+ try{row=await incomingRpc("erp_incoming_auth_claim",{p_hash:hash});}catch{return page("Inbound authorization unavailable.",503);}
+ if(!row?.attempt_id||!row.pkce_verifier)return page("Invalid or expired authorization.",400);
+ const finish=(verified:any)=>incomingRpc("erp_incoming_auth_finish",{p_id:row.attempt_id,p_ok:!!verified,p_taxpayer:verified?.taxpayer_id??null,p_grant:verified?.grant_id??null,p_tin:verified?.tin??null,p_scopes:verified?scopesForMode("incoming"):null});
+ try{
+  const codes=q.getAll("code");
+  if(q.has("error")||codes.length!==1||!codes[0]||codes[0].length>4096||!await activeAccess(row.initiator,row.company_id)||await companyTin(row.company_id)!==row.expected_tin){await finish(null);return page("Inbound authorization declined or identity changed.",400);}
+  const r=await fetch(TOKEN,{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:new URLSearchParams({grant_type:"authorization_code",client_id:clientId,client_secret:clientSecret,code:codes[0],redirect_uri:callback,code_verifier:row.pkce_verifier})});
+  if(!r.ok){await r.body?.cancel();await finish(null);return page("Inbound authorization failed. Review Wafeq.",400);}
+  const verified=readLiveAuthorization(await r.json(),row);
+  if(!verified||!await activeAccess(row.initiator,row.company_id)||await companyTin(row.company_id)!==row.expected_tin){await finish(null);return page("Inbound permissions or identity did not match.",400);}
+  return await finish(verified)===true?page("Inbound grant recorded. Return to ERP and refresh. Automatic retrieval remains disabled."):page("Inbound grant could not be recorded. Review Wafeq.",400);
+ }catch{try{await finish(null);}catch{/* no provider data logged */}return page("Inbound authorization unavailable.",503);}
+}
 async function handleCallback(req:Request){
   if(!configured)return page("Live setup is disabled.",503);
   const q=new URL(req.url).searchParams,states=q.getAll("state"),codes=q.getAll("code");
   if(states.length!==1||!/^[A-Za-z0-9_-]{43}$/.test(states[0]))return page("Invalid or expired authorization.",400);
   const hash=hex(await digest(states[0]));
   const row=(await db(TABLE,{select:"*",state_hash:"eq."+hash,status:"eq.pending",expires_at:"gt."+now(),limit:"1"}))[0];
-  if(!row||!row.pkce_verifier)return page("Invalid or expired authorization.",400);
+  if(!row||!row.pkce_verifier)return handleIncomingCallback(q,hash);
   if(row.requested_mode==="outgoing"&&!outgoingConfigured)return page("Outgoing authorization disabled.",503);
   const claimed=await db(TABLE,{attempt_id:"eq."+row.attempt_id,status:"eq.pending",state_hash:"eq."+hash,expires_at:"gt."+now()},"PATCH",{status:"exchanging",state_hash:null,pkce_verifier:null,updated_at:now()});
   if(claimed.length!==1)return page("Authorization already used.",400);
@@ -125,7 +146,7 @@ Deno.serve(async req=>{
     const user=await caller(req);if(!user)return json({error:"Authentication required"},401);
     const raw=await req.text();if(new TextEncoder().encode(raw).length>8192)return json({error:"Invalid request"},400);
     const d=JSON.parse(raw),company=d.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions","list_credit_workspace","list_incoming_workspace","sync_incoming_page","review_incoming","list_supplier_payables","review_incoming_vat","post_incoming_expense","record_supplier_payment","reverse_supplier_payment","export_credit_document","plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions","list_credit_workspace","list_incoming_workspace","start_incoming","set_incoming_auto_sync","sync_incoming_page","review_incoming","list_supplier_payables","review_incoming_vat","post_incoming_expense","record_supplier_payment","reverse_supplier_payment","export_credit_document","plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     if(["plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit"].includes(d.action)){
       // Every mutation remains behind independent environment and database locks.
@@ -217,6 +238,23 @@ Deno.serve(async req=>{
         return json({...result,company_id:company,environment:"live"});
       }catch{return json({status:"blocked",reason:"incoming_accounting_unavailable"});}
     }
+    if(d.action==="start_incoming"){
+      if(!incomingConfigured||d.confirmed!==true||d.cost_acknowledged!==true)return json({status:"blocked",reason:"inbound_consent_locked"});
+      const tin=await companyTin(company);
+      if(!tin)return json({error:"Confirm company TIN and TRN"},409);
+      const stateToken=b64(bytes(32)),verifier=b64(bytes(64)),attempt=crypto.randomUUID(),external="almaskan-inbound-"+attempt;
+      if(await incomingRpc("erp_incoming_auth_start",{p_company:company,p_user:user,p_id:attempt,p_tin:tin,p_hash:hex(await digest(stateToken)),p_verifier:verifier})!==true)return json({status:"blocked",reason:"inbound_authorization_unavailable"});
+      const url=new URL(AUTH);
+      url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:scopesForMode("incoming").join(" "),state:stateToken,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"Al Maskan ERP incoming invoices",external_id:external,tin_hint:tin}).toString();
+      return json({authorization_url:url.toString(),company_id:company,environment:"live"});
+    }
+    if(d.action==="set_incoming_auto_sync"){
+      if(d.confirmed!==true||typeof d.enabled!=="boolean"||(d.enabled&&(!configured||Deno.env.get("WAFEQ_INCOMING_AUTO_SYNC_ENABLED")!=="true"||Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")!=="true"||d.cost_acknowledged!==true)))return json({status:"blocked",reason:"incoming_sync_locked"});
+      try{
+        const r=await incomingRpc("erp_incoming_set_auto_sync",{p_company:company,p_user:user,p_enabled:d.enabled});
+        return json({...r,company_id:company,environment:"live"});
+      }catch{return json({status:"blocked",reason:"incoming_sync_unavailable"});}
+    }
     if(d.action==="sync_incoming_page"){
       if(!configured||Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")!=="true")return json({status:"blocked",reason:"incoming_release_locked"});
       const rpc=async(name:string,args:Record<string,unknown>)=>{
@@ -259,7 +297,13 @@ Deno.serve(async req=>{
           if(access.ok)accounting=await access.json()===true;else await access.body?.cancel();
         }catch{/* fail closed */}
       }
-      return json({...r,sync_enabled:enabled,review_enabled:enabled,accounting_enabled:accounting});
+            const setup=await incomingRpc("erp_incoming_setup_status",{p_company:company,p_user:user});
+      let onboarding=false;
+      if(incomingConfigured&&["not_connected","retry"].includes(setup?.state)){
+        try{onboarding=await incomingRpc("erp_incoming_onboarding_enabled",{})===true&&!!await companyTin(company);}catch{/* locked */}
+      }
+      if(setup?.company_id!==company||!await activeAccess(user,company))return json({error:"Company access denied"},403);
+      return json({...r,sync_enabled:enabled,review_enabled:enabled,accounting_enabled:accounting,incoming_setup:setup,onboarding_enabled:onboarding,auto_sync_available:enabled&&Deno.env.get("WAFEQ_INCOMING_AUTO_SYNC_ENABLED")==="true"});
     }
     if(d.action==="list_credit_workspace"){
       const response=await fetch(base+"/rest/v1/rpc/erp_list_einvoice_credit_workspace",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});

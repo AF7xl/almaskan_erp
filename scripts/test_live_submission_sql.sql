@@ -441,3 +441,24 @@ rollback;
 do $$begin
  if public.erp_incoming_accounting_enabled() or exists(select 1 from public.erp_incoming_postings) or exists(select 1 from public.erp_supplier_payment_entries) then raise exception 'Accounting fixture rollback failed';end if;
 end $$;
+
+begin;
+create or replace function public.erp_incoming_onboarding_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
+do $$
+declare u uuid; id uuid:=gen_random_uuid(); claimed jsonb; r jsonb;
+begin
+ select reviewed_by into strict u from public.erp_einvoice_local_reviews;
+ update public.erp_company set trn='199000000100003' where id=1;
+ if not public.erp_incoming_auth_start(1,u,id,'1990000001',repeat('a',64),repeat('b',64)) then raise exception 'Inbound consent start failed';end if;
+ if public.erp_incoming_auth_start(1,u,gen_random_uuid(),'1990000001',repeat('c',64),repeat('d',64)) then raise exception 'Duplicate inbound consent started';end if;
+ claimed:=public.erp_incoming_auth_claim(repeat('a',64));
+ if claimed->>'attempt_id' is distinct from id::text or public.erp_incoming_auth_claim(repeat('a',64)) is not null then raise exception 'Inbound state not single use';end if;
+ if not public.erp_incoming_auth_finish(id,true,'txpay_ci_auth','tgr_ci_auth','1990000001',array['inbound:read','invoices:read','taxpayer:read']) then raise exception 'Inbound grant not recorded';end if;
+ r:=public.erp_incoming_setup_status(1,u);
+ if r->>'state' is distinct from 'authorized' or r#>>'{auto_sync,enabled}' is distinct from 'false' or exists(select 1 from public.erp_wafeq_live_connections) then raise exception 'Inbound consent affected outgoing or sync';end if;
+ raise notice 'EINVOICE_INCOMING_CONSENT_SQL_PASS';
+end $$;
+rollback;
+do $$begin
+ if public.erp_incoming_onboarding_enabled() or exists(select 1 from public.erp_incoming_auth_attempts) or exists(select 1 from public.erp_incoming_grants) then raise exception 'Consent fixture rollback failed';end if;
+end $$;

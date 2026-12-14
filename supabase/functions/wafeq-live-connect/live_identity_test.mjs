@@ -23,3 +23,11 @@ test("explicit outgoing consent requires exact read/write/taxpayer scopes and ex
  assert.equal(readLiveAuthorization({...authorized,scope:authorized.scope+" inbound:read"},outgoing),null);
  assert.equal(readLiveAuthorization(authorized,{...outgoing,requested_mode:"unknown"}),null);
 });
+
+test("incoming consent requires exact read/inbound scopes and excludes outgoing write",()=>{
+ const a={...attempt,requested_mode:"incoming"};
+ assert.equal(readLiveAuthorization(token,a),null);
+ const t={...token,scope:"taxpayer:read inbound:read invoices:read"};
+ assert.ok(readLiveAuthorization(t,a));
+ assert.equal(readLiveAuthorization({...t,scope:t.scope+" invoices:write"},a),null);
+});

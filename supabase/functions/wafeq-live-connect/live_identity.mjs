@@ -1,7 +1,8 @@
-// Live scopes are explicit. Never accept sandbox credentials or inbound permissions.
+// Live scopes are explicit. Inbound uses a separate grant; no sandbox credentials.
 export const liveScopes=["invoices:read","taxpayer:read"];
 export const outgoingScopes=["invoices:read","invoices:write","taxpayer:read"];
-export function scopesForMode(mode){return mode==="read_only"?[...liveScopes]:mode==="outgoing"?[...outgoingScopes]:[];}
+export const incomingScopes=["inbound:read","invoices:read","taxpayer:read"];
+export function scopesForMode(mode){return mode==="read_only"?[...liveScopes]:mode==="outgoing"?[...outgoingScopes]:mode==="incoming"?[...incomingScopes]:[];}
 export const validLiveKey=v=>typeof v==="string"&&/^pk_live_[A-Za-z0-9_-]+$/.test(v);
 export function expectedTin(profile,company){
   const tin=profile?.tin,trn=company?.trn;
