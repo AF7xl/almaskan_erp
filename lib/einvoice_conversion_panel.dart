@@ -82,8 +82,9 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     final issue=DateTime.tryParse(result?['issue_date']?.toString()??'');
     if(issue==null)return;
     final start=DateTime(issue.year,issue.month,issue.day);
+    final company=widget.companyId,id=widget.invoiceId;
     final chosen=await showDatePicker(context:context,initialDate:DateTime.tryParse(dueDate??'')??start,firstDate:start,lastDate:DateTime(start.year+10,12,31));
-    if(chosen!=null&&mounted)change(()=>dueDate='${chosen.year.toString().padLeft(4,'0')}-${chosen.month.toString().padLeft(2,'0')}-${chosen.day.toString().padLeft(2,'0')}');
+    if(chosen!=null&&mounted&&company==widget.companyId&&id==widget.invoiceId)change(()=>dueDate='${chosen.year.toString().padLeft(4,'0')}-${chosen.month.toString().padLeft(2,'0')}-${chosen.day.toString().padLeft(2,'0')}');
   }
   Future<void> buildDraft() async{
     if(!canBuild)return;

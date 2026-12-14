@@ -31,7 +31,7 @@ void main(){
     )))));
     await tester.tap(find.text('Prepare invoice data'));
     await tester.pumpAndSettle();
-    final build=find.widgetWithText(FilledButton,'Build local draft');
+    final build=find.ancestor(of:find.text('Build local draft'),matching:find.byWidgetPredicate((widget)=>widget is FilledButton));
     expect(tester.widget<FilledButton>(build).onPressed,isNull);
     await tester.ensureVisible(find.text('Choose payment due date'));
     await tester.tap(find.text('Choose payment due date'));
