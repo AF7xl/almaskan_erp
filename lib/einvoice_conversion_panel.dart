@@ -103,10 +103,14 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     setState((){busy=true;result=null;draftResult=null;stage=null;dueDate=null;detailsConfirmed=false;historyConfirmed=false;scopeConfirmed=false;selectedPrior.clear();});
     try{
       final data=await widget.call(company,id);
-      if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState((){
-        result=data;
-        if(stages.containsKey(data['suggested_stage']))stage=data['suggested_stage'] as String;
-      });
+      if(mounted&&company==widget.companyId&&id==widget.invoiceId){
+        setState((){
+          result=data;
+          if(stages.containsKey(data['suggested_stage'])){
+            stage=data['suggested_stage'] as String;
+          }
+        });
+      }
     }catch(_){
       if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>result={'status':'unavailable'});
     }finally{if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>busy=false);}
