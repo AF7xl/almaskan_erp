@@ -65,8 +65,10 @@ Future<void> showEInvoicePreparation(BuildContext context,List<EInvoiceReadiness
         Text(eInvoiceSelectionBlock(row)??'Basic checks passed — scope review required',style:TextStyle(fontWeight:FontWeight.bold,color:eInvoiceSelectionBlock(row)==null?const Color(0xFF3455A4):const Color(0xFF996000))),
         for(final gap in row.gaps)Text('• $gap'),
         const SizedBox(height:8),
-        const Text('Before sending',style:TextStyle(fontWeight:FontWeight.bold)),
-        for(final review in row.reviews)Text('• $review'),
+        if(!row.taxInvoice)...[
+          const Text('Before sending',style:TextStyle(fontWeight:FontWeight.bold)),
+          for(final review in row.reviews)Text('• $review'),
+        ],
         if(row.taxInvoice&&row.invoice['company_id'] is int&&EInvoiceReadiness.field(row.invoice,'id').isNotEmpty)...[
           const SizedBox(height:12),
           EInvoiceConversionPanel(key:ValueKey(EInvoiceReadiness.field(row.invoice,'id')),companyId:row.invoice['company_id'] as int,invoiceId:EInvoiceReadiness.field(row.invoice,'id')),

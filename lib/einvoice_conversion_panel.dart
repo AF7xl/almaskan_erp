@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
@@ -8,7 +9,20 @@ Future<Map<String,dynamic>> loadEInvoicePreview(int companyId,String invoiceId) 
   if(result.status!=200||result.data is! Map)throw StateError('Local preparation failed');
   return Map<String,dynamic>.from(result.data as Map);
 }
+typedef EInvoiceDraftCall=Future<Map<String,dynamic>> Function(int companyId,String invoiceId,Map<String,dynamic> options);
+Future<Map<String,dynamic>> loadEInvoiceDraft(int companyId,String invoiceId,Map<String,dynamic> options) async{
+  final result=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':'prepare_erp_draft','invoice_id':invoiceId,'options':options});
+  if(result.status!=200||result.data is! Map)throw StateError('Local draft preparation failed');
+  return Map<String,dynamic>.from(result.data as Map);
+}
 const _messages={
+  'invalid_due_date':'Choose a valid payment due date on or after the invoice date.',
+  'confirm_preparation':'Confirm the customer details, billing history and tax treatment.',
+  'select_billing_stage':'Select the billing stage.',
+  'invalid_prior_selection':'Previous invoices are unavailable or inconsistent. Recheck the saved invoice.',
+  'overbilling':'Previous billing and this invoice exceed the contract amount.',
+  'stage_history_mismatch':'The selected billing stage does not agree with the previous billing and remaining amount.',
+  'complete_party_details':'Complete the listed company or customer details before building the draft.',
   'unsupported_document':'Only issued, non-cancelled percentage tax invoices are supported in this step.',
   'missing_document_fields':'Invoice description is missing.',
   'totals_mismatch':'Saved taxable amount, VAT or total does not reconcile.',
@@ -39,25 +53,129 @@ String _message(Object? code)=>_messages[code]??'Review required.';
 String _money(Object? value)=>value is num?'AED ${docMoney(value)}':'Not verified';
 
 class EInvoiceConversionPanel extends StatefulWidget{
-  const EInvoiceConversionPanel({super.key,required this.companyId,required this.invoiceId,this.call=loadEInvoicePreview});
+  const EInvoiceConversionPanel({super.key,required this.companyId,required this.invoiceId,this.call=loadEInvoicePreview,this.draftCall=loadEInvoiceDraft});
   final int companyId;
   final String invoiceId;
   final EInvoicePreviewCall call;
+  final EInvoiceDraftCall draftCall;
   @override
   State<EInvoiceConversionPanel> createState()=>_EInvoiceConversionPanelState();
 }
 class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
   bool busy=false;
-  Map<String,dynamic>? result;
+  Map<String,dynamic>? result,draftResult;
+  String? stage,dueDate;
+  bool detailsConfirmed=false,historyConfirmed=false,scopeConfirmed=false;
+  final selectedPrior=<String>{};
+  static const stages={'advance':'Advance','progress':'Progress','final':'Final','standalone':'Full / standalone'};
+  bool get canBuild=>!busy&&stage!=null&&dueDate!=null&&detailsConfirmed&&historyConfirmed&&scopeConfirmed;
+  void change(VoidCallback update)=>setState((){update();draftResult=null;});
+  @override
+  void didUpdateWidget(covariant EInvoiceConversionPanel oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.companyId!=widget.companyId||oldWidget.invoiceId!=widget.invoiceId){
+      result=null;draftResult=null;stage=null;dueDate=null;selectedPrior.clear();
+      detailsConfirmed=false;historyConfirmed=false;scopeConfirmed=false;busy=false;
+    }
+  }
+  Future<void> chooseDueDate() async{
+    final issue=DateTime.tryParse(result?['issue_date']?.toString()??'');
+    if(issue==null)return;
+    final start=DateTime(issue.year,issue.month,issue.day);
+    final chosen=await showDatePicker(context:context,initialDate:DateTime.tryParse(dueDate??'')??start,firstDate:start,lastDate:DateTime(start.year+10,12,31));
+    if(chosen!=null&&mounted)change(()=>dueDate='${chosen.year.toString().padLeft(4,'0')}-${chosen.month.toString().padLeft(2,'0')}-${chosen.day.toString().padLeft(2,'0')}');
+  }
+  Future<void> buildDraft() async{
+    if(!canBuild)return;
+    final company=widget.companyId,id=widget.invoiceId;
+    setState((){busy=true;draftResult=null;});
+    try{
+      final response=await widget.draftCall(company,id,{'stage':stage,'due_date':dueDate,'prior_ids':selectedPrior.toList(),'details_confirmed':detailsConfirmed,'history_confirmed':historyConfirmed,'scope_confirmed':scopeConfirmed});
+      if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>draftResult=response);
+    }catch(_){
+      if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>draftResult={'status':'unavailable'});
+    }finally{if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>busy=false);}
+  }
   Future<void> prepare() async{
     if(busy)return;
-    setState((){busy=true;result=null;});
+    final company=widget.companyId,id=widget.invoiceId;
+    setState((){busy=true;result=null;draftResult=null;stage=null;dueDate=null;detailsConfirmed=false;historyConfirmed=false;scopeConfirmed=false;selectedPrior.clear();});
     try{
-      final data=await widget.call(widget.companyId,widget.invoiceId);
-      if(mounted)setState(()=>result=data);
+      final data=await widget.call(company,id);
+      if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState((){
+        result=data;
+        if(stages.containsKey(data['suggested_stage']))stage=data['suggested_stage'] as String;
+      });
     }catch(_){
-      if(mounted)setState(()=>result={'status':'unavailable'});
-    }finally{if(mounted)setState(()=>busy=false);}
+      if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>result={'status':'unavailable'});
+    }finally{if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>busy=false);}
+  }
+  Widget guidedPreparation(Map<String,dynamic> data){
+    final buyer=data['buyer_details'];
+    final seller=data['seller_details'];
+    final linked=data['history_mode']=='linked';
+    final candidates=data['prior_candidates'];
+    final draft=draftResult;
+    final completed=draft?['draft_status']=='draft_prepared';
+    final partyCodes=(data['blockers'] is List?data['blockers'] as List:const []).where((code)=>!const ['contract_history_review','prior_einvoice_confirmation','scope_and_tax_review','due_date_review','production_identity_review'].contains(code)).toList();
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const Divider(height:28),
+      const Text('1. Confirm business details',style:TextStyle(fontWeight:FontWeight.bold)),
+      const SizedBox(height:8),
+      if(seller is Map)...[
+        Text('Seller: ${seller['name']??''}'),
+        Text('Seller TRN: ${seller['trn']??''}'),
+      ],
+      if(buyer is Map)...[
+        const SizedBox(height:8),
+        Text('Customer: ${buyer['name']??''}',style:const TextStyle(fontWeight:FontWeight.bold)),
+        Text('Saved address: ${buyer['address']??''}'),
+        Text('TRN: ${buyer['trn']??''}'),
+        if(buyer['suggested_tin']!=null)Text('Suggested TIN: ${buyer['suggested_tin']} (not verified)'),
+        if((buyer['street']?.toString()??'').isNotEmpty)Text('Current structured address: ${buyer['street']}, ${buyer['city']}, ${buyer['emirate']}'),
+      ],
+      if(partyCodes.isNotEmpty)...[
+        const SizedBox(height:8),
+        const Text('Details requiring attention',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
+        for(final code in partyCodes)Text('• ${_message(code)}'),
+        const Text('Update missing structured information in Settings or the customer profile. Issued invoice snapshots are not changed.'),
+      ],
+      CheckboxListTile(contentPadding:EdgeInsets.zero,value:detailsConfirmed,onChanged:busy?null:(v)=>change(()=>detailsConfirmed=v==true),title:const Text('I reviewed the saved business details and ordinary UAE VAT registration.'),controlAffinity:ListTileControlAffinity.leading),
+      const Divider(height:24),
+      const Text('2. Confirm billing and payment',style:TextStyle(fontWeight:FontWeight.bold)),
+      const SizedBox(height:8),
+      DropdownButtonFormField<String>(key:ValueKey('billing-stage-$stage'),value:stage,isExpanded:true,decoration:const InputDecoration(labelText:'Billing stage'),items:[for(final e in stages.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||linked?null:(v)=>change((){stage=v;historyConfirmed=false;})),
+      if(linked&&stage==null)const Text('Quotation history needs review before a draft can be completed.'),
+      const SizedBox(height:10),
+      Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:chooseDueDate,icon:const Icon(Icons.date_range_outlined),label:Text(dueDate==null?'Choose payment due date':'Payment due: $dueDate'))),
+      const SizedBox(height:8),
+      if(linked)const Text('Earlier invoices are loaded from the quotation contract. Confirm their relevance; this is not proof of electronic submission.')
+      else...[
+        const Text('Manual contract: select every earlier invoice belonging to the same supply. Do not include a separate payment claim or another contract.'),
+        if(data['history_candidates_complete']!=true)const Text('Project history is incomplete. Draft creation will be blocked.',style:TextStyle(color:Color(0xFF996000)))
+        else if(candidates is List&&candidates.isEmpty)const Text('No eligible earlier invoices found in this project.')
+        else if(candidates is List)for(final prior in candidates)if(prior is Map&&prior['id'] is String)
+          CheckboxListTile(contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:selectedPrior.contains(prior['id']),onChanged:busy?null:(v)=>change((){if(v==true){if(selectedPrior.length<20)selectedPrior.add(prior['id'] as String);}else{selectedPrior.remove(prior['id']);}historyConfirmed=false;}),title:Text('${prior['invoice_number']} • ${_money(prior['net_fils'])}'),subtitle:Text('${prior['issue_date']}')),
+      ],
+      CheckboxListTile(contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:historyConfirmed,onChanged:busy?null:(v)=>change(()=>historyConfirmed=v==true),title:const Text('I reviewed the contract and all earlier billing.')),
+      CheckboxListTile(contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:scopeConfirmed,onChanged:busy?null:(v)=>change(()=>scopeConfirmed=v==true),title:const Text('This is a distinct standard-rated supply invoice, not a duplicate payment claim.')),
+      const Divider(height:24),
+      const Text('3. Prepare electronic invoice draft',style:TextStyle(fontWeight:FontWeight.bold)),
+      const SizedBox(height:8),
+      const Text('The server rechecks the saved invoice and selected history. No data is sent to Wafeq.'),
+      const SizedBox(height:8),
+      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:canBuild?buildDraft:null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Build local draft'))),
+      if(draft!=null)...[
+        const SizedBox(height:12),
+        if(completed)...[
+          const Text('Structured draft prepared — not approved for sending',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold)),
+          Text('Earlier billing: ${_money(draft['draft_prior_net_fils'])} • Remaining: ${_money(draft['draft_remaining_fils'])}'),
+          Text('Invoice total: ${_money(draft['total_fils'])}'),
+          ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('View structured invoice data'),children:[SelectableText(const JsonEncoder.withIndent('  ').convert(draft['draft']))]),
+        ]else Text(draft['status']=='unavailable'?'Unable to build draft. Retry.':_message(draft['draft_reason']??draft['reason']),style:const TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
+        if(draft['draft_requirements'] is List)for(final code in draft['draft_requirements'] as List)Text('• ${_message(code)}'),
+      ],
+    ]);
   }
   @override
   Widget build(BuildContext context){
@@ -90,8 +208,11 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
           if(data['references'] is List)for(final ref in data['references'] as List)if(ref is Map)Text('Prior invoice: ${ref['invoice_number']} • ${ref['issue_date']}'),
           if(data['buyer_tin_suggested']==true)const Text('Buyer TIN can be suggested from the saved TRN; identity not verified.'),
           const SizedBox(height:10),
-          const Text('Before sending',style:TextStyle(fontWeight:FontWeight.bold)),
-          if(data['blockers'] is List)for(final code in data['blockers'] as List)Text('• ${_message(code)}'),
+          if(data['guide_version']==1)guidedPreparation(data)
+          else...[
+            const Text('Before sending',style:TextStyle(fontWeight:FontWeight.bold)),
+            if(data['blockers'] is List)for(final code in data['blockers'] as List)Text('• ${_message(code)}'),
+          ],
         ],
         const SizedBox(height:8),
         const Text('Sending disabled — this is not ASP validation or a submission approval.',style:TextStyle(fontWeight:FontWeight.w700,color:Color(0xFF996000))),
