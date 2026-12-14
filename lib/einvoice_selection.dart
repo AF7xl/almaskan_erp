@@ -71,7 +71,7 @@ Future<void> showEInvoicePreparation(BuildContext context,List<EInvoiceReadiness
         ],
         if(eInvoiceSelectionBlock(row)==null&&row.invoice['company_id'] is int&&EInvoiceReadiness.field(row.invoice,'id').isNotEmpty)...[
           const SizedBox(height:12),
-          EInvoiceConversionPanel(key:ValueKey(EInvoiceReadiness.field(row.invoice,'id')),companyId:row.invoice['company_id'] as int,invoiceId:EInvoiceReadiness.field(row.invoice,'id'),simple:true),
+          EInvoiceConversionPanel(key:ValueKey(EInvoiceReadiness.field(row.invoice,'id')),companyId:row.invoice['company_id'] as int,invoiceId:EInvoiceReadiness.field(row.invoice,'id'),simple:true,draftCall:loadReviewedEInvoiceDraft),
         ],
         const Divider(height:28),
       ],

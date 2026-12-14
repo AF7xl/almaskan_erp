@@ -52,6 +52,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
       Text('Prepared (UTC): ${text(row['prepared_at'])}'),
       Text('Source version: ${text(row['source_version'])}'),
       Text('Stage: ${text(row['stage'])}'),
+      if(row['local_review_at']!=null)Text('Local review recorded (UTC): ${text(row['local_review_at'])}'),
       const Divider(),
       Text('Taxable: ${amount(row['net_fils'])}'),
       Text('VAT: ${amount(row['vat_fils'])}'),
@@ -96,7 +97,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
         if(visible.isEmpty)Text(rows.isEmpty?'No saved local drafts.':'No drafts match your search.')
         else for(final r in visible)Card(child:ListTile(
           title:Text('${text(r['invoice_number'])} • ${amount(r['total_fils'])}'),
-          subtitle:Text('${text(r['buyer_name'])}\n${text(r['prepared_at'])} • ${sourceLabel(r['source_state'])}'),
+          subtitle:Text('${text(r['buyer_name'])}\n${text(r['prepared_at'])} • ${sourceLabel(r['source_state'])}${r['local_review_at']!=null?' • Local review recorded':''}'),
           trailing:const Icon(Icons.chevron_right),
           onTap:()=>details(r),
         )),

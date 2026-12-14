@@ -712,6 +712,25 @@ async function recheckLocalDraft(user:string,company:number,draftId:unknown){
   return blocked("current_preparation_blocked");
 }
 
+// A single explicit user confirmation produces a historical local receipt.
+// Neither this receipt nor an evidence match can authorize production sending.
+async function prepareReviewedDraft(user:string,company:number,invoiceId:unknown,options:unknown){
+  const prepared=await previewErpInvoice(user,company,invoiceId,options);
+  if(prepared.draft_status!=="draft_prepared"||prepared.archive_status!=="saved_locally"||!previewUuid(prepared.archive_id))return prepared;
+  const blocked={...prepared,local_recheck:{status:"unavailable",send_enabled:false},local_review:{status:"review_unconfirmed",send_enabled:false}};
+  try{
+    const check=await recheckLocalDraft(user,company,prepared.archive_id);
+    if(check.status!=="local_evidence_matches")return {...blocked,local_recheck:check};
+    if(!await activeAccess(user,company))return {status:"blocked",reason:"access_denied",send_enabled:false};
+    const response=await fetch(base+"/rest/v1/rpc/erp_record_einvoice_local_review",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_draft:prepared.archive_id,p_user:user,p_fingerprint:prepared.archive_sha256})});
+    if(!response.ok){await response.body?.cancel();return {...blocked,local_recheck:check};}
+    const receipt=await response.json();
+    if(receipt?.status!=="local_review_recorded"||receipt.draft_id!==prepared.archive_id||receipt.send_enabled!==false)return {...blocked,local_recheck:check};
+    if(!await activeAccess(user,company))return {status:"blocked",reason:"access_denied",send_enabled:false};
+    return {...prepared,local_recheck:check,local_review:receipt};
+  }catch{return blocked;}
+}
+
 // Historical local evidence only. No provider call, approval, or mutation.
 async function listLocalDrafts(user:string,company:number){
   const rows=await rest(LOCAL_DRAFTS,{select:"id,company_id,invoice_id,source_version,prepared_at,content_sha256,evidence",company_id:"eq."+company,order:"prepared_at.desc,id.desc",limit:"51"});
@@ -723,11 +742,15 @@ async function listLocalDrafts(user:string,company:number){
     rest("erp_invoice_credits",{select:"invoice_id",company_id:"eq."+company,invoice_id:filter,limit:"51"}),
     rest("erp_record_removals",{select:"record_id",company_id:"eq."+company,entity:"eq.erp_invoices",record_id:filter,limit:"51"})
   ]):[[],[],[]];
+  const reviewIds=page.map(r=>r.id);
+  if(!reviewIds.every(previewUuid))throw Error("invalid review scope");
+  const receipts=reviewIds.length?await rest("erp_einvoice_local_reviews",{select:"draft_id,evidence_sha256,reviewed_at,send_enabled",draft_id:"in.("+reviewIds.join(",")+")",limit:"51"}):[];
   if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
   const draft_rows=page.map(r=>{
     const e=r.evidence??{},source=sources.find(s=>s.id===r.invoice_id);
     const state=!source?"source_unavailable":removals.some(s=>s.record_id===r.invoice_id)?"removed":credits.some(s=>s.invoice_id===r.invoice_id)?"credited":source.status!=="issued"||source.kind!=="tax_invoice"?"not_eligible":source.version!==r.source_version?"source_changed":"version_matches";
-    return {id:r.id,company_id:r.company_id,invoice_id:r.invoice_id,source_version:r.source_version,prepared_at:r.prepared_at,content_sha256:r.content_sha256,invoice_number:e.draft?.invoice_number??null,buyer_name:e.buyer_snapshot?.name??null,net_fils:e.net_fils??null,vat_fils:e.vat_fils??null,total_fils:e.total_fils??null,stage:e.confirmed_stage??null,requirements:Array.isArray(e.draft_requirements)?e.draft_requirements:[],source_state:state,send_enabled:false};
+    const receipt=receipts.find(x=>x.draft_id===r.id&&x.evidence_sha256===r.content_sha256&&x.send_enabled===false);
+    return {id:r.id,company_id:r.company_id,invoice_id:r.invoice_id,source_version:r.source_version,prepared_at:r.prepared_at,content_sha256:r.content_sha256,invoice_number:e.draft?.invoice_number??null,buyer_name:e.buyer_snapshot?.name??null,net_fils:e.net_fils??null,vat_fils:e.vat_fils??null,total_fils:e.total_fils??null,stage:e.confirmed_stage??null,requirements:Array.isArray(e.draft_requirements)?e.draft_requirements:[],source_state:state,local_review_at:receipt?.reviewed_at??null,send_enabled:false};
   });
   return json({draft_rows,truncated:rows.length>50,send_enabled:false});
 }
@@ -743,14 +766,16 @@ Deno.serve(async(req:Request)=>{
     const raw=await req.text();
     if(raw.length>4096)return json({error:"Invalid request"},400);
     const data=JSON.parse(raw);
-    if(raw.length>1024&&data.action!=="prepare_erp_draft")return json({error:"Invalid request"},400);
+    if(raw.length>1024&&!["prepare_erp_draft","prepare_reviewed_erp_draft"].includes(data.action))return json({error:"Invalid request"},400);
     const company=data.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","list_local_drafts","recheck_local_draft"].includes(data.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","list_local_drafts","recheck_local_draft","prepare_reviewed_erp_draft","production_gate"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     if(data.action==="list_local_drafts")return await listLocalDrafts(user,company);
     if(data.action==="recheck_local_draft")return json(await recheckLocalDraft(user,company,data.draft_id));
     if(data.action==="preview_erp_invoice")return json(await previewErpInvoice(user,company,data.invoice_id));
     if(data.action==="prepare_erp_draft")return json(await previewErpInvoice(user,company,data.invoice_id,data.options??{}));
+    if(data.action==="prepare_reviewed_erp_draft")return json(await prepareReviewedDraft(user,company,data.invoice_id,data.options??{}));
+    if(data.action==="production_gate")return json({mode:"sandbox_only",send_enabled:false,requirements:["live_asp_subscription","live_company_onboarding","verified_seller_and_buyer_identity","tax_and_credit_note_review","live_submission_and_tracking_acceptance"]});
     const existing=await getRow(company);
     if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company)),erp_test:publicErpTest(existing,await getErpTest(company))}: {})});
     if(["prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml"].includes(data.action))return json(await erpTestOperation(existing,user,company,data.action));

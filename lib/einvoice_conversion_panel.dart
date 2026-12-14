@@ -16,6 +16,11 @@ Future<Map<String,dynamic>> loadEInvoiceDraft(int companyId,String invoiceId,Map
   if(result.status!=200||result.data is! Map)throw StateError('Local draft preparation failed');
   return Map<String,dynamic>.from(result.data as Map);
 }
+Future<Map<String,dynamic>> loadReviewedEInvoiceDraft(int companyId,String invoiceId,Map<String,dynamic> options) async{
+  final result=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':'prepare_reviewed_erp_draft','invoice_id':invoiceId,'options':options});
+  if(result.status!=200||result.data is! Map)throw StateError('Local review preparation failed');
+  return Map<String,dynamic>.from(result.data as Map);
+}
 const _messages={
   'draft_save_unconfirmed':'Draft storage could not be confirmed. Recheck the saved invoice and retry.',
   'invalid_due_date':'Choose a valid payment due date on or after the invoice date.',
@@ -161,13 +166,13 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     try{
       final response=await widget.draftCall(company,id,{'stage':stage,'due_date':dueDate,'prior_ids':selectedPrior.toList(),'details_confirmed':detailsConfirmed,'history_confirmed':historyConfirmed,'scope_confirmed':scopeConfirmed});
       if(!mounted||company!=widget.companyId||id!=widget.invoiceId)return;
-      if(widget.simple&&response['draft_status']=='draft_prepared'&&response['send_enabled']==false&&response['archive_status']=='saved_locally'&&response['archive_id'] is String){
+      if(widget.simple&&!response.containsKey('local_recheck')&&response['draft_status']=='draft_prepared'&&response['send_enabled']==false&&response['archive_status']=='saved_locally'&&response['archive_id'] is String){
         // Never retry a write on an uncertain read; retain the saved draft.
         Map<String,dynamic> check;
         try{check=await widget.recheck(company,response['archive_id'] as String);}
         catch(_){check={'status':'unavailable','send_enabled':false};}
         if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>draftResult={...response,'local_recheck':check});
-      }else if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>draftResult=response);
+      }else if(mounted&&company==widget.companyId&&id==widget.invoiceId){setState(()=>draftResult=response);}
     }catch(_){
       if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>draftResult={'status':'unavailable'});
     }finally{if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>busy=false);}
@@ -281,6 +286,10 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
           Text('Earlier billing: ${_money(draft['draft_prior_net_fils'])} • Remaining: ${_money(draft['draft_remaining_fils'])}'),
           Text('Invoice total: ${_money(draft['total_fils'])}'),
           if(widget.simple)...[
+            if(draft['local_review'] is Map&&draft['local_review']['status']=='local_review_recorded'&&draft['local_review']['send_enabled']==false)
+              const Text('Local review recorded securely. Not approved for production sending.',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold))
+            else if(draft['local_review'] is Map)
+              const Text('Local review could not be confirmed. Retry the same review; do not send.',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
             if(draft['local_recheck'] is Map&&draft['local_recheck']['status']=='local_evidence_matches'&&draft['local_recheck']['send_enabled']==false)
               const Text('Local invoice checks passed. Production review still required.',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold))
             else const Text('Draft prepared but local recheck not confirmed. Review or retry before proceeding.',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),

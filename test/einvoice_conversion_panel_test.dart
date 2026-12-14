@@ -109,7 +109,7 @@ void main(){
       draftCall:(company,id,options) async{
         actions.add('save');
         expect(options['details_confirmed'],true);expect(options['history_confirmed'],true);expect(options['scope_confirmed'],true);
-        return {'draft_status':'draft_prepared','send_enabled':false,'archive_status':'saved_locally','archive_id':'test-draft','draft_requirements':['production_identity_review']};
+        return {'draft_status':'draft_prepared','send_enabled':false,'archive_status':'saved_locally','archive_id':'test-draft','draft_requirements':['production_identity_review'],'local_recheck':{'status':'local_evidence_matches','send_enabled':false},'local_review':{'status':'local_review_recorded','send_enabled':false}};
       },
       recheck:(company,id) async{expect(id,'test-draft');actions.add('recheck');return {'status':'local_evidence_matches','send_enabled':false};},
     )))));
@@ -122,7 +122,8 @@ void main(){
     await tester.ensureVisible(confirmation);await tester.tap(confirmation);await tester.pumpAndSettle();
     final button=find.text('Confirm & prepare e-invoice');
     await tester.ensureVisible(button);await tester.tap(button);await tester.pumpAndSettle();
-    expect(actions,['preview','save','recheck']);
+    expect(actions,['preview','save']);
+    expect(find.text('Local review recorded securely. Not approved for production sending.'),findsOneWidget);
     expect(find.text('Local invoice checks passed. Production review still required.'),findsOneWidget);
     expect(find.text('View structured invoice data'),findsNothing);
     expect(find.textContaining('Sending disabled'),findsOneWidget);
