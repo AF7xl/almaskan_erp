@@ -45,6 +45,7 @@ const _messages={
   'buyer_licence_review':'Review customer licence details.',
   'contract_history_review':'Confirm the contract and earlier invoices. Manual invoices have no reliable automatic contract link.',
   'prior_einvoice_confirmation':'Confirm that prior referenced invoices were electronically issued.',
+  'prior_credit_einvoice_review':'Confirm whether earlier reversed invoices and credit notes require electronic reporting before sending.',
   'scope_and_tax_review':'Confirm this is an in-scope standard-rated supply, not a duplicate payment claim.',
   'due_date_review':'Confirm the payment due date.',
   'production_identity_review':'Verify the production taxpayer and buyer electronic identity.',
@@ -181,7 +182,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     final candidates=data['prior_candidates'];
     final draft=draftResult;
     final completed=draft?['draft_status']=='draft_prepared';
-    final partyCodes=(data['blockers'] is List?data['blockers'] as List:const []).where((code)=>!const ['contract_history_review','prior_einvoice_confirmation','scope_and_tax_review','due_date_review','production_identity_review'].contains(code)).toList();
+    final partyCodes=(data['blockers'] is List?data['blockers'] as List:const []).where((code)=>!const ['contract_history_review','prior_einvoice_confirmation','prior_credit_einvoice_review','scope_and_tax_review','due_date_review','production_identity_review'].contains(code)).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Divider(height:28),
       const Text('1. Confirm business details',style:TextStyle(fontWeight:FontWeight.bold)),
@@ -293,6 +294,8 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
           Text('Electronic invoice total: ${_money(data['total_fils'])}',style:const TextStyle(fontWeight:FontWeight.bold)),
           if(data['suggested_stage']!=null)Text('Suggested billing stage: ${data['suggested_stage']} (review required)'),
           if(data['previous_net_fils']!=null)Text('Prior taxable billing: ${_money(data['previous_net_fils'])} • Remaining: ${_money(data['remaining_fils'])}'),
+          if(data['reversed_history_count'] is int&&(data['reversed_history_count'] as int)>0)
+            Text('Fully credited earlier invoices excluded from active billing: ${data['reversed_history_count']}. Electronic credit history still needs review.'),
           if(data['references'] is List)for(final ref in data['references'] as List)if(ref is Map)Text('Prior invoice: ${ref['invoice_number']} • ${ref['issue_date']}'),
           if(data['buyer_tin_suggested']==true)const Text('Buyer TIN can be suggested from the saved TRN; identity not verified.'),
           const SizedBox(height:10),

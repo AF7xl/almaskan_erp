@@ -52,6 +52,7 @@ export function buildErpInvoicePreview(row,{history=[],historyComplete=false,sel
   }
   // A local reference is not proof that the earlier e-invoice was transmitted.
   if(references.length)add("prior_einvoice_confirmation");
+  if(reversedCount>0)add("prior_credit_einvoice_review");
   add("scope_and_tax_review");
   add("due_date_review");
   add("production_identity_review");
@@ -100,7 +101,7 @@ export function guideErpInvoice(row,context,options=null){
   if((stage==="advance"&&(prior!==0||remaining<=0))||(stage==="standalone"&&(prior!==0||remaining!==0))||(stage==="progress"&&remaining<=0)||(stage==="final"&&(prior<=0||remaining!==0)))return fail("stage_history_mismatch");
   // User confirmations here are provisional only. No verified-identity or
   // verified-history flags are fabricated to satisfy the production mapper.
-  const localFields=preview.blockers.filter(x=>!["contract_history_review","prior_einvoice_confirmation","scope_and_tax_review","due_date_review","production_identity_review"].includes(x));
+  const localFields=preview.blockers.filter(x=>!["contract_history_review","prior_einvoice_confirmation","prior_credit_einvoice_review","scope_and_tax_review","due_date_review","production_identity_review"].includes(x));
   if(localFields.length)return fail("complete_party_details",localFields);
   const buyerTin=p.tin||suggestTin(buyer.trn),sellerTin=suggestTin(seller.trn);
   if(!buyerTin||buyerTin===sellerTin||!sellerTin)return fail("buyer_tin_review");
@@ -109,5 +110,5 @@ export function guideErpInvoice(row,context,options=null){
   const draft={invoice_number:row.invoice_number,source_id:row.id,issue_date:preview.issue_date,due_date:options.due_date,currency:"AED",customer:{id:"0235:"+buyerTin,name:buyer.name,vat_number:buyer.trn,address:{street:p.street,city:p.city,country:"AE",country_subentity:p.emirate},...(licence?{legal_registration:{type:"TL",id:licence,authority}}:{})},line_items:[preview.line],...(refs.length?{preceding_invoices:refs}:{})};
   // This is an unsaved, NON-TRANSMITTABLE draft of the tested JSON format.
   // No actual ASP taxpayer match, external history or legal scope established.
-  return {...guide,draft_status:"draft_prepared",draft,confirmed_stage:stage,draft_prior_net_fils:prior,draft_remaining_fils:remaining,send_enabled:false,draft_requirements:["production_identity_review","scope_and_tax_review",...(refs.length?["prior_einvoice_confirmation"]:[]),...(!linked?["contract_history_review"]:[])]};
+  return {...guide,draft_status:"draft_prepared",draft,confirmed_stage:stage,draft_prior_net_fils:prior,draft_remaining_fils:remaining,send_enabled:false,draft_requirements:["production_identity_review","scope_and_tax_review",...(refs.length?["prior_einvoice_confirmation"]:[]),...(preview.reversed_history_count>0?["prior_credit_einvoice_review"]:[]),...(!linked?["contract_history_review"]:[])]};
 }
