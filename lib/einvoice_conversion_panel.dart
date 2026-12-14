@@ -52,6 +52,19 @@ const _messages={
 String _message(Object? code)=>_messages[code]??'Review required.';
 String _money(Object? value)=>value is num?'AED ${docMoney(value)}':'Not verified';
 
+const eInvoicePaymentTerms=<int,String>{0:'Due on receipt',7:'Within 7 days',15:'Within 15 days',30:'Within 30 days',60:'Within 60 days'};
+String _calendarDate(DateTime value)=>'${value.year.toString().padLeft(4,'0')}-${value.month.toString().padLeft(2,'0')}-${value.day.toString().padLeft(2,'0')}';
+
+/// Calendar days from the saved invoice date, independent of device timezone.
+String? eInvoiceDueDate(String? issueDate,int days){
+  if(!eInvoicePaymentTerms.containsKey(days)||issueDate==null||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(issueDate))return null;
+  final issue=DateTime.tryParse(issueDate);
+  if(issue==null||_calendarDate(issue)!=issueDate)return null;
+  final due=DateTime.utc(issue.year,issue.month,issue.day).add(Duration(days:days));
+  if(due.year>9999)return null;
+  return _calendarDate(due);
+}
+
 class EInvoiceConversionPanel extends StatefulWidget{
   const EInvoiceConversionPanel({super.key,required this.companyId,required this.invoiceId,this.call=loadEInvoicePreview,this.draftCall=loadEInvoiceDraft});
   final int companyId;
@@ -65,6 +78,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
   bool busy=false;
   Map<String,dynamic>? result,draftResult;
   String? stage,dueDate;
+  int? paymentTermDays;
   bool detailsConfirmed=false,historyConfirmed=false,scopeConfirmed=false;
   final selectedPrior=<String>{};
   static const stages={'advance':'Advance','progress':'Progress','final':'Final','standalone':'Full / standalone'};
@@ -74,9 +88,14 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
   void didUpdateWidget(covariant EInvoiceConversionPanel oldWidget){
     super.didUpdateWidget(oldWidget);
     if(oldWidget.companyId!=widget.companyId||oldWidget.invoiceId!=widget.invoiceId){
-      result=null;draftResult=null;stage=null;dueDate=null;selectedPrior.clear();
+      result=null;draftResult=null;stage=null;dueDate=null;paymentTermDays=null;selectedPrior.clear();
       detailsConfirmed=false;historyConfirmed=false;scopeConfirmed=false;busy=false;
     }
+  }
+  void selectPaymentTerm(int days){
+    final date=eInvoiceDueDate(result?['issue_date']?.toString(),days);
+    if(busy||date==null)return;
+    change((){paymentTermDays=days;dueDate=date;});
   }
   Future<void> chooseDueDate() async{
     final issue=DateTime.tryParse(result?['issue_date']?.toString()??'');
@@ -84,7 +103,9 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     final start=DateTime(issue.year,issue.month,issue.day);
     final company=widget.companyId,id=widget.invoiceId;
     final chosen=await showDatePicker(context:context,initialDate:DateTime.tryParse(dueDate??'')??start,firstDate:start,lastDate:DateTime(start.year+10,12,31));
-    if(chosen!=null&&mounted&&company==widget.companyId&&id==widget.invoiceId)change(()=>dueDate='${chosen.year.toString().padLeft(4,'0')}-${chosen.month.toString().padLeft(2,'0')}-${chosen.day.toString().padLeft(2,'0')}');
+    if(chosen!=null&&mounted&&company==widget.companyId&&id==widget.invoiceId){
+      change((){paymentTermDays=null;dueDate=_calendarDate(chosen);});
+    }
   }
   Future<void> buildDraft() async{
     if(!canBuild)return;
@@ -100,7 +121,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
   Future<void> prepare() async{
     if(busy)return;
     final company=widget.companyId,id=widget.invoiceId;
-    setState((){busy=true;result=null;draftResult=null;stage=null;dueDate=null;detailsConfirmed=false;historyConfirmed=false;scopeConfirmed=false;selectedPrior.clear();});
+    setState((){busy=true;result=null;draftResult=null;stage=null;dueDate=null;paymentTermDays=null;detailsConfirmed=false;historyConfirmed=false;scopeConfirmed=false;selectedPrior.clear();});
     try{
       final data=await widget.call(company,id);
       if(mounted&&company==widget.companyId&&id==widget.invoiceId){
@@ -152,7 +173,18 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       DropdownButtonFormField<String>(key:ValueKey('billing-stage-$stage'),value:stage,isExpanded:true,decoration:const InputDecoration(labelText:'Billing stage'),items:[for(final e in stages.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||linked?null:(v)=>change((){stage=v;historyConfirmed=false;})),
       if(linked&&stage==null)const Text('Quotation history needs review before a draft can be completed.'),
       const SizedBox(height:10),
-      Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:chooseDueDate,icon:const Icon(Icons.date_range_outlined),label:Text(dueDate==null?'Choose payment due date':'Payment due: $dueDate'))),
+      const Text('Payment terms',style:TextStyle(fontWeight:FontWeight.bold)),
+      const SizedBox(height:4),
+      Text('Invoice date: ${data['issue_date']??'Unavailable'}'),
+      const SizedBox(height:8),
+      Wrap(spacing:8,runSpacing:8,children:[
+        for(final term in eInvoicePaymentTerms.entries)
+          ChoiceChip(key:ValueKey('payment-term-${term.key}'),label:Text(term.value),selected:paymentTermDays==term.key,onSelected:busy||eInvoiceDueDate(data['issue_date']?.toString(),term.key)==null?null:(_)=>selectPaymentTerm(term.key)),
+        OutlinedButton.icon(onPressed:busy||eInvoiceDueDate(data['issue_date']?.toString(),0)==null?null:chooseDueDate,icon:const Icon(Icons.date_range_outlined),label:const Text('Custom date')),
+      ]),
+      const SizedBox(height:8),
+      Text(dueDate==null?'Select the agreed payment terms.':'Payment due: $dueDate${paymentTermDays==null?' (custom)':''}',style:TextStyle(fontWeight:FontWeight.w700,color:dueDate==null?const Color(0xFF996000):const Color(0xFF167548))),
+      const Text('Choose the terms agreed with the customer. Actual payments can still be recorded before or after this date.'),
       const SizedBox(height:8),
       if(linked)const Text('Earlier invoices are loaded from the quotation contract. Confirm their relevance; this is not proof of electronic submission.')
       else...[

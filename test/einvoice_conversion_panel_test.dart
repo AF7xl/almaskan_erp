@@ -3,6 +3,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/einvoice_conversion_panel.dart';
 
 void main(){
+  test('payment terms use the saved invoice calendar date across month and year boundaries',(){
+    expect(eInvoiceDueDate('2026-12-12',0),'2026-12-12');
+    expect(eInvoiceDueDate('2026-12-12',7),'2026-12-19');
+    expect(eInvoiceDueDate('2026-12-12',15),'2026-12-27');
+    expect(eInvoiceDueDate('2026-12-12',30),'2027-01-11');
+    expect(eInvoiceDueDate('2026-12-12',60),'2027-02-10');
+    expect(eInvoiceDueDate('2028-02-22',7),'2028-02-29');
+    expect(eInvoiceDueDate('2026-02-30',7),isNull);
+    expect(eInvoiceDueDate(null,7),isNull);
+    expect(eInvoiceDueDate('2026-12-12',-1),isNull);
+  });
+
   testWidgets('prepare selected saved invoice; show conversion and block sending',(tester) async{
     final calls=<String>[];
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoiceConversionPanel(
@@ -33,11 +45,17 @@ void main(){
     await tester.pumpAndSettle();
     final build=find.ancestor(of:find.text('Build local draft'),matching:find.byWidgetPredicate((widget)=>widget is FilledButton));
     expect(tester.widget<FilledButton>(build).onPressed,isNull);
-    await tester.ensureVisible(find.text('Choose payment due date'));
-    await tester.tap(find.text('Choose payment due date'));
+    final term=find.byKey(const ValueKey('payment-term-30'));
+    await tester.ensureVisible(term);
+    await tester.tap(term);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
+    expect(find.text('Payment due: 2027-01-11'),findsOneWidget);
+    expect(tester.widget<ChoiceChip>(term).selected,isTrue);
+    final week=find.byKey(const ValueKey('payment-term-7'));
+    await tester.ensureVisible(week);
+    await tester.tap(week);
     await tester.pumpAndSettle();
+    expect(find.text('Payment due: 2026-12-19'),findsOneWidget);
     for(final title in ['I reviewed the saved business details and ordinary UAE VAT registration.','I reviewed the contract and all earlier billing.','This is a distinct standard-rated supply invoice, not a duplicate payment claim.']){
       final tile=find.widgetWithText(CheckboxListTile,title);
       await tester.ensureVisible(tile);
@@ -48,11 +66,16 @@ void main(){
     await tester.tap(build);
     await tester.pumpAndSettle();
     expect(sent.single['stage'],'advance');
-    expect(sent.single['due_date'],'2026-12-12');
+    expect(sent.single['due_date'],'2026-12-19');
     expect(sent.single['prior_ids'],isEmpty);
     expect(sent.single['scope_confirmed'],true);
     expect(sent.single.containsKey('total_fils'),false);
     expect(find.text('Structured draft prepared — not approved for sending'),findsOneWidget);
+    await tester.ensureVisible(term);
+    await tester.tap(term);
+    await tester.pumpAndSettle();
+    expect(find.text('Payment due: 2027-01-11'),findsOneWidget);
+    expect(find.text('Structured draft prepared — not approved for sending'),findsNothing);
     expect(find.textContaining('Sending disabled'),findsOneWidget);
   });
 }
