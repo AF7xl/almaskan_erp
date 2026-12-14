@@ -459,3 +459,13 @@ deny(lambda:rest('erp_wafeq_live_connections',token=a))
 deny(lambda:rest('erp_wafeq_live_connections',token=b))
 assert isinstance(rest('erp_wafeq_live_connections',admin=True),list)
 print('EINVOICE_LIVE_CONNECTION_ACL_PASS')
+
+# Production journal is locked; even the service role cannot reserve or change it.
+for token in [a,b]:
+    deny(lambda:rest('erp_einvoice_live_submissions',token=token))
+assert rest('erp_einvoice_live_submissions',admin=True,query='select=id,company_id,invoice_id,draft_id,status,document_id,submission_status,updated_at')==[]
+deny(lambda:rest('erp_einvoice_live_submissions',admin=True,query='select=payload'))
+deny(lambda:rest('erp_einvoice_live_submissions','POST',{},admin=True))
+deny(lambda:rest('erp_einvoice_live_submissions','PATCH',{'status':'accepted'},admin=True,query='company_id=eq.1'))
+deny(lambda:rest('erp_einvoice_live_submissions','DELETE',admin=True,query='company_id=eq.1'))
+print('EINVOICE_LIVE_JOURNAL_RELEASE_LOCK_PASS')
