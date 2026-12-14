@@ -29,9 +29,10 @@ class WafeqSandboxController extends ChangeNotifier {
   bool get canPrepareErpTest=>canValidateFixtures&&erpTest==null;
   bool get canSendErpTest=>canValidateFixtures&&erpTest?['status']=='validated';
   bool get canTrackErpTest=>canValidateFixtures&&erpTest?['status']=='accepted';
+  bool get canVerifyErpTestXml=>canTrackErpTest&&!const ['matched','mismatch'].contains(erpTest?['xml_status']);
   void readErpTest(Object? value){erpTest=value is Map?Map<String,dynamic>.from(value):null;}
   Future<void> runErpTest(String action) async{
-    if(_disposed||!(action=='prepare_erp_test'?canPrepareErpTest:action=='send_erp_test'?canSendErpTest:action=='track_erp_test'&&canTrackErpTest))return;
+    if(_disposed||!(action=='prepare_erp_test'?canPrepareErpTest:action=='send_erp_test'?canSendErpTest:action=='verify_erp_test_xml'?canVerifyErpTestXml:action=='track_erp_test'&&canTrackErpTest))return;
     busy=true;erpTestMessage=null;_changed();
     try{
       final result=await call(companyId,action);
@@ -46,6 +47,7 @@ class WafeqSandboxController extends ChangeNotifier {
           'already_prepared'=>'Existing test document retained.',
           'accepted'=>'Sandbox document accepted. Check delivery and amounts.',
           'tracked'=>'Provider observations refreshed.',
+          'xml_checked'=>'XML verification checked. Review the saved result below.',
           'validation_failed'=>'Sandbox validation failed. No document submitted (HTTP ${result['http_status']??'unknown'}).',
           'tracking_unavailable'=>'Provider status could not be verified. Refresh or retry tracking only.',
           'permission_required'=>'Refresh sandbox authorization.',
@@ -519,10 +521,28 @@ class WafeqGuidedErpTest extends StatelessWidget{
         if(s['sandbox_tax_response']!=null)Text('Simulated tax response: ${s['sandbox_tax_response']}'),
         if(s['observed_total_fils']!=null)Text('Wafeq total: ${amount(s['observed_total_fils'])}'),
         if(s['status']=='accepted')Text(switch(s['amount_status']){
-          'total_matched'=>'Grand total matched. Independent XML checks still required.',
+          'total_matched'=>s['xml_status']=='matched'?'Grand total and independent XML checks matched.':'Grand total matched. Independent XML checks still required.',
           'mismatch'=>'AMOUNT MISMATCH — stop and review.',
           _=>'Grand total not independently verified.',
         },style:TextStyle(fontWeight:FontWeight.bold,color:s['amount_status']=='total_matched'?const Color(0xFF167548):const Color(0xFF996000))),
+        if(s['status']=='accepted')...[
+          Text(switch(s['xml_status']){
+            'matched'=>'XML verification: Matched',
+            'mismatch'=>'XML verification: Mismatch — stop and review',
+            'unavailable'=>'XML verification: Unavailable — retry read only',
+            _=>'XML verification: Pending',
+          },style:TextStyle(fontWeight:FontWeight.bold,color:s['xml_status']=='matched'?const Color(0xFF167548):const Color(0xFF996000))),
+          if(s['xml_result'] is Map)...[
+            if(s['xml_result']['net_fils']!=null)Text('XML net: ${amount(s['xml_result']['net_fils'])} • VAT: ${amount(s['xml_result']['vat_fils'])} • Total: ${amount(s['xml_result']['total_fils'])}'),
+            if(s['xml_result']['checks'] is Map)Wrap(spacing:8,runSpacing:4,children:[
+              for(final entry in (s['xml_result']['checks'] as Map).entries)
+                Chip(label:Text('${entry.key}: ${entry.value==true?"PASS":"FAIL"}')),
+            ]),
+            if(s['xml_result']['reason']!=null)Text('Reason: ${s['xml_result']['reason']}'),
+            if(s['xml_result']['redirect_host']!=null)SelectableText('Download host needs verification: ${s['xml_result']['redirect_host']}'),
+            if(s['xml_sha256']!=null)SelectableText('XML fingerprint: ${s['xml_sha256']}',style:const TextStyle(fontSize:11)),
+          ],
+        ],
         const SizedBox(height:8),
         Wrap(spacing:12,runSpacing:8,children:[
           if(s['status']=='validated')FilledButton.icon(onPressed:controller.canSendErpTest?() async{
@@ -530,6 +550,7 @@ class WafeqGuidedErpTest extends StatelessWidget{
             if(confirmed==true){await controller.runErpTest('send_erp_test');}
           }:null,icon:const Icon(Icons.send_outlined),label:const Text('Submit ERP test invoice')),
           if(s['status']=='accepted')OutlinedButton.icon(onPressed:controller.canTrackErpTest?()=>controller.runErpTest('track_erp_test'):null,icon:const Icon(Icons.refresh),label:const Text('Check ERP test delivery & total')),
+          if(s['status']=='accepted')OutlinedButton.icon(onPressed:controller.canVerifyErpTestXml?()=>controller.runErpTest('verify_erp_test_xml'):null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Verify ERP test XML')),
         ]),
       ],
       const SizedBox(height:8),
