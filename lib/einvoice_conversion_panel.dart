@@ -112,7 +112,15 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     if(stage=='standalone'&&(prior!=0||remaining!=0))return 'Full invoice requires the entire contract amount with no earlier billing.';
     return null;
   }
-  bool get canBuild=>!busy&&stage!=null&&stageIssue==null&&dueDate!=null&&detailsConfirmed&&historyConfirmed&&scopeConfirmed;
+  List<String> get draftMissing=>[
+    if(!detailsConfirmed)'Tick the business details confirmation in step 1.',
+    if(stage==null)'Choose a billing stage in step 2.',
+    if(stageIssue!=null)stageIssue!,
+    if(dueDate==null)'Select payment terms or a custom due date in step 2.',
+    if(!historyConfirmed)'Confirm the contract and earlier billing in step 2.',
+    if(!scopeConfirmed)'Confirm the supply and VAT treatment in step 2.',
+  ];
+  bool get canBuild=>!busy&&draftMissing.isEmpty;
   void change(VoidCallback update)=>setState((){update();draftResult=null;});
   @override
   void didUpdateWidget(covariant EInvoiceConversionPanel oldWidget){
@@ -232,6 +240,18 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       const SizedBox(height:8),
       const Text('The server rechecks the saved invoice and selected history. No data is sent to Wafeq.'),
       const SizedBox(height:8),
+      if(draftMissing.isNotEmpty)...[
+        Container(
+          padding:const EdgeInsets.all(12),
+          decoration:BoxDecoration(color:const Color(0xFFFFF5DD),borderRadius:BorderRadius.circular(8)),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            const Text('Complete before building the draft',style:TextStyle(fontWeight:FontWeight.bold,color:Color(0xFF805000))),
+            const SizedBox(height:6),
+            for(final reason in draftMissing)Text('• $reason'),
+          ]),
+        ),
+        const SizedBox(height:8),
+      ],
       Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:canBuild?buildDraft:null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Build local draft'))),
       if(draft!=null)...[
         const SizedBox(height:12),

@@ -45,6 +45,8 @@ void main(){
     await tester.pumpAndSettle();
     final build=find.ancestor(of:find.text('Build local draft'),matching:find.byWidgetPredicate((widget)=>widget is FilledButton));
     expect(tester.widget<FilledButton>(build).onPressed,isNull);
+    expect(find.text('• Tick the business details confirmation in step 1.'),findsOneWidget);
+    expect(find.text('• Select payment terms or a custom due date in step 2.'),findsOneWidget);
     final stage=find.byKey(const ValueKey('billing-stage-advance'));
     await tester.ensureVisible(stage);
     await tester.tap(stage);
@@ -52,6 +54,7 @@ void main(){
     await tester.tap(find.text('Final').last);
     await tester.pumpAndSettle();
     expect(find.text('Final requires earlier billing and no remaining contract balance.'),findsOneWidget);
+    expect(find.text('• Final requires earlier billing and no remaining contract balance.'),findsOneWidget);
     final finalStage=find.byKey(const ValueKey('billing-stage-final'));
     await tester.ensureVisible(finalStage);
     await tester.tap(finalStage);
@@ -77,6 +80,8 @@ void main(){
       await tester.tap(tile);
       await tester.pumpAndSettle();
     }
+    expect(find.text('Complete before building the draft'),findsNothing);
+    expect(tester.widget<FilledButton>(build).onPressed,isNotNull);
     await tester.ensureVisible(build);
     await tester.tap(build);
     await tester.pumpAndSettle();
