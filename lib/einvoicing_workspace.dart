@@ -3,6 +3,7 @@ import 'einvoice_selection.dart';
 import 'einvoice_draft_register.dart';
 import 'erp_theme.dart';
 import 'wafeq_sandbox_connection.dart';
+import 'wafeq_live_setup.dart';
 import 'einvoice_readiness.dart';
 import 'commercial_document_format.dart';
 
@@ -302,12 +303,14 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       tabButton(4,'Credit Notes',Icons.assignment_return_outlined,'einvoice-credit-tab'),
       tabButton(1,'ASP Connection',Icons.link,'einvoice-connection-tab'),
       tabButton(6,'Diagnostics',Icons.science_outlined,'einvoice-diagnostics-tab'),
+      tabButton(7,'Live setup',Icons.verified_user_outlined,'einvoice-live-tab'),
     ])),
     const SizedBox(height:12),
     if(tab==0)overview()
     else if(tab==1)WafeqSandboxConnection(controller:connection)
     else if(tab==2)readiness()
     else if(tab==6)...[heading('Administrator diagnostics','Fictional sandbox test documents only. Technical validation, delivery and XML checks.'),const SizedBox(height:12),metrics(),sandboxTable(),WafeqSampleValidation(controller:connection),WafeqPercentageValidation(controller:connection)]
+    else if(tab==7)WafeqLiveSetup(key:ValueKey('live-setup-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==5)EInvoiceDraftRegister(key:ValueKey('draft-register-${widget.companyId}'),companyId:widget.companyId,call:widget.connectionCall)
     else if(tab==3)pending('Incoming invoices','Supplier invoice reception and review will be available after the inbound sandbox integration is verified.',Icons.inbox_outlined)
     else pending('Electronic credit notes','Credit note submission will be enabled after correction and reconciliation testing.',Icons.assignment_return_outlined),

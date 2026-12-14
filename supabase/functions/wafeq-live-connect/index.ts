@@ -1,0 +1,96 @@
+import {liveScopes,validLiveKey,expectedTin,readLiveAuthorization} from "./live_identity.mjs";
+const AUTH="https://einvoicing.wafeq.com/oauth/authorize",TOKEN="https://einvoicing.wafeq.com/oauth/token";
+const TABLE="erp_wafeq_live_connections",base=Deno.env.get("SUPABASE_URL")??"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
+const clientId=Deno.env.get("WAFEQ_LIVE_CLIENT_ID")??"",clientSecret=Deno.env.get("WAFEQ_LIVE_CLIENT_SECRET")??"",key=Deno.env.get("WAFEQ_LIVE_API_KEY")??"";
+const callback=base+"/functions/v1/wafeq-live-connect";
+const configured=Deno.env.get("WAFEQ_LIVE_ONBOARDING_ENABLED")==="true"&&base.startsWith("https://")&&!!service&&/^ocl_[A-Za-z0-9_-]+$/.test(clientId)&&!!clientSecret&&validLiveKey(key);
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
+const json=(body:Record<string,unknown>,status=200)=>Response.json({...body,send_enabled:false},{status,headers:cors});
+const page=(message:string,status=200)=>new Response(message,{status,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"}});
+const now=()=>new Date().toISOString();
+const bytes=(n:number)=>crypto.getRandomValues(new Uint8Array(n));
+const b64=(data:Uint8Array)=>btoa(String.fromCharCode(...data)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+const digest=async(s:string)=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
+const hex=(data:Uint8Array)=>Array.from(data,x=>x.toString(16).padStart(2,"0")).join("");
+async function db(table:string,filters:Record<string,string>,method="GET",body?:unknown){
+  const r=await fetch(base+"/rest/v1/"+table+"?"+new URLSearchParams(filters),{method,redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json",Prefer:"return=representation"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  if(!r.ok){await r.body?.cancel();throw Error("storage unavailable");}
+  const data=await r.json();if(!Array.isArray(data))throw Error("invalid response");return data;
+}
+async function caller(req:Request){
+  const auth=req.headers.get("Authorization")??"";
+  if(!/^Bearer [^ ]+$/.test(auth))return null;
+  const r=await fetch(base+"/auth/v1/user",{redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:auth}});
+  if(!r.ok){await r.body?.cancel();return null;}
+  const u=await r.json();return typeof u.id==="string"&&/^[a-f0-9-]{36}$/i.test(u.id)?u.id:null;
+}
+async function activeAccess(user:string,company:number){
+  const m=await db("erp_members",{select:"user_id",user_id:"eq."+user,active:"eq.true",role:"eq.admin",limit:"1"});
+  if(m.length!==1)return false;
+  const a=await db("erp_company_access",{select:"company_id",user_id:"eq."+user,company_id:"eq."+company,limit:"1"});return a.length===1;
+}
+async function companyTin(company:number){
+  const [p,c]=await Promise.all([db("erp_einvoice_company_profiles",{select:"tin",company_id:"eq."+company,limit:"1"}),db("erp_company",{select:"trn",id:"eq."+company,limit:"1"})]);
+  return expectedTin(p[0],c[0]);
+}
+async function rowFor(company:number){return (await db(TABLE,{select:"*",company_id:"eq."+company,limit:"1"}))[0];}
+const stateOf=(r:any,tin:string|null)=>!r?"not_connected":r.status==="authorized"?r.tin===tin?"authorized_read_only":"identity_changed":r.status==="failed"||Date.parse(r.expires_at)<=Date.now()?"retry":r.status;
+async function handleCallback(req:Request){
+  if(!configured)return page("Live read-only setup is disabled.",503);
+  const q=new URL(req.url).searchParams,states=q.getAll("state"),codes=q.getAll("code");
+  if(states.length!==1||!/^[A-Za-z0-9_-]{43}$/.test(states[0]))return page("Invalid or expired authorization.",400);
+  const hash=hex(await digest(states[0]));
+  const row=(await db(TABLE,{select:"*",state_hash:"eq."+hash,status:"eq.pending",expires_at:"gt."+now(),limit:"1"}))[0];
+  if(!row||!row.pkce_verifier)return page("Invalid or expired authorization.",400);
+  const claimed=await db(TABLE,{attempt_id:"eq."+row.attempt_id,status:"eq.pending",state_hash:"eq."+hash,expires_at:"gt."+now()},"PATCH",{status:"exchanging",state_hash:null,pkce_verifier:null,updated_at:now()});
+  if(claimed.length!==1)return page("Authorization already used.",400);
+  const finish=(fields:Record<string,unknown>)=>db(TABLE,{attempt_id:"eq."+row.attempt_id,status:"eq.exchanging",expires_at:"gt."+now()},"PATCH",{...fields,updated_at:now()});
+  const fail=async()=>{try{await finish({status:"failed"});}catch{/* never log provider data */}};
+  try{
+    if(q.has("error")||codes.length!==1||!codes[0]||codes[0].length>4096||!await activeAccess(row.initiator,row.company_id)||await companyTin(row.company_id)!==row.expected_tin){await fail();return page("Authorization declined, expired or company identity changed.",400);}
+    const r=await fetch(TOKEN,{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:new URLSearchParams({grant_type:"authorization_code",client_id:clientId,client_secret:clientSecret,code:codes[0],redirect_uri:callback,code_verifier:row.pkce_verifier})});
+    if(!r.ok){await r.body?.cancel();await fail();return page("Live authorization failed. Review your Wafeq portal.",400);}
+    const verified=readLiveAuthorization(await r.json(),row);
+    if(!verified||!await activeAccess(row.initiator,row.company_id)||await companyTin(row.company_id)!==row.expected_tin){await fail();return page("Live taxpayer identity or permissions did not match. Review the grant in Wafeq.",400);}
+    const saved=await finish({status:"authorized",...verified});
+    return saved.length===1?page("Live read-only authorization recorded. Return to ERP and refresh. Sending is disabled."):page("Authorization expired. Review your Wafeq grant.",400);
+  }catch{await fail();return page("Live authorization unavailable. Return to ERP.",503);}
+}
+Deno.serve(async req=>{
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
+  try{
+    if(req.method==="GET")return await handleCallback(req);
+    if(req.method!=="POST")return json({error:"Method not allowed"},405);
+    const user=await caller(req);if(!user)return json({error:"Authentication required"},401);
+    const raw=await req.text();if(raw.length>512)return json({error:"Invalid request"},400);
+    const d=JSON.parse(raw),company=d.company_id;
+    if(!Number.isInteger(company)||company<=0||!["status","start","probe"].includes(d.action))return json({error:"Invalid request"},400);
+    if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+    const tin=await companyTin(company),row=await rowFor(company),state=stateOf(row,tin);
+    if(d.action==="status"){
+      if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+      return json({configured,identity_ready:tin!==null,state,mode:"live_read_only"});
+    }
+    if(!configured)return json({error:"Live setup disabled"},409);
+    if(!tin)return json({error:"Confirm the company TIN and VAT TRN in settings"},409);
+    if(d.action==="probe"){
+      if(state!=="authorized_read_only"||!row)return json({api_status:"authorization_required"});
+      const r=await fetch("https://api.wafeq.com/ae/v1/invoices?direction=outbound&limit=1&offset=0",{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Api-Key "+key,"x-ae-taxpayer-id":row.taxpayer_id,"x-ae-grant-id":row.grant_id,Accept:"application/json"}});
+      await r.body?.cancel();
+      const fresh=await rowFor(company);
+      if(!await activeAccess(user,company)||await companyTin(company)!==tin||fresh?.attempt_id!==row.attempt_id||fresh?.grant_id!==row.grant_id||fresh?.status!=="authorized")return json({api_status:"authorization_required"});
+      return json({api_status:r.status===200?"verified_read_only":[401,403,404].includes(r.status)?"rejected":"unavailable"});
+    }
+    if(!["not_connected","retry"].includes(state))return json({error:"Existing authorization or attempt. Review in Wafeq before changing."},409);
+    const stateToken=b64(bytes(32)),verifier=b64(bytes(64)),attempt=crypto.randomUUID(),external="almaskan-live-"+attempt;
+    const record={company_id:company,attempt_id:attempt,initiator:user,expected_tin:tin,external_id:external,state_hash:hex(await digest(stateToken)),pkce_verifier:verifier,status:"pending",expires_at:new Date(Date.now()+600000).toISOString(),taxpayer_id:null,grant_id:null,tin:null,updated_at:now()};
+    if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+    if(row){
+      const changed=await db(TABLE,{attempt_id:"eq."+row.attempt_id,status:"eq."+row.status,updated_at:"eq."+row.updated_at},"PATCH",record);
+      if(changed.length!==1)return json({error:"Authorization already started"},409);
+    }else{await db(TABLE,{},"POST",record);}
+    const url=new URL(AUTH);
+    url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:liveScopes.join(" "),state:stateToken,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"Al Maskan ERP live read-only",external_id:external,tin_hint:tin}).toString();
+    return json({authorization_url:url.toString()});
+  }catch{return req.method==="GET"?page("Live authorization unavailable.",503):json({error:"Live setup unavailable"},503);}
+});

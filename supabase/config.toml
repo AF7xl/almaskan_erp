@@ -34,3 +34,6 @@ verify_jwt = false
 
 [functions.wafeq-sandbox-webhook]
 verify_jwt = false
+
+[functions.wafeq-live-connect]
+verify_jwt = false

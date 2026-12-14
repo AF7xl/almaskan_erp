@@ -453,3 +453,9 @@ assert isinstance(rest('erp_wafeq_sandbox_events',admin=True),list)
 deny(lambda:rest('erp_wafeq_sandbox_events','PATCH',{'status_hint':'failed'},admin=True,query='is_test=eq.true'))
 deny(lambda:rest('erp_wafeq_sandbox_events','DELETE',admin=True,query='is_test=eq.true'))
 print('EINVOICE_SANDBOX_WEBHOOK_INBOX_ACL_PASS')
+
+# Live connection grants must never be available directly to clients.
+deny(lambda:rest('erp_wafeq_live_connections',token=a))
+deny(lambda:rest('erp_wafeq_live_connections',token=b))
+assert isinstance(rest('erp_wafeq_live_connections',admin=True),list)
+print('EINVOICE_LIVE_CONNECTION_ACL_PASS')
