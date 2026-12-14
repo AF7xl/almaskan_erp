@@ -587,3 +587,7 @@ print('EINVOICE_CREDIT_WORKER_LOCK_PASS')
 
 deny(lambda:request('/rest/v1/rpc/erp_credit_load_candidate','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id']},admin=True))
 print('EINVOICE_CREDIT_WORKFLOW_LOAD_LOCK_PASS')
+
+assert rest('erp_einvoice_credit_issuances',admin=True,query='select=draft_id,status')==[]
+deny(lambda:rest('erp_einvoice_credit_issuances',admin=True,query='select=payload'))
+print('EINVOICE_CREDIT_STATUS_SAFE_COLUMNS_PASS')

@@ -257,6 +257,8 @@ begin
  if outcome->>'status' is distinct from 'posted' or outcome is distinct from public.erp_post_einvoice_credit(1,reviewer,credit_id,(select id from public.erp_einvoice_credit_observations where draft_id=credit_id order by observed_at desc limit 1)) then raise exception 'Credit posting not idempotent'; end if;
  if not exists(select 1 from public.erp_invoice_balances b where b.id=i.id and b.effective_total_fils=210000 and b.outstanding_fils=210000 and b.credited_fils=105000 and b.credit_number is null) then raise exception 'Partial credit balance wrong'; end if;
  if not exists(select 1 from public.erp_invoice_movements where event_id=credit_id and net_fils=-100000 and vat_fils=-5000 and total_fils=-105000) then raise exception 'Credit movement missing'; end if;
+ outcome:=public.erp_list_einvoice_credit_workspace(1,reviewer);
+ if not exists(select 1 from jsonb_array_elements(outcome->'plans') x where x->>'id'=credit_id::text and x->>'status'='posted' and x->>'reporting_status'='reported' and x->>'posted'='true' and not x ? 'payload') then raise exception 'Posted credit status missing';end if;
  raise notice 'EINVOICE_CREDIT_ACCOUNTING_POSTING_SQL_PASS';
  update public.erp_einvoice_live_tracking_jobs set next_check_at=clock_timestamp()-interval '1 second' where submission_id=rid;
  leased:=public.erp_live_claim_tracking(1); token:=(leased#>>'{lease,lease_token}')::uuid;

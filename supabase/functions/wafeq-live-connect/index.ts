@@ -167,7 +167,21 @@ Deno.serve(async req=>{
       if(!response.ok){await response.body?.cancel();return json({error:"Credit workspace unavailable"},503);}
       const result=await response.json();
       if(!result||result.company_id!==company||result.environment!=="live"||result.send_enabled!==false||result.financial_posted!==false||!Array.isArray(result.originals)||!Array.isArray(result.plans)||[...result.originals,...result.plans].some((r:any)=>r.company_id!==company)||!await activeAccess(user,company))return json({error:"Credit workspace unavailable"},403);
-      return json(result);
+      // Read-only UI capabilities become true only after explicit release flags
+      // and the actual private gate RPC permissions are enabled.
+      const flag=async(name:string)=>{
+        try{
+          const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:"{}"});
+          if(!r.ok){await r.body?.cancel();return false;}
+          return await r.json()===true;
+        }catch{return false;}
+      };
+      const released=outgoingConfigured&&Deno.env.get("WAFEQ_LIVE_SUBMISSION_ENABLED")==="true"&&Deno.env.get("WAFEQ_LIVE_CREDIT_ENABLED")==="true";
+      const planning=released&&await flag("erp_live_credit_draft_enabled");
+      const issuing=planning&&await flag("erp_live_credit_issue_enabled")&&await flag("erp_live_submission_release_enabled");
+      const posting=issuing&&Deno.env.get("WAFEQ_LIVE_CREDIT_POSTING_ENABLED")==="true"&&await flag("erp_live_credit_posting_enabled");
+      if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+      return json({...result,planning_enabled:planning,issuance_enabled:issuing,posting_enabled:posting});
     }
     if(d.action==="list_submissions"){
       const response=await fetch(base+"/rest/v1/rpc/erp_list_live_submission_status",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
