@@ -1,6 +1,6 @@
 import { objectValue, parseTracking } from "./tracking.ts";
 import { percentageFixtures } from "./percentage_fixtures.ts";
-import { buildErpInvoicePreview } from "./erp_invoice_preview.mjs";
+import { guideErpInvoice } from "./erp_invoice_preview.mjs";
 import { readContractTotal, nextContractStage } from "./contract_reconciliation.mjs";
 // Sandbox-only OAuth authorization. No financial API or token persistence.
 const AUTH="https://einvoicing.wafeq.com/sandbox/oauth/authorize";
@@ -525,7 +525,7 @@ async function probe(row:Row|undefined,user:string,company:number){
 // No provider calls, no financial writes. Read only the authenticated
 // company's exact saved invoice and its local contract history.
 const previewUuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-async function previewErpInvoice(user:string,company:number,invoiceId:unknown){
+async function previewErpInvoice(user:string,company:number,invoiceId:unknown,options:unknown=null){
   if(!previewUuid(invoiceId))return {status:"blocked",reason:"invalid_document_id",send_enabled:false};
   const fields="id,company_id,project_id,quote_id,family_id,status,kind,billing_mode,invoice_number,subject,issued_at,supply_date,installment_percent,taxable_base_fils,prior_net_fils,net_fils,vat_fils,total_fils,lines,company_snapshot,customer_snapshot,version";
   const selected=await rest("erp_invoices",{select:fields,company_id:"eq."+company,id:"eq."+invoiceId,status:"eq.issued",limit:"1"});
@@ -537,7 +537,13 @@ async function previewErpInvoice(user:string,company:number,invoiceId:unknown){
     historyComplete=history.length<=100&&history.some(x=>x.id===row.id&&x.version===row.version);
     if(!historyComplete)history=[row];
   }
-  const ids=[...new Set([row.id,...history.map(x=>x.id)])];
+  let manualCandidates=[],manualCandidatesComplete=false;
+  if(!row.quote_id&&previewUuid(row.project_id)){
+    manualCandidates=await rest("erp_invoices",{select:fields,company_id:"eq."+company,project_id:"eq."+row.project_id,status:"eq.issued",order:"issued_at.asc,id.asc",limit:"101"});
+    manualCandidatesComplete=manualCandidates.length<=100;
+    if(!manualCandidatesComplete)manualCandidates=[];
+  }
+  const ids=[...new Set([row.id,...history.map(x=>x.id),...manualCandidates.map(x=>x.id)])];
   if(!ids.every(previewUuid))return {status:"blocked",reason:"invalid_history",send_enabled:false};
   const filter="in.("+ids.join(",")+")";
   const [credits,removals,sellerProfiles]=await Promise.all([
@@ -556,7 +562,7 @@ async function previewErpInvoice(user:string,company:number,invoiceId:unknown){
     currentBuyer=buyers[0]??null;buyerProfile=profiles[0]??null;
   }
   if(!await activeAccess(user,company))return {status:"blocked",reason:"access_denied",send_enabled:false};
-  return buildErpInvoicePreview(mark(row),{history:history.map(mark),historyComplete,sellerProfile:sellerProfiles[0]??null,buyerProfile,currentBuyer});
+  return guideErpInvoice(mark(row),{history:history.map(mark),historyComplete,sellerProfile:sellerProfiles[0]??null,buyerProfile,currentBuyer,manualCandidates:manualCandidates.map(mark),manualCandidatesComplete},options);
 }
 
 Deno.serve(async(req:Request)=>{
@@ -568,12 +574,14 @@ Deno.serve(async(req:Request)=>{
     const user=await caller(req);
     if(!user)return json({error:"Authentication required"},401);
     const raw=await req.text();
-    if(raw.length>1024)return json({error:"Invalid request"},400);
+    if(raw.length>4096)return json({error:"Invalid request"},400);
     const data=JSON.parse(raw);
+    if(raw.length>1024&&data.action!=="prepare_erp_draft")return json({error:"Invalid request"},400);
     const company=data.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice"].includes(data.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     if(data.action==="preview_erp_invoice")return json(await previewErpInvoice(user,company,data.invoice_id));
+    if(data.action==="prepare_erp_draft")return json(await previewErpInvoice(user,company,data.invoice_id,data.options??{}));
     const existing=await getRow(company);
     if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company))}: {})});
     if(data.action==="upgrade")return await startUpgrade(existing,user);

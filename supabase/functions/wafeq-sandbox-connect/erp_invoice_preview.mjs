@@ -52,3 +52,54 @@ export function buildErpInvoicePreview(row,{history=[],historyComplete=false,sel
   add("production_identity_review");
   return {status:"prepared_locally",send_enabled:false,invoice_number:row.invoice_number,issue_date:issue,supply_date:row.supply_date,net_fils:net,vat_fils:tax,total_fils:total,base_fils:base,previous_net_fils:prior,remaining_fils:remaining,suggested_stage:stage,line,reference_count:references.length,references,buyer_tin_suggested:!!suggestedTin,buyer_address_available:buyerAddress,blockers};
 }
+
+// Guide data is private to the authenticated ERP user. It is not verified
+// taxpayer information and does not authorize provider submission.
+function eligiblePrior(row,prior){
+  const f=mapPercentageFinancials(prior);
+  return f.ok&&prior.id!==row.id&&prior.company_id===row.company_id&&prior.project_id===row.project_id&&prior.taxable_base_fils===row.taxable_base_fils&&prior.company_snapshot?.trn===row.company_snapshot?.trn&&prior.customer_snapshot?.id===row.customer_snapshot?.id&&prior.customer_snapshot?.trn===row.customer_snapshot?.trn&&prior.customer_snapshot?.name===row.customer_snapshot?.name&&Date.parse(prior.issued_at)<Date.parse(row.issued_at)&&!!text(prior.invoice_number)&&prior.invoice_number!==row.invoice_number;
+}
+const calendar=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+export function guideErpInvoice(row,context,options=null){
+  const preview=buildErpInvoicePreview(row,context);
+  if(preview.status!=="prepared_locally")return preview;
+  const buyer=row.customer_snapshot??{},seller=row.company_snapshot??{},p=context.buyerProfile??{};
+  const candidates=(context.manualCandidates??[]).filter(x=>eligiblePrior(row,x));
+  const linked=!!row.quote_id;
+  const guide={...preview,guide_version:1,history_mode:linked?"linked":"manual",history_candidates_complete:context.manualCandidatesComplete===true,prior_candidates:linked?[]:candidates.map(x=>({id:x.id,invoice_number:x.invoice_number,issue_date:date(x.issued_at),net_fils:x.net_fils})),buyer_details:{name:buyer.name??"",address:buyer.address??"",trn:buyer.trn??"",suggested_tin:suggestTin(buyer.trn),street:p.street??"",city:p.city??"",emirate:p.emirate??""},seller_details:{name:seller.legal_name??"",trn:seller.trn??""}};
+  if(options===null)return guide;
+  const fail=(reason,remaining=[])=>({...guide,draft_status:"blocked",draft_reason:reason,draft_requirements:remaining});
+  if(!options||typeof options!=="object"||Array.isArray(options)||!calendar(options.due_date)||!calendar(preview.issue_date)||options.due_date<preview.issue_date)return fail("invalid_due_date");
+  if(options.scope_confirmed!==true||options.history_confirmed!==true||options.details_confirmed!==true)return fail("confirm_preparation");
+  const stages=["advance","progress","final","standalone"];
+  if(!stages.includes(options.stage))return fail("select_billing_stage");
+  if(!Array.isArray(options.prior_ids)||options.prior_ids.length>20||new Set(options.prior_ids).size!==options.prior_ids.length||!options.prior_ids.every(id))return fail("invalid_prior_selection");
+  let prior=preview.previous_net_fils,refs=preview.references;
+  if(linked){
+    if(options.prior_ids.length||preview.suggested_stage!==options.stage||prior===null||preview.blockers.includes("contract_history_review"))return fail("contract_history_review");
+  }else{
+    if(context.manualCandidatesComplete!==true)return fail("contract_history_review");
+    const selected=options.prior_ids.map(key=>candidates.find(x=>x.id===key));
+    if(selected.some(x=>!x))return fail("invalid_prior_selection");
+    const ordered=selected.sort((a,b)=>Date.parse(a.issued_at)-Date.parse(b.issued_at)||a.id.localeCompare(b.id));
+    if(new Set(ordered.map(x=>x.invoice_number)).size!==ordered.length)return fail("invalid_prior_selection");
+    prior=ordered.reduce((sum,x)=>sum+x.net_fils,0);
+    refs=ordered.map(x=>({invoice_number:x.invoice_number,issue_date:date(x.issued_at)}));
+  }
+  const remaining=preview.base_fils-prior-preview.net_fils;
+  if(!Number.isSafeInteger(prior)||prior<0||remaining<0)return fail("overbilling");
+  const stage=options.stage;
+  if((stage==="advance"&&(prior!==0||remaining<=0))||(stage==="standalone"&&(prior!==0||remaining!==0))||(stage==="progress"&&(prior<=0||remaining<=0))||(stage==="final"&&(prior<=0||remaining!==0)))return fail("stage_history_mismatch");
+  // User confirmations here are provisional only. No verified-identity or
+  // verified-history flags are fabricated to satisfy the production mapper.
+  const localFields=preview.blockers.filter(x=>!["contract_history_review","prior_einvoice_confirmation","scope_and_tax_review","due_date_review","production_identity_review"].includes(x));
+  if(localFields.length)return fail("complete_party_details",localFields);
+  const buyerTin=p.tin||suggestTin(buyer.trn),sellerTin=suggestTin(seller.trn);
+  if(!buyerTin||buyerTin===sellerTin||!sellerTin)return fail("buyer_tin_review");
+  if(!text(row.invoice_number)||text(row.invoice_number).length>64||!calendar(row.supply_date)||!id(row.id)||!text(buyer.name)||buyer.name.length>250||!text(p.street)||p.street.length>250||!text(p.city)||p.city.length>100)return fail("document_date_or_number");
+  const licence=text(p.licence_number),authority=text(p.licence_authority);
+  const draft={invoice_number:row.invoice_number,source_id:row.id,issue_date:preview.issue_date,due_date:options.due_date,currency:"AED",customer:{id:"0235:"+buyerTin,name:buyer.name,vat_number:buyer.trn,address:{street:p.street,city:p.city,country:"AE",country_subentity:p.emirate},...(licence?{legal_registration:{type:"TL",id:licence,authority}}:{})},line_items:[preview.line],...(refs.length?{preceding_invoices:refs}:{})};
+  // This is an unsaved, NON-TRANSMITTABLE draft of the tested JSON format.
+  // No actual ASP taxpayer match, external history or legal scope established.
+  return {...guide,draft_status:"draft_prepared",draft,confirmed_stage:stage,draft_prior_net_fils:prior,draft_remaining_fils:remaining,send_enabled:false,draft_requirements:["production_identity_review","scope_and_tax_review",...(refs.length?["prior_einvoice_confirmation"]:[]),...(!linked?["contract_history_review"]:[])]};
+}
