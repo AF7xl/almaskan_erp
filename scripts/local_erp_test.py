@@ -378,3 +378,33 @@ deny(lambda: rest("erp_record_removals", "PATCH", {"entity": "erp_invoices"}, ad
 deny(lambda: rest("erp_record_removals", "DELETE", admin=True, query="company_id=eq.1"))
 assert rest("erp_record_removals", admin=True, query="select=record_id,entity&company_id=eq.1&order=record_id.asc") == removal_evidence
 print("EINVOICE_REMOVAL_EVIDENCE_READ_PASS")
+
+# Unified business profiles use one invoker transaction and preserve snapshots.
+profile_rpc="/rest/v1/rpc/erp_save_business_profile"
+profile_id=str(uuid.uuid4())
+base={"name":"Synthetic unified business","customer_type":"company","address":"Synthetic street","trn":"199000000200003","phone":"","email":""}
+party={"tin":"1990000002","street":"Synthetic street","city":"Sharjah","emirate":"SHJ","licence_number":"TEST-1","licence_authority":"Synthetic authority","website":"https://example.com","billing_email":"billing@example.com","po_box":"123"}
+payload={"p_company":1,"p_customer":profile_id,"p_create":True,"p_base":base,"p_party":party,"p_expected_base":None,"p_expected_revision":None}
+deny(lambda:request(profile_rpc,"POST",payload))
+deny(lambda:request(profile_rpc,"POST",payload,token=b))
+deny(lambda:request(profile_rpc,"POST",{**payload,"p_party":{**party,"emirate":"INVALID"}},token=a))
+assert not rest("erp_customers",token=a,query="id=eq."+profile_id)
+first=request(profile_rpc,"POST",payload,token=a)
+assert first["revision"]==1
+assert request(profile_rpc,"POST",payload,token=a)==first
+assert rest("erp_einvoice_customer_profiles",token=a,query="customer_id=eq."+profile_id)[0]["billing_email"]=="billing@example.com"
+edited={**payload,"p_create":False,"p_expected_base":base,"p_expected_revision":1,"p_base":{**base,"name":"Synthetic updated business"},"p_party":{**party,"city":"Dubai","emirate":"DXB"}}
+assert request(profile_rpc,"POST",edited,token=a)["revision"]==2
+assert request(profile_rpc,"POST",edited,token=a)["revision"]==2
+deny(lambda:request(profile_rpc,"POST",{**edited,"p_base":{**base,"name":"Stale change"}},token=a))
+assert rest("erp_customers",token=a,query="id=eq."+profile_id)[0]["name"]=="Synthetic updated business"
+assert not rest("erp_einvoice_customer_profiles",token=b,query="customer_id=eq."+profile_id)
+company_keys=["short_name","legal_name","address","trn","phone","email","bank_name","bank_account_name","bank_account_number","iban","bank_branch","quotation_terms","quotation_subject","quotation_notes","invoice_subject","invoice_notes","additional_units"]
+company_base=rest("erp_company",token=a,query="id=eq.1&select="+",".join(company_keys))[0]
+company_party=rest("erp_einvoice_company_profiles",token=a,query="company_id=eq.1")[0]
+company_payload={"p_company":1,"p_customer":None,"p_create":False,"p_base":company_base,"p_expected_base":company_base,"p_party":{k:company_party[k] for k in party},"p_expected_revision":company_party["revision"]}
+company_payload["p_party"]["billing_email"]="company@example.com"
+deny(lambda:request(profile_rpc,"POST",company_payload,token=b))
+assert request(profile_rpc,"POST",company_payload,token=a)["revision"]==company_party["revision"]+1
+assert rest("erp_einvoice_company_profiles",token=a,query="company_id=eq.1")[0]["billing_email"]=="company@example.com"
+print("UNIFIED_BUSINESS_PROFILE_ATOMIC_SECURITY_PASS")
