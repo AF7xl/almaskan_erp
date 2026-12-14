@@ -26,7 +26,7 @@ declare
  reviewer uuid; independent_reviewer uuid; foreign_reviewer uuid;
  body text; fingerprint text; response jsonb; ev jsonb; claimed jsonb;
  leased jsonb; token uuid; replacement_token uuid; observation jsonb; outcome jsonb;
- credit_request uuid:=gen_random_uuid(); credit_first jsonb; credit_second jsonb; credit_amount jsonb; credit_number jsonb; credit_payload text; credit_response jsonb; credit_doc jsonb; credit_hash text; credit_id uuid;
+ credit_request uuid:=gen_random_uuid(); credit_first jsonb; credit_second jsonb; credit_amount jsonb; credit_number jsonb; credit_payload text; credit_response jsonb; credit_doc jsonb; credit_hash text; credit_id uuid; credit_xml text; credit_xml_sha text; credit_observation uuid;
 begin
  -- Use only the synthetic invoice already provisioned by local_erp_test.py.
  select x.* into strict original from public.erp_einvoice_local_drafts x join public.erp_einvoice_local_reviews r on r.draft_id=x.id where x.company_id=1;
@@ -36,7 +36,7 @@ begin
  select reviewed_by into strict reviewer from public.erp_einvoice_local_reviews where draft_id=original.id;
  body:=jsonb_build_object('source_id',i.id::text,'invoice_number',i.invoice_number,'currency','AED','issue_date',(i.issued_at at time zone 'Asia/Dubai')::date::text,'due_date',((i.issued_at at time zone 'Asia/Dubai')::date+30)::text,'customer',jsonb_build_object('id','0235:1990000002','vat_number','199000000200003','name','Synthetic buyer'),'line_items',jsonb_build_array(jsonb_build_object('description','Fictional service','quantity',1,'unit_code','E48','unit_price',i.net_fils::numeric/100,'tax_category','S','tax_percent',5)))::text;
  fingerprint:=encode(sha256(convert_to(body,'UTF8')),'hex');
- ev:=jsonb_build_object('draft_status','draft_prepared','send_enabled',false,'draft',body::jsonb,'net_fils',i.net_fils,'vat_fils',i.vat_fils,'total_fils',i.total_fils,'history_mode','linked','prior_credit_count',0,'prior_net_fils',i.prior_net_fils,'supply_date',i.supply_date::text,'confirmed_stage','advance');
+ ev:=jsonb_build_object('draft_status','draft_prepared','send_enabled',false,'draft',body::jsonb,'net_fils',i.net_fils,'vat_fils',i.vat_fils,'total_fils',i.total_fils,'history_mode','linked','prior_credit_count',0,'prior_net_fils',i.prior_net_fils,'supply_date',i.supply_date::text,'confirmed_stage','advance','seller_snapshot',jsonb_build_object('name','Synthetic seller','trn','199000000100003','address','Synthetic seller address'),'buyer_snapshot',jsonb_build_object('name','Synthetic buyer','trn','199000000200003','address','Synthetic buyer address'));
  insert into public.erp_einvoice_local_drafts(company_id,invoice_id,source_version,content_sha256,evidence,prepared_by)
  values(1,i.id,i.version,encode(sha256(convert_to(ev::text,'UTF8')),'hex'),ev,reviewer) returning * into d;
  insert into public.erp_einvoice_local_reviews(draft_id,reviewed_by,evidence_sha256) values(d.id,reviewer,d.content_sha256);
@@ -253,7 +253,29 @@ begin
    raise exception 'Unknown credit observation posted';
  exception when invalid_parameter_value then null;
  end;
- outcome:=public.erp_post_einvoice_credit(1,reviewer,credit_id,(select id from public.erp_einvoice_credit_observations where draft_id=credit_id order by observed_at desc limit 1));
+ credit_observation:=(select id from public.erp_einvoice_credit_observations where draft_id=credit_id order by observed_at desc,id desc limit 1);
+ begin
+   perform public.erp_post_einvoice_credit(1,reviewer,credit_id,credit_observation);
+   raise exception 'Unreconciled XML credit posted';
+ exception when invalid_parameter_value then null;
+ end;
+ credit_xml:=format($xml$<CreditNote xmlns="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2">
+ <cbc:ID>%s</cbc:ID><cbc:IssueDate>%s</cbc:IssueDate><cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode><cbc:DocumentCurrencyCode>AED</cbc:DocumentCurrencyCode>
+ <cac:DiscrepancyResponse><cbc:ResponseCode>DL8.61.1.C</cbc:ResponseCode></cac:DiscrepancyResponse>
+ <cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>%s</cbc:ID><cbc:IssueDate>%s</cbc:IssueDate></cac:InvoiceDocumentReference></cac:BillingReference>
+ <cac:AccountingSupplierParty><cac:Party><cbc:EndpointID schemeID="0235">1990000001</cbc:EndpointID><cac:PartyTaxScheme><cbc:CompanyID>199000000100003</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme><cac:PartyLegalEntity><cbc:RegistrationName>Synthetic seller</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>
+ <cac:AccountingCustomerParty><cac:Party><cbc:EndpointID schemeID="0235">1990000002</cbc:EndpointID><cac:PartyTaxScheme><cbc:CompanyID>199000000200003</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme><cac:PartyLegalEntity><cbc:RegistrationName>Synthetic buyer</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>
+ <cac:TaxTotal><cbc:TaxAmount currencyID="AED">50.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="AED">1000.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="AED">50.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>5</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>
+ <cac:LegalMonetaryTotal><cbc:TaxExclusiveAmount currencyID="AED">1000.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="AED">1050.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="AED">1050.00</cbc:PayableAmount></cac:LegalMonetaryTotal>
+ <cac:CreditNoteLine><cbc:CreditedQuantity unitCode="E48">1</cbc:CreditedQuantity><cbc:LineExtensionAmount currencyID="AED">1000.00</cbc:LineExtensionAmount><cac:Item><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>5</cbc:Percent></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="AED">1000.00</cbc:PriceAmount></cac:Price></cac:CreditNoteLine></CreditNote>$xml$,credit_number->>'credit_note_number',credit_number->>'issue_date',i.invoice_number,body::jsonb->>'issue_date');
+ credit_xml_sha:=encode(sha256(convert_to(credit_xml,'UTF8')),'hex');
+ if public.erp_record_credit_xml(1,credit_id,credit_xml,repeat('0',64))->>'status' is distinct from 'unavailable' then raise exception 'Bad XML fingerprint accepted';end if;
+ outcome:=public.erp_record_credit_xml(1,credit_id,replace(credit_xml,'1050.00','1050.01'),encode(sha256(convert_to(replace(credit_xml,'1050.00','1050.01'),'UTF8')),'hex'));
+ if outcome->>'status' is distinct from 'mismatch' then raise exception 'Incorrect XML total accepted: %',outcome;end if;
+ outcome:=public.erp_record_credit_xml(1,credit_id,credit_xml,credit_xml_sha);
+ if outcome->>'status' is distinct from 'matched' then raise exception 'Credit XML not reconciled: %',outcome;end if;
+ raise notice 'EINVOICE_CREDIT_XML_RECONCILIATION_SQL_PASS';
+ outcome:=public.erp_post_einvoice_credit(1,reviewer,credit_id,credit_observation);
  if outcome->>'status' is distinct from 'posted' or outcome is distinct from public.erp_post_einvoice_credit(1,reviewer,credit_id,(select id from public.erp_einvoice_credit_observations where draft_id=credit_id order by observed_at desc limit 1)) then raise exception 'Credit posting not idempotent'; end if;
  if not exists(select 1 from public.erp_invoice_balances b where b.id=i.id and b.effective_total_fils=210000 and b.outstanding_fils=210000 and b.credited_fils=105000 and b.credit_number is null) then raise exception 'Partial credit balance wrong'; end if;
  if not exists(select 1 from public.erp_invoice_movements where event_id=credit_id and net_fils=-100000 and vat_fils=-5000 and total_fils=-105000) then raise exception 'Credit movement missing'; end if;
