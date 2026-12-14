@@ -118,6 +118,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     return null;
   }
   List<String> get draftMissing=>[
+    if(widget.simple&&result?['blockers'] is List&&(result!['blockers'] as List).any((code)=>!const ['contract_history_review','prior_einvoice_confirmation','prior_credit_einvoice_review','scope_and_tax_review','due_date_review','production_identity_review'].contains(code)))'Resolve the business information listed above.',
     if(!detailsConfirmed)widget.simple?'Confirm the invoice details, billing and VAT treatment.':'Tick the business details confirmation in step 1.',
     if(stage==null)'Choose a billing stage in step 2.',
     if(stageIssue!=null)stageIssue!,
@@ -159,6 +160,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     setState((){busy=true;draftResult=null;});
     try{
       final response=await widget.draftCall(company,id,{'stage':stage,'due_date':dueDate,'prior_ids':selectedPrior.toList(),'details_confirmed':detailsConfirmed,'history_confirmed':historyConfirmed,'scope_confirmed':scopeConfirmed});
+      if(!mounted||company!=widget.companyId||id!=widget.invoiceId)return;
       if(widget.simple&&response['draft_status']=='draft_prepared'&&response['send_enabled']==false&&response['archive_status']=='saved_locally'&&response['archive_id'] is String){
         // Never retry a write on an uncertain read; retain the saved draft.
         Map<String,dynamic> check;

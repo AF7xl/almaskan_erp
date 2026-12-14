@@ -43,6 +43,8 @@ void main(){
     expect(find.textContaining('TEST-01'),findsOneWidget);
     expect(find.textContaining('FOREIGN-ONLY'),findsNothing);
     expect(find.text('Read-only preparation'),findsOneWidget);
+    expect(find.text('Validate sample invoice'),findsNothing);
+    expect(find.text('ERP-generated sandbox test'),findsNothing);
     expect(find.text('Submit'),findsNothing);
   });
 
@@ -424,7 +426,8 @@ void main(){
       },
     )))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Verify electronic invoice XML'));
     await tester.tap(find.text('Verify electronic invoice XML'));

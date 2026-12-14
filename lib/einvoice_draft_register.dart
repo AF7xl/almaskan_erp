@@ -61,7 +61,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
       const Text('Outstanding review requirements:',style:TextStyle(fontWeight:FontWeight.bold)),
       for(final code in (row['requirements'] is List?row['requirements'] as List:const []))Text('• ${text(code).replaceAll('_',' ')}'),
       const SizedBox(height:8),
-      SelectableText('Evidence fingerprint: ${text(row['content_sha256'])}'),
+      ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('Technical details'),children:[SelectableText('Evidence fingerprint: ${text(row['content_sha256'])}')]),
       const SizedBox(height:8),
       const Text('Historical evidence only. Not approved, not ASP validated, and sending disabled.'),
       if(row['source_state']=='version_matches'&&row['id'] is String)...[
@@ -116,6 +116,8 @@ class _LocalDraftPreflight extends StatefulWidget {
 class _LocalDraftPreflightState extends State<_LocalDraftPreflight>{
   bool busy=false;
   String? message;
+  @override
+  void initState(){super.initState();run();}
   Future<void> run() async {
     if(busy)return;
     setState((){busy=true;message=null;});
@@ -128,8 +130,8 @@ class _LocalDraftPreflightState extends State<_LocalDraftPreflight>{
   }
   @override
   Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    OutlinedButton.icon(onPressed:busy?null:run,icon:const Icon(Icons.fact_check_outlined),label:const Text('Recheck local evidence')),
-    if(busy)const LinearProgressIndicator(),
+    OutlinedButton.icon(onPressed:busy?null:run,icon:const Icon(Icons.fact_check_outlined),label:const Text('Refresh local checks')),
+    if(busy)...[const LinearProgressIndicator(),const Text('Checking current invoice details…')],
     if(message!=null)Text(message!),
   ]);
 }

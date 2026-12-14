@@ -13,13 +13,14 @@ void main(){
         {'company_id':1,'send_enabled':true,'invoice_number':'UNSAFE-ROW'},
       ]};
     }
-    Widget page(int id)=>MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoiceDraftRegister(companyId:id,call:call))));
+    Widget page(int id)=>MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoiceDraftRegister(companyId:id,call:call,recheck:(company,draft) async=>{'status':'local_evidence_matches','send_enabled':false}))));
     await tester.pumpWidget(page(1));await tester.pumpAndSettle();
     expect(find.textContaining('LOCAL-ONE'),findsOneWidget);
     expect(find.textContaining('LOCAL-TWO'),findsNothing);
     expect(find.textContaining('UNSAFE-ROW'),findsNothing);
     await tester.tap(find.textContaining('LOCAL-ONE'));await tester.pumpAndSettle();
     expect(find.text('Draft ID: draft-one'),findsOneWidget);
+    expect(find.text('Local evidence matches. External identity, tax and history review still required.'),findsOneWidget);
     expect(find.text('Submit'),findsNothing);
     await tester.tap(find.text('Close'));await tester.pumpAndSettle();
     await tester.pumpWidget(page(2));await tester.pumpAndSettle();
