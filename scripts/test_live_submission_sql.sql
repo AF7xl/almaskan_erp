@@ -22,6 +22,7 @@ declare
  v uuid; other_v uuid; mismatch_v uuid; stale_v uuid; rid uuid; attempt uuid:=gen_random_uuid();
  reviewer uuid;
  body text; fingerprint text; response jsonb; ev jsonb; claimed jsonb;
+ leased jsonb; token uuid; replacement_token uuid; observation jsonb; outcome jsonb;
 begin
  -- Use only the synthetic invoice already provisioned by local_erp_test.py.
  select x.* into strict original from public.erp_einvoice_local_drafts x join public.erp_einvoice_local_reviews r on r.draft_id=x.id where x.company_id=1;
@@ -29,7 +30,7 @@ begin
  select reviewed_by into strict reviewer from public.erp_einvoice_local_reviews where draft_id=original.id;
  body:=jsonb_build_object('source_id',i.id::text,'invoice_number',i.invoice_number,'currency','AED','customer',jsonb_build_object('id','0235:1990000002'))::text;
  fingerprint:=encode(sha256(convert_to(body,'UTF8')),'hex');
- ev:=jsonb_build_object('draft_status','draft_prepared','send_enabled',false,'draft',body::jsonb);
+ ev:=jsonb_build_object('draft_status','draft_prepared','send_enabled',false,'draft',body::jsonb,'net_fils',i.net_fils,'vat_fils',i.vat_fils,'total_fils',i.total_fils);
  insert into public.erp_einvoice_local_drafts(company_id,invoice_id,source_version,content_sha256,evidence,prepared_by)
  values(1,i.id,i.version,encode(sha256(convert_to(ev::text,'UTF8')),'hex'),ev,reviewer) returning * into d;
  insert into public.erp_einvoice_local_reviews(draft_id,reviewed_by,evidence_sha256) values(d.id,reviewer,d.content_sha256);
@@ -95,6 +96,32 @@ begin
  exception when invalid_parameter_value or check_violation then null;
  end;
  if (select count(*) from public.erp_einvoice_live_submissions where company_id=1 and invoice_id=i.id)<>1 then raise exception 'Original uniqueness failed'; end if;
+ -- Tracking queue is automatically created on accepted receipt.
+ leased:=public.erp_live_claim_tracking(1);
+ token:=(leased#>>'{lease,lease_token}')::uuid;
+ if token is null or leased#>>'{record,id}' is distinct from rid::text or public.erp_live_claim_tracking(1) is not null or public.erp_live_claim_tracking(2) is not null then raise exception 'Tracking lease isolation failed'; end if;
+ observation:=jsonb_build_object('document_id','inv_ci_fixture','source_id',i.id::text,'invoice_number',i.invoice_number,'currency','AED','total',(i.total_fils::numeric/100)::numeric(14,2)::text,'invoice_type_code','380','recipient_id','0235:1990000002','delivery_status','delivered_confirmed','tdd_status','reported');
+ outcome:=public.erp_live_finish_tracking(1,rid,gen_random_uuid(),200,observation);
+ if outcome->>'status' is distinct from 'lease_lost' then raise exception 'Wrong lease accepted'; end if;
+ outcome:=public.erp_live_finish_tracking(1,rid,token,200,observation);
+ if outcome->>'status' is distinct from 'observed' or outcome->>'delay_seconds' is distinct from '86400' then raise exception 'Valid observation rejected: %',outcome; end if;
+ update public.erp_einvoice_live_tracking_jobs set next_check_at=clock_timestamp()-interval '1 second' where submission_id=rid;
+ leased:=public.erp_live_claim_tracking(1); token:=(leased#>>'{lease,lease_token}')::uuid;
+ outcome:=public.erp_live_finish_tracking(1,rid,token,200,observation||'{"source_id":"foreign"}'::jsonb);
+ if outcome->>'status' is distinct from 'unconfirmed' or (select count(*) from public.erp_einvoice_live_observations where submission_id=rid)<>1 then raise exception 'Mismatch overwrote status'; end if;
+ update public.erp_einvoice_live_tracking_jobs set next_check_at=clock_timestamp()-interval '1 second' where submission_id=rid;
+ leased:=public.erp_live_claim_tracking(1); token:=(leased#>>'{lease,lease_token}')::uuid;
+ update public.erp_einvoice_live_tracking_jobs set lease_until=clock_timestamp()-interval '1 second' where submission_id=rid;
+ leased:=public.erp_live_claim_tracking(1); replacement_token:=(leased#>>'{lease,lease_token}')::uuid;
+ if replacement_token is null or replacement_token=token or public.erp_live_finish_tracking(1,rid,token,200,observation)->>'status' is distinct from 'lease_lost' then raise exception 'Expired lease not fenced'; end if;
+ outcome:=public.erp_live_finish_tracking(1,rid,replacement_token,200,observation||'{"tdd_status":"withdrawn"}'::jsonb);
+ if outcome->>'status' is distinct from 'observed' or outcome->>'delay_seconds' is distinct from '3600' or (select reporting_status from public.erp_einvoice_live_observations where submission_id=rid order by observed_at desc,id desc limit 1)<>'withdrawn' then raise exception 'Later withdrawal not recorded'; end if;
+ begin
+   delete from public.erp_einvoice_live_observations where submission_id=rid;
+   raise exception 'Observation history deleted';
+ exception when invalid_parameter_value then null;
+ end;
+ raise notice 'EINVOICE_LIVE_TRACKING_QUEUE_SQL_FIXTURE_PASS';
  raise notice 'EINVOICE_LIVE_ATOMIC_SQL_FIXTURE_PASS';
 end $$;
 rollback;

@@ -486,3 +486,15 @@ for name,args in [
         deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,token=token))
     deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,admin=True))
 print('EINVOICE_LIVE_ATOMIC_SERVICE_RELEASE_LOCK_PASS')
+
+# Tracking history and queue remain inaccessible even to the runtime role.
+for table in ['erp_einvoice_live_tracking_jobs','erp_einvoice_live_observations']:
+    for token in [a,b]:
+        deny(lambda:rest(table,token=token))
+    deny(lambda:rest(table,admin=True))
+    deny(lambda:rest(table,'POST',{},admin=True))
+for name,args in [('erp_live_claim_tracking',{'p_company':1}),('erp_live_finish_tracking',{'p_company':1,'p_submission':review_draft['id'],'p_lease':review_draft['id'],'p_http':503})]:
+    for token in [a,b]:
+        deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,token=token))
+    deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,admin=True))
+print('EINVOICE_LIVE_TRACKING_QUEUE_RELEASE_LOCK_PASS')
