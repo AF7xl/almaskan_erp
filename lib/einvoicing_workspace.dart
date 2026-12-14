@@ -6,6 +6,7 @@ import 'wafeq_sandbox_connection.dart';
 import 'wafeq_live_setup.dart';
 import 'einvoice_submission_register.dart';
 import 'einvoice_credit_workspace.dart';
+import 'einvoice_incoming_workspace.dart';
 import 'einvoice_readiness.dart';
 import 'commercial_document_format.dart';
 
@@ -283,12 +284,6 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       ]);
     }),
   ]));
-  Widget pending(String title,String message,IconData icon)=>panel(Padding(padding:const EdgeInsets.symmetric(vertical:24),child:Column(children:[
-    Icon(icon,size:42,color:ErpStyle.muted),const SizedBox(height:16),
-    Text(title,style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:8),
-    const Text('Not enabled yet',style:TextStyle(fontWeight:FontWeight.bold,color:ErpStyle.muted)),
-    const SizedBox(height:10),Text(message,textAlign:TextAlign.center),
-  ])));
   @override
   Widget build(BuildContext context)=>ListenableBuilder(listenable:connection,builder:(context,_)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:const Color(0xFFFFF5DD),border:Border.all(color:const Color(0xFFE8C46C)),borderRadius:BorderRadius.circular(10)),
@@ -316,7 +311,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     else if(tab==8)EInvoiceSubmissionRegister(key:ValueKey('submission-register-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==7)WafeqLiveSetup(key:ValueKey('live-setup-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==5)EInvoiceDraftRegister(key:ValueKey('draft-register-${widget.companyId}'),companyId:widget.companyId,call:widget.connectionCall)
-    else if(tab==3)pending('Incoming invoices','Supplier invoice reception and review will be available after the inbound sandbox integration is verified.',Icons.inbox_outlined)
+    else if(tab==3)EInvoiceIncomingWorkspace(key:ValueKey('incoming-workspace-${widget.companyId}'),companyId:widget.companyId)
     else EInvoiceCreditWorkspace(key:ValueKey('credit-workspace-${widget.companyId}'),companyId:widget.companyId),
   ]));
 }

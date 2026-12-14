@@ -1,3 +1,6 @@
 # M16 incoming electronic invoices
 
 Release-locked normalized inbox and immutable review. Separate inbound grant explicitly includes inbound:read, invoices:read and taxpayer:read, never overwrites the outgoing grant. Inbound consent can incur charges and must not be enabled without explicit approval. Initial supported evidence: AED standard-rated type 380, exact buyer TRN, reconciled totals. Explicit SHA256 stored and checked, not a generated expression. Provider response mapping, OAuth onboarding, XML verification, sync and posting remain separate. Ingest serializes on active authorization, deduplicates provider and supplier identity and rejects changed evidence. No accounting changes. Review is not posting or VAT recovery approval. Read-only inbox flags possible existing expenses. References: https://wafeq-e-invoicing-asp.readme.io/reference/list_invoices_endpoint_api_v1_invoices_get and https://wafeq-e-invoicing-asp.readme.io/docs/authentication .
+
+## Customer interface
+Incoming tab now uses a scoped read-only register with supplier search, review states, detail dialog, amounts, duplicate warnings and gated review controls. UI does not display fake records; live operations stay disabled. No posting or VAT claim from review. Project assignment and duplicate resolution remain later steps.

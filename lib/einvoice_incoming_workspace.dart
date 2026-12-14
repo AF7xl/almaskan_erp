@@ -1,0 +1,131 @@
+import 'package:flutter/material.dart';
+import 'wafeq_live_setup.dart';
+import 'commercial_document_format.dart';
+import 'einvoice_production_panel.dart';
+
+String incomingMoney(Object? v)=>v is int?'AED ${docMoney(v)}':'—';
+String incomingStatus(Map row)=>switch(row['status']){
+  'pending_review'=>'Needs review',
+  'approved_for_accounting_review'=>'Approved for accounting review',
+  'excluded'=>'Excluded',
+  _=>'Status unconfirmed',
+};
+bool incomingVisible(Map r,String filter,String query){
+  if(filter!='all'&&r['status']!=filter)return false;
+  return '${r['supplier_name']} ${r['supplier_trn']} ${r['invoice_number']}'.toLowerCase().contains(query.trim().toLowerCase());
+}
+bool incomingAmountsMatch(Map r){
+  final n=r['net_fils'],v=r['vat_fils'],t=r['total_fils'];
+  return n is int&&v is int&&t is int&&n>0&&n<=1000000000000&&v==(n*5+50)~/100&&t==n+v;
+}
+class EInvoiceIncomingWorkspace extends StatefulWidget{
+  const EInvoiceIncomingWorkspace({super.key,required this.companyId,this.call=callLiveSetup,this.production=callProduction});
+  final int companyId;
+  final LiveSetupCall call;
+  final ProductionCall production;
+  @override
+  State<EInvoiceIncomingWorkspace> createState()=>_EInvoiceIncomingWorkspaceState();
+}
+class _EInvoiceIncomingWorkspaceState extends State<EInvoiceIncomingWorkspace>{
+  late Future<Map<String,dynamic>> future;
+  final search=TextEditingController();
+  String filter='all';
+  bool busy=false;
+  @override
+  void initState(){super.initState();load();}
+  void load(){future=widget.call(widget.companyId,'list_incoming_workspace');}
+  @override
+  void didUpdateWidget(covariant EInvoiceIncomingWorkspace oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.companyId!=widget.companyId||oldWidget.call!=widget.call){search.clear();filter='all';busy=false;load();}
+  }
+  @override
+  void dispose(){search.dispose();super.dispose();}
+  Future<void> review(Map r,bool enabled)async{
+    final company=widget.companyId;
+    final decision=await showDialog<Map<String,String>>(context:context,builder:(_)=>_IncomingDetail(row:r,reviewEnabled:enabled));
+    if(!mounted||company!=widget.companyId||decision==null||busy||!enabled||!incomingAmountsMatch(r))return;
+    setState(()=>busy=true);
+    var message='Review not confirmed. Refresh before retrying.';
+    try{
+      final result=await widget.production(company,'review_incoming',{'document_id':r['id'],'evidence_sha256':r['evidence_sha256'],...decision});
+      if(result['company_id']==company&&result['id']==r['id']&&result['status']==decision['decision']&&result['financial_posted']==false){message='Review saved. No expense or VAT entry posted.';}
+    }catch(_){/* no raw provider or personal information exposed */}
+    finally{if(mounted&&company==widget.companyId){setState((){busy=false;load();});ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));}}
+  }
+  Widget metric(String label,String value,IconData icon)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(icon),const SizedBox(height:8),Text(value,style:Theme.of(context).textTheme.headlineSmall),Text(label)])));
+  @override
+  Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Text('Supplier invoice inbox',style:Theme.of(context).textTheme.titleLarge),
+    const SizedBox(height:6),const Text('Review electronic supplier invoices before recording expenses, payables or input VAT.'),
+    const SizedBox(height:12),
+    Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+      SizedBox(width:260,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Search supplier or invoice',prefixIcon:Icon(Icons.search)))),
+      OutlinedButton.icon(onPressed:busy?null:()=>setState(load),icon:const Icon(Icons.refresh),label:const Text('Refresh inbox')),
+    ]),
+    const SizedBox(height:12),
+    FutureBuilder<Map<String,dynamic>>(future:future,builder:(context,state){
+      if(state.connectionState!=ConnectionState.done)return const LinearProgressIndicator();
+      final data=state.data;
+      if(state.hasError||data==null||data['company_id']!=widget.companyId||data['environment']!='live'||data['financial_posted']!=false||data['send_enabled']!=false||data['rows'] is! List)return const Text('Incoming invoice inbox unavailable. Refresh to try again.');
+      final rows=(data['rows'] as List).whereType<Map>().where((r)=>r['company_id']==widget.companyId).toList();
+      final visible=rows.where((r)=>incomingVisible(r,filter,search.text)).toList();
+      final enabled=data['review_enabled']==true;
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(data['sync_enabled']!=true)const Text('Live reception is disabled. Separate inbound authorization and release approval are required.'),
+        if(busy)const LinearProgressIndicator(),
+        const SizedBox(height:8),
+        Wrap(spacing:8,runSpacing:8,children:[
+          metric('Received (shown)',rows.length.toString(),Icons.inbox_outlined),
+          metric('Needs review',rows.where((r)=>r['status']=='pending_review').length.toString(),Icons.fact_check_outlined),
+          metric('Possible duplicate',rows.where((r)=>r['possible_existing_expense']==true).length.toString(),Icons.warning_amber_outlined),
+        ]),
+        if(data['truncated']==true)const Text('Latest 50 documents only. Counts refer to displayed records.'),
+        const SizedBox(height:12),
+        Wrap(spacing:8,children:[for(final item in [('all','All'),('pending_review','Needs review'),('approved_for_accounting_review','Reviewed'),('excluded','Excluded')])ChoiceChip(label:Text(item.$2),selected:filter==item.$1,onSelected:(_)=>setState(()=>filter=item.$1))]),
+        const SizedBox(height:10),
+        if(visible.isEmpty)Text(rows.isEmpty?'No supplier invoices received yet.':'No invoices match the selected filters.'),
+        for(final r in visible)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('${r['supplier_name']??'Unknown supplier'}',style:const TextStyle(fontWeight:FontWeight.bold)),
+          Text('${r['invoice_number']??'—'} · ${r['issue_date']??'—'}'),
+          Text('Total: ${incomingMoney(r['total_fils'])}',style:Theme.of(context).textTheme.titleMedium),
+          Wrap(spacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            Chip(label:Text(incomingStatus(r))),
+            if(r['possible_existing_expense']==true)const Chip(label:Text('Possible existing expense')),
+            if(!incomingAmountsMatch(r))const Chip(label:Text('Amount review required')),
+            TextButton(onPressed:busy?null:()=>review(r,enabled),child:const Text('View invoice')),
+          ]),
+        ]))),
+      ]);
+    }),
+  ])));
+}
+class _IncomingDetail extends StatefulWidget{
+  const _IncomingDetail({required this.row,required this.reviewEnabled});
+  final Map row;
+  final bool reviewEnabled;
+  @override
+  State<_IncomingDetail> createState()=>_IncomingDetailState();
+}
+class _IncomingDetailState extends State<_IncomingDetail>{
+  final reason=TextEditingController();
+  @override
+  void dispose(){reason.dispose();super.dispose();}
+  @override
+  Widget build(BuildContext context){
+    final r=widget.row;
+    final can=widget.reviewEnabled&&r['status']=='pending_review'&&incomingAmountsMatch(r);
+    return AlertDialog(title:Text('Supplier invoice ${r['invoice_number']??''}'),content:SizedBox(width:480,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('Supplier: ${r['supplier_name']??'—'}'),Text('TRN: ${r['supplier_trn']??'—'}'),Text('Issue date: ${r['issue_date']??'—'}'),Text('Due date: ${r['due_date']??'Not specified'}'),
+      const Divider(),Text('Taxable: ${incomingMoney(r['net_fils'])}'),Text('VAT: ${incomingMoney(r['vat_fils'])}'),Text('Total: ${incomingMoney(r['total_fils'])}',style:const TextStyle(fontWeight:FontWeight.bold)),
+      const Divider(),Text(incomingStatus(r)),
+      if(r['possible_existing_expense']==true)const Text('Possible duplicate: reconcile the existing expense before proceeding.'),
+      const Text('Review does not authorize input VAT recovery, payment or expense posting.'),
+      if(can)TextField(controller:reason,maxLength:800,maxLines:2,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Review reason')),
+    ]))),actions:[
+      TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close')),
+      if(can)TextButton(onPressed:reason.text.trim().length<8?null:()=>Navigator.pop(context,{'decision':'excluded','reason':reason.text.trim()}),child:const Text('Exclude')),
+      if(can)FilledButton(onPressed:reason.text.trim().length<8||r['possible_existing_expense']==true?null:()=>Navigator.pop(context,{'decision':'approved_for_accounting_review','reason':reason.text.trim()}),child:const Text('Approve for accounting review')),
+    ]);
+  }
+}
