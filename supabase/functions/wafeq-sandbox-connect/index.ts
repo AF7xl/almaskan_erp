@@ -547,11 +547,17 @@ async function previewErpInvoice(user:string,company:number,invoiceId:unknown,op
   if(!ids.every(previewUuid))return {status:"blocked",reason:"invalid_history",send_enabled:false};
   const filter="in.("+ids.join(",")+")";
   const [credits,removals,sellerProfiles]=await Promise.all([
-    rest("erp_invoice_credits",{select:"invoice_id",company_id:"eq."+company,invoice_id:filter,limit:"101"}),
+    rest("erp_invoice_credits",{select:"invoice_id,project_id,net_fils,vat_fils,total_fils,created_at,credit_date",company_id:"eq."+company,invoice_id:filter,limit:"101"}),
     rest("erp_record_removals",{select:"record_id",company_id:"eq."+company,entity:"eq.erp_invoices",record_id:filter,limit:"101"}),
     rest("erp_einvoice_company_profiles",{select:"tin,street,city,emirate",company_id:"eq."+company,limit:"1"})
   ]);
-  const mark=(x:Record<string,unknown>)=>({...x,_einvoice_credited:credits.some(c=>c.invoice_id===x.id),_einvoice_removed:removals.some(c=>c.record_id===x.id)});
+  const mark=(x:Record<string,unknown>)=>{
+    const matching=credits.filter(c=>c.invoice_id===x.id);
+    const credit=matching.length===1?matching[0]:null;
+    return {...x,_einvoice_credited:matching.length>0,_einvoice_removed:removals.some(c=>c.record_id===x.id),
+      _einvoice_full_credit:!!credit&&credit.project_id===x.project_id&&credit.net_fils===x.net_fils&&credit.vat_fils===x.vat_fils&&credit.total_fils===x.total_fils,
+      _einvoice_credit_created_at:credit?.created_at??null,_einvoice_credit_date:credit?.credit_date??null};
+  };
   const buyerId=row.customer_snapshot?.id;
   let currentBuyer=null,buyerProfile=null;
   if(previewUuid(buyerId)){

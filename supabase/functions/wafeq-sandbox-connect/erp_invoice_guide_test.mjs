@@ -48,3 +48,19 @@ test("first partial linked or manual invoice can be progress without inventing e
   for(const stage of ["final","standalone"])assert.equal(guideErpInvoice(linked,context,{...selected,stage}).draft_status,"blocked");
   assert.equal(guideErpInvoice(linked,{...context,historyComplete:false},selected).draft_status,"blocked");
 });
+
+test("fully credited earlier normal invoice does not consume the quotation balance",()=>{
+  const cancelled={...a,kind:"invoice",billing_mode:"copy",quote_id:id(95),family_id:id(96),_einvoice_removed:true,_einvoice_credited:true,_einvoice_full_credit:true,_einvoice_credit_created_at:"2026-12-11T07:00:00Z",_einvoice_credit_date:"2026-12-11"};
+  const next={...b,quote_id:id(95),family_id:id(96),prior_net_fils:0};
+  const context={...ctx,history:[cancelled,next],historyComplete:true};
+  const selected={...options,stage:"advance",prior_ids:[]};
+  const d=guideErpInvoice(next,context,selected);
+  assert.equal(d.draft_status,"draft_prepared",JSON.stringify(d));
+  assert.equal(d.reversed_history_count,1);
+  assert.equal(d.draft_prior_net_fils,0);
+  assert.equal(d.draft_remaining_fils,600000);
+  for(const change of [{_einvoice_credited:false},{_einvoice_full_credit:false},{_einvoice_credit_created_at:"2026-12-13T07:00:00Z"},{_einvoice_credit_date:"2026-12-13"}]){
+    assert.equal(guideErpInvoice(next,{...context,history:[{...cancelled,...change},next]},selected).draft_status,"blocked");
+  }
+  assert.equal(guideErpInvoice({...next,_einvoice_removed:true},context,selected).status,"blocked");
+});

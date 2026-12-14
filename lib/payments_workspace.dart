@@ -37,6 +37,14 @@ List<PaymentRow> statementRunningBalances(PaymentRow statement){
     {...Map<String,dynamic>.from(e as Map),'running_fils':(running+=_f(e['debit_fils'])-_f(e['credit_fils']))},
   ];
 }
+/// Removed documents stay in financial totals and statements, but have
+/// their own register filter. Hiding a document never cancels its balance.
+bool paymentInvoiceVisible(PaymentRow row,String filter){
+  if(filter=='removed')return row['_removed']==true;
+  if(row['_removed']==true)return false;
+  final state=_f(row['credited_fils'])>0?'credited':_f(row['outstanding_fils'])==0?'paid':'outstanding';
+  return filter=='all'||filter==state;
+}
 const paymentMethods={'cash':'Cash','bank_transfer':'Bank transfer','cheque':'Cheque','other':'Other'};
 
 class PaymentsWorkspace extends StatefulWidget{
@@ -64,6 +72,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     setState((){loading=true;ready=false;});
     try{
       final data=await Future.wait([for(final t in ['erp_customers','erp_projects','erp_invoice_balances','erp_receipt_balances','erp_receipt_batches','erp_receipt_corrections'])_rows(t,widget.companyId)]);
+      final removed=await loadRemovedRecords(widget.companyId,'erp_invoices');
       final alloc=<PaymentRow>[];
       for(final b in data[4]){
         for(final line in b['lines'] as List){
@@ -77,7 +86,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
       }
       if(!mounted)return;
       setState((){
-        customers=data[0];projects=data[1];invoices=data[2];receipts=data[3];batches=data[4];corrections=data[5];allocations=alloc;
+        customers=data[0];projects=data[1];invoices=[for(final row in data[2]){...row,'_removed':removed.contains(row['id'])}];receipts=data[3];batches=data[4];corrections=data[5];allocations=alloc;
         invoices.sort((a,b)=>b['issued_at'].toString().compareTo(a['issued_at'].toString()));
         receipts.sort((a,b)=>b['received_date'].toString().compareTo(a['received_date'].toString()));
         loading=false;ready=true;
@@ -133,7 +142,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
   Widget summary(String label,int value)=>Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(ErpStyle.radius)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(label,style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:8),Text('AED ${_m(value)}',style:Theme.of(context).textTheme.headlineSmall?.copyWith(color:ErpStyle.brand)),
   ]));
-  String invoiceStatus(PaymentRow r)=>_f(r['credited_fils'])>0?'Credited':_f(r['outstanding_fils'])==0?'Paid':'Outstanding';
+  String invoiceStatus(PaymentRow r)=>r['_removed']==true?(_f(r['outstanding_fils'])>0?'Removed / unpaid':'Removed'):_f(r['credited_fils'])>0?'Credited':_f(r['outstanding_fils'])==0?'Paid':'Outstanding';
   Widget status(String label)=>Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:const Color(0xFFF3E5EA),borderRadius:BorderRadius.circular(8)),child:Text(label,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:ErpStyle.brand)));
   Widget invoiceCard(PaymentRow r)=>Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:Text('${r['invoice_number']} · ${r['subject']}',style:Theme.of(context).textTheme.titleMedium)),const SizedBox(width:8),status(invoiceStatus(r))]),
@@ -180,8 +189,9 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
     if(!ready)return EditorPanel(title:'Finance unavailable',child:Column(children:[Text(message??'Could not load finance records.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final inv=shownInvoices,rec=shownReceipts;
+    final removedOutstanding=inv.where((r)=>r['_removed']==true).fold<int>(0,(s,r)=>s+_f(r['outstanding_fils']));
     final query=search.text.trim().toLowerCase();
-    final visibleInvoices=inv.where((r)=>(invoiceFilter=='all'||invoiceStatus(r).toLowerCase()==invoiceFilter)&&'${r['invoice_number']} ${r['subject']} ${name(r['customer_id'] as String)} ${projectName(r['project_id'])}'.toLowerCase().contains(query)).toList();
+    final visibleInvoices=inv.where((r)=>paymentInvoiceVisible(r,invoiceFilter)&&'${r['invoice_number']} ${r['subject']} ${name(r['customer_id'] as String)} ${projectName(r['project_id'])}'.toLowerCase().contains(query)).toList();
     final visibleReceipts=rec.where((r)=>(receiptFilter=='all'||(receiptFilter=='credit'&&_f(r['credit_fils'])>0&&r['is_void']!=true)||(receiptFilter=='reversed'&&r['is_void']==true))&&'${r['receipt_number']} ${name(r['customer_id'] as String)} ${r['reference']??''}'.toLowerCase().contains(query)).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(message!=null)Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800)),
@@ -212,13 +222,14 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
           TextField(controller:search,decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:tab=='Invoices'?'Search invoice, customer or project':'Search receipt, customer or reference'),onChanged:(_)=>setState((){})),
           const SizedBox(height:12),
           Wrap(spacing:8,runSpacing:8,children:[
-            for(final e in (tab=='Invoices'?const {'all':'All invoices','outstanding':'Outstanding','paid':'Paid','credited':'Credited'}:const {'all':'All receipts','credit':'Credit available','reversed':'Reversed'}).entries)
+            for(final e in (tab=='Invoices'?const {'all':'All invoices','outstanding':'Outstanding','paid':'Paid','credited':'Credited','removed':'Removed records'}:const {'all':'All receipts','credit':'Credit available','reversed':'Reversed'}).entries)
               ChoiceChip(label:Text(e.value),selected:(tab=='Invoices'?invoiceFilter:receiptFilter)==e.key,onSelected:(_)=>setState((){if(tab=='Invoices'){invoiceFilter=e.key;}else{receiptFilter=e.key;}})),
           ]),const SizedBox(height:12),
         ],
       ],
       if(busy)const LinearProgressIndicator(),
       if(tab=='Invoices')...[
+        if(removedOutstanding>0)Padding(padding:const EdgeInsets.only(bottom:12),child:Text('Removed invoices still have AED ${_m(removedOutstanding)} outstanding. These balances remain in financial totals until cancelled or paid. View Removed records to review them.',style:const TextStyle(color:Color(0xFF996000)))),
         if(visibleInvoices.isEmpty)const EditorPanel(title:'No matching invoices',child:Text('Issued invoices appear here.'))
         else invoiceRegister(visibleInvoices),
       ]else if(tab=='Receipts')...[
@@ -357,7 +368,7 @@ class _ReceiptEditorState extends State<ReceiptEditor>{
     else if(candidates.isEmpty)const Text('No outstanding issued invoices.'),
     for(final i in candidates)Padding(padding:const EdgeInsets.only(bottom:16),child:LayoutBuilder(builder:(context,c){
       final detail=Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('${i['invoice_number']} · ${i['subject']}',style:const TextStyle(fontWeight:FontWeight.w700)),
+        Text('${i['invoice_number']} · ${i['subject']}${i['_removed']==true?' (Removed — unpaid)':''}',style:const TextStyle(fontWeight:FontWeight.w700)),
         const SizedBox(height:5),Text(projectName(i['project_id']),style:Theme.of(context).textTheme.bodySmall),
         const SizedBox(height:5),Text('Outstanding AED ${_m(i['outstanding_fils'])}'),
       ]);

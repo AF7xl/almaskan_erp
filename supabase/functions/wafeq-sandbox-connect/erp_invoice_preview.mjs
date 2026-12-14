@@ -26,13 +26,18 @@ export function buildErpInvoicePreview(row,{history=[],historyComplete=false,sel
   const buyerAddress=!!sameBuyer&&!!buyerProfile&&!!text(buyerProfile.street)&&!!text(buyerProfile.city)&&emirates.includes(buyerProfile.emirate);
   if(!buyerAddress)add("buyer_structured_address");
   if(!!text(buyerProfile?.licence_number)!==!!text(buyerProfile?.licence_authority))add("buyer_licence_review");
-  let references=[],prior=null,remaining=null,stage=null;
+  let references=[],prior=null,remaining=null,stage=null,reversedCount=0;
   if(!row.quote_id||!id(row.family_id)||!historyComplete){
     add("contract_history_review");
   }else{
     const timestamp=Date.parse(row.issued_at);
-    const preceding=history.filter(x=>x.id!==row.id&&Date.parse(x.issued_at)<timestamp);
-    const bad=history.some(x=>x.id!==row.id&&(!Number.isFinite(Date.parse(x.issued_at))||Date.parse(x.issued_at)===timestamp||x.company_id!==row.company_id||x.project_id!==row.project_id||x.quote_id!==row.quote_id||x.family_id!==row.family_id||x._einvoice_removed||x._einvoice_credited||x.kind!=="tax_invoice"||x.billing_mode!=="tax_percent"||x.taxable_base_fils!==base||x.company_snapshot?.trn!==seller.trn||x.customer_snapshot?.id!==buyer.id||x.customer_snapshot?.trn!==buyer.trn||x.customer_snapshot?.name!==buyer.name));
+    // A fully reversed document credited before this invoice was issued
+    // no longer contributes to ERP billing. Removal alone is not a reversal.
+    const reversed=x=>x.id!==row.id&&x.company_id===row.company_id&&x.project_id===row.project_id&&x.family_id===row.family_id&&x._einvoice_credited===true&&x._einvoice_full_credit===true&&Number.isFinite(Date.parse(x._einvoice_credit_created_at))&&Date.parse(x._einvoice_credit_created_at)>=Date.parse(x.issued_at)&&Date.parse(x._einvoice_credit_created_at)<timestamp&&typeof x._einvoice_credit_date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x._einvoice_credit_date)&&x._einvoice_credit_date<=issue;
+    const effective=history.filter(x=>!reversed(x));
+    reversedCount=history.length-effective.length;
+    const preceding=effective.filter(x=>x.id!==row.id&&Date.parse(x.issued_at)<timestamp);
+    const bad=effective.some(x=>x.id!==row.id&&(!Number.isFinite(Date.parse(x.issued_at))||Date.parse(x.issued_at)===timestamp||x.company_id!==row.company_id||x.project_id!==row.project_id||x.quote_id!==row.quote_id||x.family_id!==row.family_id||x._einvoice_removed||x._einvoice_credited||x.kind!=="tax_invoice"||x.billing_mode!=="tax_percent"||x.taxable_base_fils!==base||x.company_snapshot?.trn!==seller.trn||x.customer_snapshot?.id!==buyer.id||x.customer_snapshot?.trn!==buyer.trn||x.customer_snapshot?.name!==buyer.name));
     const seen=new Set();
     let sum=0,valid=!bad&&history.filter(x=>x.id===row.id).length===1;
     for(const previous of preceding){
@@ -50,7 +55,7 @@ export function buildErpInvoicePreview(row,{history=[],historyComplete=false,sel
   add("scope_and_tax_review");
   add("due_date_review");
   add("production_identity_review");
-  return {status:"prepared_locally",send_enabled:false,invoice_number:row.invoice_number,issue_date:issue,supply_date:row.supply_date,net_fils:net,vat_fils:tax,total_fils:total,base_fils:base,previous_net_fils:prior,remaining_fils:remaining,suggested_stage:stage,line,reference_count:references.length,references,buyer_tin_suggested:!!suggestedTin,buyer_address_available:buyerAddress,blockers};
+  return {status:"prepared_locally",send_enabled:false,invoice_number:row.invoice_number,issue_date:issue,supply_date:row.supply_date,net_fils:net,vat_fils:tax,total_fils:total,base_fils:base,previous_net_fils:prior,remaining_fils:remaining,suggested_stage:stage,line,reference_count:references.length,references,reversed_history_count:reversedCount,buyer_tin_suggested:!!suggestedTin,buyer_address_available:buyerAddress,blockers};
 }
 
 // Guide data is private to the authenticated ERP user. It is not verified

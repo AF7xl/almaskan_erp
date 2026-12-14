@@ -3,6 +3,17 @@ import 'package:almaskan_erp/payments_workspace.dart';
 import 'package:almaskan_erp/outstanding_statement.dart';
 
 void main(){
+  test('removed invoice records are isolated from active payment filters without changing amounts',(){
+    final row=<String,dynamic>{'_removed':true,'credited_fils':0,'outstanding_fils':31500};
+    for(final filter in ['all','outstanding','paid','credited']){
+      expect(paymentInvoiceVisible(row,filter),isFalse);
+    }
+    expect(paymentInvoiceVisible(row,'removed'),isTrue);
+    expect(row['outstanding_fils'],31500);
+    expect(paymentInvoiceVisible({...row,'_removed':false},'outstanding'),isTrue);
+    expect(paymentInvoiceVisible({...row,'credited_fils':31500,'outstanding_fils':0},'all'),isFalse);
+  });
+
   test('outstanding statement excludes fully paid and other customers, scopes project, and totals net balances',(){
     final balances=<StatementRow>[
       {'id':'a','customer_id':'c','project_id':'p','invoice_number':'INV-1','effective_total_fils':100000,'paid_fils':40000,'outstanding_fils':60000},
