@@ -574,3 +574,9 @@ for table in ['erp_einvoice_credit_reviews','erp_einvoice_credit_issuances','erp
     deny(lambda:rest(table,'POST',{},admin=True))
 deny(lambda:request('/rest/v1/rpc/erp_credit_reserve_number','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id']},admin=True))
 print('EINVOICE_CREDIT_ISSUANCE_LOCK_PASS')
+
+assert rest('erp_einvoice_credit_postings',token=a,query='select=draft_id,company_id,total_fils')==[]
+deny(lambda:rest('erp_einvoice_credit_postings','POST',{},token=a))
+deny(lambda:rest('erp_einvoice_credit_postings','POST',{},admin=True))
+deny(lambda:request('/rest/v1/rpc/erp_post_einvoice_credit','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id'],'p_observation':review_draft['id']},admin=True))
+print('EINVOICE_CREDIT_POSTING_LOCK_PASS')

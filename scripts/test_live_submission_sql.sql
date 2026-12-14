@@ -14,6 +14,7 @@ end $$;
 -- Simulate a future release exclusively within this isolated test transaction.
 create or replace function public.erp_live_credit_draft_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 create or replace function public.erp_live_credit_issue_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
+create or replace function public.erp_live_credit_posting_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 create or replace function public.erp_live_submission_release_enabled()
 returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 do $$
@@ -240,6 +241,17 @@ begin
  outcome:=public.erp_credit_record_observation(1,credit_id,202,'{"document_id":"inv_credit_ci","status":"queued"}',credit_doc);
  if outcome->>'status' is distinct from 'observed' or outcome->>'reporting_status' is distinct from 'reported' then raise exception 'Credit recovery failed: %',outcome; end if;
  raise notice 'EINVOICE_CREDIT_ISSUANCE_RECOVERY_SQL_PASS';
+ if (select effective_total_fils from public.erp_invoice_balances where id=i.id)<>315000 then raise exception 'Unposted credit changed invoice balance'; end if;
+ begin
+   perform public.erp_post_einvoice_credit(1,reviewer,credit_id,gen_random_uuid());
+   raise exception 'Unknown credit observation posted';
+ exception when invalid_parameter_value then null;
+ end;
+ outcome:=public.erp_post_einvoice_credit(1,reviewer,credit_id,(select id from public.erp_einvoice_credit_observations where draft_id=credit_id order by observed_at desc limit 1));
+ if outcome->>'status' is distinct from 'posted' or outcome is distinct from public.erp_post_einvoice_credit(1,reviewer,credit_id,(select id from public.erp_einvoice_credit_observations where draft_id=credit_id order by observed_at desc limit 1)) then raise exception 'Credit posting not idempotent'; end if;
+ if not exists(select 1 from public.erp_invoice_balances where id=i.id and effective_total_fils=210000 and outstanding_fils=210000 and credited_fils=105000 and credit_number is null) then raise exception 'Partial credit balance wrong'; end if;
+ if not exists(select 1 from public.erp_invoice_movements where event_id=credit_id and net_fils=-100000 and vat_fils=-5000 and total_fils=-105000) then raise exception 'Credit movement missing'; end if;
+ raise notice 'EINVOICE_CREDIT_ACCOUNTING_POSTING_SQL_PASS';
  update public.erp_einvoice_live_tracking_jobs set next_check_at=clock_timestamp()-interval '1 second' where submission_id=rid;
  leased:=public.erp_live_claim_tracking(1); token:=(leased#>>'{lease,lease_token}')::uuid;
  outcome:=public.erp_live_finish_tracking(1,rid,token,200,observation||'{"source_id":"foreign"}'::jsonb);
@@ -269,5 +281,5 @@ end $$;
 rollback;
 do $$
 begin
- if public.erp_live_credit_issue_enabled() or exists(select 1 from public.erp_einvoice_credit_issuances) or public.erp_live_credit_draft_enabled() or exists(select 1 from public.erp_einvoice_credit_drafts) or public.erp_live_submission_release_enabled() or exists(select 1 from public.erp_einvoice_live_submissions) or exists(select 1 from public.erp_einvoice_live_validations) then raise exception 'Fixture did not roll back'; end if;
+ if public.erp_live_credit_posting_enabled() or exists(select 1 from public.erp_einvoice_credit_postings) or public.erp_live_credit_issue_enabled() or exists(select 1 from public.erp_einvoice_credit_issuances) or public.erp_live_credit_draft_enabled() or exists(select 1 from public.erp_einvoice_credit_drafts) or public.erp_live_submission_release_enabled() or exists(select 1 from public.erp_einvoice_live_submissions) or exists(select 1 from public.erp_einvoice_live_validations) then raise exception 'Fixture did not roll back'; end if;
 end $$;
