@@ -3,6 +3,7 @@ import {compareRegisteredSeller,readReachability,checkLocalArchive} from "./live
 import {createLiveWorkflow} from "./live_workflow.mjs";
 import {createCreditWorkflow} from "./credit_workflow.mjs";
 import {createIncomingReader} from "./incoming_reader.mjs";
+import {createIncomingWorker} from "./incoming_worker.mjs";
 const AUTH="https://einvoicing.wafeq.com/oauth/authorize",TOKEN="https://einvoicing.wafeq.com/oauth/token";
 const TABLE="erp_wafeq_live_connections",base=Deno.env.get("SUPABASE_URL")??"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
 const clientId=Deno.env.get("WAFEQ_LIVE_CLIENT_ID")??"",clientSecret=Deno.env.get("WAFEQ_LIVE_CLIENT_SECRET")??"",key=Deno.env.get("WAFEQ_LIVE_API_KEY")??"";
@@ -107,7 +108,16 @@ async function handleCallback(req:Request){
     return saved.length===1?page("Live authorization recorded. Return to ERP and refresh. Sending is disabled."):page("Authorization expired. Review your Wafeq grant.",400);
   }catch{await fail();return page("Live authorization unavailable. Return to ERP.",503);}
 }
+const incomingWorker=createIncomingWorker({
+ enabled:configured&&Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")==="true"&&Deno.env.get("WAFEQ_INCOMING_AUTO_SYNC_ENABLED")==="true",
+ secret:Deno.env.get("WAFEQ_INCOMING_WORKER_SECRET")??"",key,approvedHost:(Deno.env.get("WAFEQ_LIVE_XML_DOWNLOAD_HOST")??"").trim().toLowerCase(),
+ rpc:async(name:string,args:Record<string,unknown>)=>{
+   const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
+   if(!r.ok){await r.body?.cancel();throw Error("Incoming worker unavailable");}return await r.json();
+ }
+});
 Deno.serve(async req=>{
+  if(req.headers.has("x-erp-incoming-worker-secret"))return incomingWorker(req);
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
   try{
     if(req.method==="GET")return await handleCallback(req);

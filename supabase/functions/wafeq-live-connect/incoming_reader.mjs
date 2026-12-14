@@ -11,8 +11,8 @@ async function bounded(r,max){
  const bytes=new Uint8Array(size);let offset=0;for(const p of parts){bytes.set(p,offset);offset+=p.length;}
  return new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
 }
-export function createIncomingReader({key,loadGrant,ingest,fetcher=fetch,approvedHost=""}){
- if(!validLiveKey(key))throw Error("Incoming reader unavailable");
+export function createIncomingReader({key,loadGrant,ingest,fetcher=fetch,approvedHost="",pageSize=5}){
+ if(!validLiveKey(key)||![1,5].includes(pageSize))throw Error("Incoming reader unavailable");
  return async(scope,offset=0)=>{
   const blocked=reason=>({status:"blocked",reason,financial_posted:false});
   try{
@@ -22,11 +22,11 @@ export function createIncomingReader({key,loadGrant,ingest,fetcher=fetch,approve
    const fresh=async()=>JSON.stringify(await loadGrant(scope))===JSON.stringify(g);
    const headers={Authorization:"Api-Key "+key,"x-ae-taxpayer-id":g.taxpayer_id,"x-ae-grant-id":g.grant_id,Accept:"application/json"};
    const get=async(path)=>fetcher("https://api.wafeq.com/ae/v1"+path,{method:"GET",headers,redirect:"error",signal:AbortSignal.timeout(10000)});
-   const r=await get("/invoices?direction=inbound&limit=5&offset="+offset);
+   const r=await get("/invoices?direction=inbound&limit="+pageSize+"&offset="+offset);
    if(r.status!==200){await r.body?.cancel();return blocked("provider_read_unavailable");}
    const raw=JSON.parse(await bounded(r,262144));
    const rows=Array.isArray(raw)?raw:raw?.items;
-   if(!Array.isArray(rows)||rows.length>5||rows.some(x=>!object(x)||!id(x.document_id)||x.direction!=="inbound")||new Set(rows.map(x=>x.document_id)).size!==rows.length)return blocked("list_contract_unconfirmed");
+   if(!Array.isArray(rows)||rows.length>pageSize||rows.some(x=>!object(x)||!id(x.document_id)||x.direction!=="inbound")||new Set(rows.map(x=>x.document_id)).size!==rows.length)return blocked("list_contract_unconfirmed");
    const results={received:0,duplicates:0,attention:0};
    for(const entry of rows){
     if(!await fresh())return {...blocked("authorization_changed"),...results};
@@ -50,7 +50,7 @@ export function createIncomingReader({key,loadGrant,ingest,fetcher=fetch,approve
     const saved=await ingest(scope,g.attempt_id,{document_id:m.document_id,status:m.status,invoice_type_code:m.invoice_type_code,currency:m.currency,buyer_id:m.buyer_id,seller_id:m.seller_id,invoice_number:m.invoice_number,total:String(m.total)},xml);
     if(saved?.status==="received_for_review")results.received++;else if(saved?.status==="already_received")results.duplicates++;else results.attention++;
    }
-   return {status:"page_checked",...results,more_possible:rows.length===5,next_offset:offset+rows.length,financial_posted:false};
+   return {status:"page_checked",...results,more_possible:rows.length===pageSize,next_offset:offset+rows.length,financial_posted:false};
   }catch{return blocked("incoming_read_unconfirmed");}
  };
 }

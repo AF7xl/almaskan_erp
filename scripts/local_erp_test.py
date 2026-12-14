@@ -619,3 +619,7 @@ for table in ['erp_incoming_vat_reviews','erp_incoming_postings','erp_supplier_p
 assert request('/rest/v1/rpc/erp_list_supplier_payables','POST',{'p_company':1,'p_user':review_user},admin=True)['rows']==[]
 deny(lambda:request('/rest/v1/rpc/erp_list_supplier_payables','POST',{'p_company':1,'p_user':foreign_user},admin=True))
 print('EINVOICE_INCOMING_ACCOUNTING_ACL_PASS')
+
+deny(lambda:rest('erp_incoming_sync_jobs',admin=True))
+deny(lambda:request('/rest/v1/rpc/erp_incoming_claim_sync','POST',{},admin=True))
+print('EINVOICE_INCOMING_SCHEDULER_ACL_PASS')

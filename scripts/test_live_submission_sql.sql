@@ -384,7 +384,7 @@ begin;
 create or replace function public.erp_incoming_release_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 create or replace function public.erp_incoming_accounting_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 do $$
-declare u uuid; v uuid; attempt uuid:=gen_random_uuid(); doc uuid; h text; e jsonb; r jsonb; eid uuid; payment uuid; req uuid:=gen_random_uuid(); day date; project uuid; xml text;
+declare u uuid; v uuid; attempt uuid:=gen_random_uuid(); doc uuid; h text; e jsonb; r jsonb; eid uuid; payment uuid; req uuid:=gen_random_uuid(); day date; project uuid; xml text; leased jsonb; lease uuid;
 begin
  select reviewed_by into strict u from public.erp_einvoice_local_reviews;
  select id into strict v from auth.users where email like 'ci-independent-%@example.com';
@@ -427,6 +427,15 @@ begin
  r:=public.erp_list_incoming_workspace(1,u);
  if r#>>'{rows,0,status}' is distinct from 'posted' or r#>>'{rows,0,expense_id}' is distinct from eid::text or r#>>'{rows,0,possible_existing_expense}' is distinct from 'false' then raise exception 'Posted incoming status incorrect';end if;
  raise notice 'EINVOICE_INCOMING_ACCOUNTING_PAYMENT_PASS';
+ perform public.erp_incoming_set_auto_sync(1,u,true);
+ leased:=public.erp_incoming_claim_sync();lease:=(leased->>'lease_token')::uuid;
+ if lease is null or public.erp_incoming_claim_sync() is not null or public.erp_incoming_sync_grant(1,u,attempt,lease) is null then raise exception 'Incoming lease invalid';end if;
+ if public.erp_incoming_finish_sync(1,u,attempt,gen_random_uuid(),'{}')->>'status' is distinct from 'lease_lost' then raise exception 'Wrong lease accepted';end if;
+ r:=public.erp_incoming_finish_sync(1,u,attempt,lease,'{"status":"page_checked","financial_posted":false,"received":0,"duplicates":1,"attention":0,"more_possible":true,"next_offset":1}');
+ if r->>'next_offset' is distinct from '1' or r->>'status' is distinct from 'page_checked' then raise exception 'Sync cursor not persisted';end if;
+ perform public.erp_incoming_set_auto_sync(1,u,false);
+ if public.erp_incoming_claim_sync() is not null then raise exception 'Disabled sync claimed';end if;
+ raise notice 'EINVOICE_INCOMING_SYNC_LEASE_PASS';
 end $$;
 rollback;
 do $$begin
