@@ -469,3 +469,20 @@ deny(lambda:rest('erp_einvoice_live_submissions','POST',{},admin=True))
 deny(lambda:rest('erp_einvoice_live_submissions','PATCH',{'status':'accepted'},admin=True,query='company_id=eq.1'))
 deny(lambda:rest('erp_einvoice_live_submissions','DELETE',admin=True,query='company_id=eq.1'))
 print('EINVOICE_LIVE_JOURNAL_RELEASE_LOCK_PASS')
+
+# Release-candidate functions are private, including to the service role.
+for table in ['erp_einvoice_live_validations','erp_einvoice_live_approvals']:
+    for token in [a,b]:
+        deny(lambda:rest(table,token=token))
+    deny(lambda:rest(table,admin=True))
+    deny(lambda:rest(table,'POST',{},admin=True))
+for name,args in [
+    ('erp_live_submission_release_enabled',{}),
+    ('erp_live_reserve_validated_invoice',{'p_company':1,'p_validation':review_draft['id'],'p_user':review_user}),
+    ('erp_live_claim_submission',{'p_company':1,'p_id':review_draft['id'],'p_user':review_user}),
+    ('erp_live_finish_submission',{'p_company':1,'p_id':review_draft['id'],'p_expected':'submitting','p_next':'uncertain'})
+]:
+    for token in [a,b]:
+        deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,token=token))
+    deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,admin=True))
+print('EINVOICE_LIVE_ATOMIC_SERVICE_RELEASE_LOCK_PASS')
