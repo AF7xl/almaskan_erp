@@ -22,7 +22,35 @@ async function limitedJson(response){
    return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
  }catch{return null;}finally{reader.releaseLock();}
 }
-export function createTrackingHandler({enabled,secret,key,claim,active,finish,recovery=null,credit=null,fetcher=fetch,now=()=>Date.now()}){
+// Only a configured HTTPS host may receive a signed redirect, never the
+// provider credentials. Raw UTF-8 bytes are bounded and fingerprinted.
+async function creditXml(fetcher,doc,headers,approvedHost){
+ try{
+  const accept="application/xml, text/xml, application/octet-stream";
+  const path="https://api.wafeq.com/ae/v1/invoices/"+encodeURIComponent(doc)+"/xml";
+  let r=await fetcher(path,{method:"GET",headers:{...headers,Accept:accept},redirect:"manual",signal:AbortSignal.timeout(12000)});
+  if([301,302,303,307,308].includes(r.status)){
+   const location=r.headers.get("Location");await r.body?.cancel();
+   if(!location)return null;
+   const u=new URL(location,path);
+   if(u.protocol!=="https:"||u.username||u.password||u.port||!/^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(u.hostname)||!approvedHost||u.hostname!==approvedHost)return null;
+   r=await fetcher(u.toString(),{method:"GET",headers:{Accept:accept},redirect:"error",signal:AbortSignal.timeout(12000)});
+  }
+  if(r.status!==200||!r.body){await r.body?.cancel();return null;}
+  if(Number(r.headers.get("Content-Length")??0)>262144){await r.body.cancel();return null;}
+  const reader=r.body.getReader(),chunks=[];let size=0;
+  try{
+   while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>262144){await reader.cancel();return null;}chunks.push(value);}
+  }finally{reader.releaseLock();}
+  if(!size)return null;
+  const bytes=new Uint8Array(size);let off=0;for(const x of chunks){bytes.set(x,off);off+=x.length;}
+  const xml=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
+  if(!xml.trimStart().startsWith("<")||/<!\s*(DOCTYPE|ENTITY)/i.test(xml))return null;
+  const sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+  return {xml,sha};
+ }catch{return null;}
+}
+export function createTrackingHandler({enabled,secret,key,claim,active,finish,recovery=null,credit=null,xmlDownloadHost="",fetcher=fetch,now=()=>Date.now()}){
  return async req=>{
    if(req.method!=="POST")return json({status:"method_not_allowed"},405);
    if(!enabled||typeof secret!=="string"||!/^[A-Za-z0-9_-]{43,128}$/.test(secret)||typeof key!=="string"||!/^pk_live_[A-Za-z0-9_-]+$/.test(key))return json({status:"locked"},503);
@@ -40,7 +68,7 @@ export function createTrackingHandler({enabled,secret,key,claim,active,finish,re
      try{
        const j=await credit.claim();
        if(j===null)return json({status:"idle"});
-       if(!j||!Number.isSafeInteger(j.company_id)||j.company_id<=0||!uuid(j.draft_id)||!uuid(j.lease_token)||!pref(j.taxpayer_id,"txpay_")||!pref(j.grant_id,"tgr_")||!["submitting","uncertain","accepted"].includes(j.status)||!new RegExp("^erp-credit-"+j.draft_id+"-[a-f0-9]{64}$").test(j.idempotency_key??"")||!Number.isFinite(Date.parse(j.lease_until))||Date.parse(j.lease_until)<=now()+40000||await credit.active(j)!==true)return json({status:"lease_unconfirmed"},409);
+       if(!j||!Number.isSafeInteger(j.company_id)||j.company_id<=0||!uuid(j.draft_id)||!uuid(j.lease_token)||!pref(j.taxpayer_id,"txpay_")||!pref(j.grant_id,"tgr_")||!["submitting","uncertain","accepted"].includes(j.status)||!new RegExp("^erp-credit-"+j.draft_id+"-[a-f0-9]{64}$").test(j.idempotency_key??"")||!Number.isFinite(Date.parse(j.lease_until))||Date.parse(j.lease_until)<=now()+75000||await credit.active(j)!==true)return json({status:"lease_unconfirmed"},409);
        const headers={Authorization:"Api-Key "+key,"x-ae-taxpayer-id":j.taxpayer_id,"x-ae-grant-id":j.grant_id,Accept:"application/json"};
        const get=async(path,h)=>{
          try{
@@ -57,7 +85,12 @@ export function createTrackingHandler({enabled,secret,key,claim,active,finish,re
          const b=receipt.body;doc=b&&b.success!==false&&pref(b.document_id,"inv_")&&((receipt.http===202&&b.status==="queued")||(receipt.http===200&&["delivered","failed"].includes(b.status)))?b.document_id:null;
        }
        if(pref(doc,"inv_")&&await credit.active(j)===true)document=await get("/invoices/"+encodeURIComponent(doc),headers);
-       const saved=await credit.finish(j,receipt,document,Math.max(receipt.retry??0,document.retry??0));
+       let evidence=null;
+       const detail=document.body?.document??document.body?.invoice??document.body?.data??document.body;
+       if(document.http===200&&detail?.document_id===doc&&detail?.invoice_type_code==="381"&&detail?.delivery_status==="delivered_confirmed"&&detail?.tdd_status==="reported"&&await credit.active(j)===true&&Date.parse(j.lease_until)>now()+30000){
+         evidence=await creditXml(fetcher,doc,headers,xmlDownloadHost);
+       }
+       const saved=await credit.finish(j,receipt,document,Math.max(receipt.retry??0,document.retry??0),evidence);
        return ["observed","unconfirmed","lease_lost","authorization_changed"].includes(saved?.status)?json({status:saved.status}):json({status:"completion_unconfirmed"},503);
      }catch{return json({status:"worker_unavailable"},503);}
    }

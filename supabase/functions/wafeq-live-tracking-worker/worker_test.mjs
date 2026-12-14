@@ -47,3 +47,23 @@ test("credit job recovers only by receipt and document GET",async()=>{
  const res=await h(new Request("https://example.com",{method:"POST",headers:{"x-erp-tracking-secret":secret,"x-erp-worker-kind":"credit"},body:"{}"}));
  assert.deepEqual(await res.json(),{status:"observed"});assert.equal(calls.length,2);assert.ok(calls.every(x=>x.opts.method==="GET"));assert.equal(calls[0].opts.headers["Idempotency-Key"],j.idempotency_key);assert.ok(calls[1].url.endsWith("/invoices/inv_credit"));
 });
+
+test("reported credit retrieves XML on a configured redirect without forwarding secrets",async()=>{
+ const j={...job,draft_id:id,status:"accepted",document_id:"inv_credit",idempotency_key:"erp-credit-"+id+"-"+"a".repeat(64)},calls=[];
+ const {h}=setup({xmlDownloadHost:"files.example.com",credit:{claim:async()=>j,active:async()=>true,finish:async(_j,_r,d,_retry,e)=>{assert.equal(d.http,200);assert.equal(e.xml,"<CreditNote/>");assert.match(e.sha,/^[a-f0-9]{64}$/);return {status:"observed"};}},fetcher:async(url,opts)=>{
+  calls.push({url,opts});
+  if(url.endsWith("/xml"))return new Response(null,{status:302,headers:{Location:"https://files.example.com/credit.xml"}});
+  if(url==="https://files.example.com/credit.xml")return new Response("<CreditNote/>");
+  return new Response(JSON.stringify({document_id:"inv_credit",invoice_type_code:"381",delivery_status:"delivered_confirmed",tdd_status:"reported"}));
+ }});
+ const r=await h(new Request("https://example.com",{method:"POST",headers:{"x-erp-tracking-secret":secret,"x-erp-worker-kind":"credit"},body:"{}"}));
+ assert.equal(r.status,200);assert.equal(calls.length,3);assert.equal(calls[2].opts.headers.Authorization,undefined);assert.equal(calls[2].opts.headers["x-ae-grant-id"],undefined);assert.ok(calls.every(x=>x.opts.method==="GET"));
+});
+test("unapproved XML redirect or unsafe XML never becomes evidence",async()=>{
+ const j={...job,draft_id:id,status:"accepted",document_id:"inv_credit",idempotency_key:"erp-credit-"+id+"-"+"a".repeat(64)};
+ for(const xmlReply of [()=>new Response(null,{status:302,headers:{Location:"https://other.example.com/file.xml"}}),()=>new Response("<!DOCTYPE x><CreditNote/>")]){
+  const {h}=setup({credit:{claim:async()=>j,active:async()=>true,finish:async(_j,_r,_d,_retry,e)=>{assert.equal(e,null);return {status:"observed"};}},fetcher:async(url)=>url.endsWith("/xml")?xmlReply():new Response(JSON.stringify({document_id:"inv_credit",invoice_type_code:"381",delivery_status:"delivered_confirmed",tdd_status:"reported"}))});
+  const r=await h(new Request("https://example.com",{method:"POST",headers:{"x-erp-tracking-secret":secret,"x-erp-worker-kind":"credit"},body:"{}"}));
+  assert.equal(r.status,200);
+ }
+});

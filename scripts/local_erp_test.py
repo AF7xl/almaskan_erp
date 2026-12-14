@@ -591,3 +591,8 @@ print('EINVOICE_CREDIT_WORKFLOW_LOAD_LOCK_PASS')
 assert rest('erp_einvoice_credit_issuances',admin=True,query='select=draft_id,status')==[]
 deny(lambda:rest('erp_einvoice_credit_issuances',admin=True,query='select=payload'))
 print('EINVOICE_CREDIT_STATUS_SAFE_COLUMNS_PASS')
+
+deny(lambda:rest('erp_einvoice_credit_xml_evidence',admin=True,query='select=xml_text'))
+deny(lambda:rest('erp_einvoice_credit_xml_evidence',token=a,query='select=observation_id'))
+deny(lambda:request('/rest/v1/rpc/erp_record_credit_xml','POST',{'p_company':1,'p_draft':review_draft['id'],'p_xml':'<CreditNote/>','p_sha':'0'*64},admin=True))
+print('EINVOICE_CREDIT_XML_EVIDENCE_ACL_PASS')
