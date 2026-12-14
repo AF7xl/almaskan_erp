@@ -222,6 +222,8 @@ begin
  end;
  insert into public.erp_einvoice_credit_reviews(draft_id,reviewed_by,reason_code,evidence_reference,expires_at) values(credit_id,independent_reviewer,'DL8.61.1.C','CI correction evidence',clock_timestamp()+interval '1 day');
  credit_number:=public.erp_credit_reserve_number(1,reviewer,credit_id);
+ outcome:=public.erp_credit_load_candidate(1,reviewer,credit_id);
+ if outcome#>>'{plan,id}' is distinct from credit_id::text or outcome#>>'{original,id}' is distinct from rid::text or outcome#>>'{review,credit_note_number}' is distinct from credit_number->>'credit_note_number' or public.erp_credit_load_candidate(2,reviewer,credit_id) is not null then raise exception 'Credit loader scope mismatch';end if;
  if credit_number->>'status' is distinct from 'number_reserved' or credit_number is distinct from public.erp_credit_reserve_number(1,reviewer,credit_id) then raise exception 'Credit numbering not idempotent'; end if;
  credit_payload:=jsonb_build_object('credit_note_number',credit_number->>'credit_note_number','issue_date',credit_number->>'issue_date','source_id',credit_id::text,'currency','AED','previous_invoice_source','ap','previous_document_id','inv_ci_fixture','credit_note_reason_code','DL8.61.1.C','customer',body::jsonb->'customer','line_items',jsonb_build_array(jsonb_build_object('description',credit_first->>'reason','quantity',1,'unit_code','E48','unit_price',1000,'tax_category','S','tax_percent',5)))::text;
  credit_response:=jsonb_build_object('valid',true,'invoice_id',credit_number->>'credit_note_number','invoice_type_code','381','profile_execution_id','00000000','effective_recipient_id','0235:1990000002','route','delivery','errors','[]'::jsonb,'warnings','[]'::jsonb);

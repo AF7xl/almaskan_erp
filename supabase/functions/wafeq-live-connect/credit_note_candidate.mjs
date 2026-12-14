@@ -39,7 +39,7 @@ export function createCreditValidation({key,releaseGate,resolveGrant,fetcher=fet
    const raw=await r.text();if(raw.length>262144)return reject("provider_validation_unavailable");
    const d=obj(JSON.parse(raw));
    if(!d||d.valid!==true||d.invoice_id!==built.credit_note_number||d.invoice_type_code!=="381"||d.profile_execution_id!=="00000000"||d.effective_recipient_id!==built.recipient||d.route!=="delivery"||!Array.isArray(d.errors)||d.errors.length||!Array.isArray(d.warnings)||d.warnings.length)return reject("credit_validation_unconfirmed");
-   return {status:"validated_candidate",payload_sha256:built.payload_sha256,send_enabled:false};
+   return {status:"validated_candidate",payload_sha256:built.payload_sha256,response:{valid:true,invoice_id:d.invoice_id,invoice_type_code:"381",profile_execution_id:"00000000",effective_recipient_id:d.effective_recipient_id,route:"delivery",errors:[],warnings:[]},send_enabled:false};
   }catch{return reject("credit_validation_unavailable");}
  };
 }

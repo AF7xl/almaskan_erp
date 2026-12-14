@@ -584,3 +584,6 @@ print('EINVOICE_CREDIT_POSTING_LOCK_PASS')
 deny(lambda:rest('erp_einvoice_credit_check_jobs',admin=True))
 deny(lambda:request('/rest/v1/rpc/erp_claim_credit_check','POST',{},admin=True))
 print('EINVOICE_CREDIT_WORKER_LOCK_PASS')
+
+deny(lambda:request('/rest/v1/rpc/erp_credit_load_candidate','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id']},admin=True))
+print('EINVOICE_CREDIT_WORKFLOW_LOAD_LOCK_PASS')

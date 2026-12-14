@@ -1,6 +1,7 @@
 import {scopesForMode,validLiveKey,expectedTin,readLiveAuthorization} from "./live_identity.mjs";
 import {compareRegisteredSeller,readReachability,checkLocalArchive} from "./live_preflight.mjs";
 import {createLiveWorkflow} from "./live_workflow.mjs";
+import {createCreditWorkflow} from "./credit_workflow.mjs";
 const AUTH="https://einvoicing.wafeq.com/oauth/authorize",TOKEN="https://einvoicing.wafeq.com/oauth/token";
 const TABLE="erp_wafeq_live_connections",base=Deno.env.get("SUPABASE_URL")??"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
 const clientId=Deno.env.get("WAFEQ_LIVE_CLIENT_ID")??"",clientSecret=Deno.env.get("WAFEQ_LIVE_CLIENT_SECRET")??"",key=Deno.env.get("WAFEQ_LIVE_API_KEY")??"";
@@ -111,10 +112,56 @@ Deno.serve(async req=>{
     if(req.method==="GET")return await handleCallback(req);
     if(req.method!=="POST")return json({error:"Method not allowed"},405);
     const user=await caller(req);if(!user)return json({error:"Authentication required"},401);
-    const raw=await req.text();if(raw.length>512)return json({error:"Invalid request"},400);
+    const raw=await req.text();if(new TextEncoder().encode(raw).length>8192)return json({error:"Invalid request"},400);
     const d=JSON.parse(raw),company=d.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions","list_credit_workspace","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions","list_credit_workspace","plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+    if(["plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit"].includes(d.action)){
+      // Every mutation remains behind independent environment and database locks.
+      if(!outgoingConfigured||Deno.env.get("WAFEQ_LIVE_SUBMISSION_ENABLED")!=="true"||Deno.env.get("WAFEQ_LIVE_CREDIT_ENABLED")!=="true")return json({status:"blocked",reason:"credit_release_locked"});
+      const rpc=async(name:string,args:Record<string,unknown>)=>{
+        const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
+        if(!r.ok){await r.body?.cancel();throw Error("credit storage unavailable");}
+        return await r.json();
+      };
+      try{
+        if(await rpc("erp_live_credit_draft_enabled",{})!==true)return json({status:"blocked",reason:"credit_release_locked"});
+        if(d.action==="plan_credit"){
+          if(!validUuid(d.original_submission_id)||!validUuid(d.request_id)||!Number.isSafeInteger(d.net_fils)||d.net_fils<=0||typeof d.reason!=="string"||d.reason.length>800)return json({error:"Invalid credit request"},400);
+          const r=await rpc("erp_prepare_live_credit_draft",{p_company:company,p_user:user,p_original:d.original_submission_id,p_request:d.request_id,p_net:d.net_fils,p_reason:d.reason});
+          if(r?.company_id!==company||!await activeAccess(user,company))return json({error:"Credit plan unavailable"},403);
+          return json({status:r.status,draft_id:r.id,net_fils:r.net_fils,vat_fils:r.vat_fils,total_fils:r.total_fils,financial_posted:false,company_id:company,environment:"live"});
+        }
+        if(!validUuid(d.draft_id))return json({error:"Invalid draft"},400);
+        if(d.action==="abandon_credit"){
+          if(typeof d.reason!=="string"||d.reason.length>800)return json({error:"Invalid reason"},400);
+          const r=await rpc("erp_abandon_live_credit_draft",{p_company:company,p_user:user,p_draft:d.draft_id,p_reason:d.reason});
+          return json({status:r?.status,draft_id:d.draft_id,company_id:company,environment:"live",financial_posted:false});
+        }
+        if(await rpc("erp_live_credit_issue_enabled",{})!==true||await rpc("erp_live_submission_release_enabled",{})!==true)return json({status:"blocked",reason:"credit_release_locked"});
+        if(d.action==="post_credit"){
+          if(d.confirmed!==true||!validUuid(d.observation_id)||Deno.env.get("WAFEQ_LIVE_CREDIT_POSTING_ENABLED")!=="true"||await rpc("erp_live_credit_posting_enabled",{})!==true)return json({status:"blocked",reason:"credit_posting_locked"});
+          const r=await rpc("erp_post_einvoice_credit",{p_company:company,p_user:user,p_draft:d.draft_id,p_observation:d.observation_id});
+          return json({status:r?.status,draft_id:d.draft_id,company_id:company,environment:"live",financial_posted:r?.status==="posted"});
+        }
+        const resolveGrant=async(record:any)=>{
+          if(record.company_id!==company||!await activeAccess(user,company))return null;
+          const [g,identity]=await Promise.all([rowFor(company),companyIdentity(company)]);
+          if(!g||g.status!=="authorized"||g.requested_mode!=="outgoing"||g.tin!==identity.tin)return null;
+          return {active:true,environment:"live",company_id:company,connection_attempt_id:g.attempt_id,taxpayer_id:g.taxpayer_id,grant_id:g.grant_id,scopes:g.approved_scopes};
+        };
+        const verifyFresh=async(_scope:any,original:any)=>{
+          if(await rpc("erp_credit_review_current",{p_company:company,p_user:user,p_draft:d.draft_id})!==true)return false;
+          const g=await rowFor(company);
+          if(!g||g.attempt_id!==original.connection_attempt_id||g.grant_id!==original.grant_id||g.taxpayer_id!==original.taxpayer_id)return false;
+          const checked=await (await checkDraft(req,user,company,g,original.draft_id)).json();
+          return checked.status==="identity_checks_matched"&&checked.seller_status==="matched"&&checked.buyer_status==="reachable"&&await rpc("erp_credit_review_current",{p_company:company,p_user:user,p_draft:d.draft_id})===true;
+        };
+        const flow=createCreditWorkflow({rpc,key,resolveGrant,verifyFresh});
+        const result=d.action==="prepare_credit"?await flow.prepare({company,user},d.draft_id):await flow.confirm({company,user},{confirmed:d.confirmed,draft_id:d.draft_id,payload_sha256:d.payload_sha256});
+        return Response.json({...result,company_id:company,environment:"live",financial_posted:false},{headers:cors});
+      }catch{return json({status:"blocked",reason:"credit_operation_unavailable"});}
+    }
     if(d.action==="list_credit_workspace"){
       const response=await fetch(base+"/rest/v1/rpc/erp_list_einvoice_credit_workspace",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
       if(!response.ok){await response.body?.cancel();return json({error:"Credit workspace unavailable"},503);}
