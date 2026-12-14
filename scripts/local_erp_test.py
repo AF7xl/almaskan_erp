@@ -547,3 +547,14 @@ gate_invoice=insert("erp_invoices",{"company_id":1,"project_id":project["id"],"q
 gate_invoice=patch("erp_invoices",gate_invoice["id"],{"status":"issued"},a)
 assert gate_invoice["prior_net_fils"]==0 and gate_invoice["net_fils"]==300000 and gate_invoice["vat_fils"]==15000
 print("EINVOICE_INDEPENDENT_GATE_FIXTURE_CREATED")
+
+# Credit note planning remains private and release locked.
+for token in [a,b]:
+    deny(lambda:rest('erp_einvoice_credit_drafts',token=token))
+deny(lambda:rest('erp_einvoice_credit_drafts',admin=True))
+deny(lambda:rest('erp_einvoice_credit_drafts','POST',{},admin=True))
+credit_args={'p_company':1,'p_user':review_user,'p_original':review_draft['id'],'p_request':review_draft['id'],'p_net':100,'p_reason':'Synthetic request'}
+for token in [a,b]:
+    deny(lambda:request('/rest/v1/rpc/erp_prepare_live_credit_draft','POST',credit_args,token=token))
+deny(lambda:request('/rest/v1/rpc/erp_prepare_live_credit_draft','POST',credit_args,admin=True))
+print('EINVOICE_CREDIT_DRAFT_ACL_PASS')

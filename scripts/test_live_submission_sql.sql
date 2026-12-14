@@ -12,6 +12,7 @@ begin
  end;
 end $$;
 -- Simulate a future release exclusively within this isolated test transaction.
+create or replace function public.erp_live_credit_draft_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $select true$;
 create or replace function public.erp_live_submission_release_enabled()
 returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 do $$
@@ -23,6 +24,7 @@ declare
  reviewer uuid; independent_reviewer uuid; foreign_reviewer uuid;
  body text; fingerprint text; response jsonb; ev jsonb; claimed jsonb;
  leased jsonb; token uuid; replacement_token uuid; observation jsonb; outcome jsonb;
+ credit_request uuid:=gen_random_uuid(); credit_first jsonb; credit_second jsonb; credit_amount jsonb;
 begin
  -- Use only the synthetic invoice already provisioned by local_erp_test.py.
  select x.* into strict original from public.erp_einvoice_local_drafts x join public.erp_einvoice_local_reviews r on r.draft_id=x.id where x.company_id=1;
@@ -158,6 +160,41 @@ begin
  if outcome->>'status' is distinct from 'lease_lost' then raise exception 'Wrong lease accepted'; end if;
  outcome:=public.erp_live_finish_tracking(1,rid,token,200,observation);
  if outcome->>'status' is distinct from 'observed' or outcome->>'delay_seconds' is distinct from '86400' then raise exception 'Valid observation rejected: %',outcome; end if;
+ -- Milestone 15: local planning only. No financial ledger entries.
+ credit_amount:=public.erp_credit_amounts(20,1,0,0,10);
+ if credit_amount->>'vat_fils' is distinct from '1' or public.erp_credit_amounts(20,1,10,1,10)->>'vat_fils' is distinct from '0' then raise exception 'Cumulative VAT rounding mismatch'; end if;
+ credit_first:=public.erp_prepare_live_credit_draft(1,reviewer,rid,credit_request,100000,'Synthetic agreed reduction');
+ if credit_first->>'net_fils' is distinct from '100000' or credit_first->>'vat_fils' is distinct from '5000' or credit_first->>'total_fils' is distinct from '105000' or credit_first->>'send_enabled' is distinct from 'false' or credit_first->>'financial_posted' is distinct from 'false' then raise exception 'Partial credit plan incorrect: %',credit_first; end if;
+ if public.erp_prepare_live_credit_draft(1,reviewer,rid,credit_request,100000,'Synthetic agreed reduction') is distinct from credit_first then raise exception 'Credit request not idempotent'; end if;
+ begin
+   perform public.erp_prepare_live_credit_draft(1,reviewer,rid,credit_request,100001,'Synthetic agreed reduction');
+   raise exception 'Changed credit request accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ begin
+   perform public.erp_prepare_live_credit_draft(1,reviewer,rid,gen_random_uuid(),200001,'Synthetic excessive credit');
+   raise exception 'Excessive credit accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ begin
+   perform public.erp_prepare_live_credit_draft(2,foreign_reviewer,rid,gen_random_uuid(),100,'Synthetic foreign credit');
+   raise exception 'Foreign credit accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ credit_second:=public.erp_prepare_live_credit_draft(1,reviewer,rid,gen_random_uuid(),200000,'Synthetic remaining credit');
+ if credit_second->>'remaining_net_fils' is distinct from '0' or credit_second->>'remaining_vat_fils' is distinct from '0' or credit_second->>'vat_fils' is distinct from '10000' then raise exception 'Full remaining credit incorrect'; end if;
+ begin
+   perform public.erp_prepare_live_credit_draft(1,reviewer,rid,gen_random_uuid(),1,'Synthetic duplicate full credit');
+   raise exception 'Over-credit after full planned reversal accepted';
+ exception when invalid_parameter_value then null;
+ end;
+ begin
+   update public.erp_einvoice_credit_drafts set reason='Changed evidence' where id=(credit_first->>'id')::uuid;
+   raise exception 'Credit draft mutated';
+ exception when invalid_parameter_value then null;
+ end;
+ if (select count(*) from public.erp_einvoice_credit_drafts where original_submission_id=rid)<>2 or exists(select 1 from public.erp_invoice_credits where invoice_id=i.id) then raise exception 'Credit planning affected accounting or duplicate prevention'; end if;
+ raise notice 'EINVOICE_CREDIT_PLANNING_SQL_PASS';
  update public.erp_einvoice_live_tracking_jobs set next_check_at=clock_timestamp()-interval '1 second' where submission_id=rid;
  leased:=public.erp_live_claim_tracking(1); token:=(leased#>>'{lease,lease_token}')::uuid;
  outcome:=public.erp_live_finish_tracking(1,rid,token,200,observation||'{"source_id":"foreign"}'::jsonb);
@@ -187,5 +224,5 @@ end $$;
 rollback;
 do $$
 begin
- if public.erp_live_submission_release_enabled() or exists(select 1 from public.erp_einvoice_live_submissions) or exists(select 1 from public.erp_einvoice_live_validations) then raise exception 'Fixture did not roll back'; end if;
+ if public.erp_live_credit_draft_enabled() or exists(select 1 from public.erp_einvoice_credit_drafts) or public.erp_live_submission_release_enabled() or exists(select 1 from public.erp_einvoice_live_submissions) or exists(select 1 from public.erp_einvoice_live_validations) then raise exception 'Fixture did not roll back'; end if;
 end $$;
