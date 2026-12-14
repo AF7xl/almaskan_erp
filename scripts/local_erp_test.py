@@ -408,3 +408,15 @@ deny(lambda:request(profile_rpc,"POST",company_payload,token=b))
 assert request(profile_rpc,"POST",company_payload,token=a)["revision"]==company_party["revision"]+1
 assert rest("erp_einvoice_company_profiles",token=a,query="company_id=eq.1")[0]["billing_email"]=="company@example.com"
 print("UNIFIED_BUSINESS_PROFILE_ATOMIC_SECURITY_PASS")
+
+# Actual draft evidence and synthetic submission registers are inaccessible
+# directly to ordinary clients. Service role may not alter/delete evidence.
+for table in ["erp_einvoice_local_drafts","erp_wafeq_erp_test"]:
+    deny(lambda:rest(table,token=a))
+    deny(lambda:rest(table,token=b))
+    assert isinstance(rest(table,admin=True),list)
+deny(lambda:rest("erp_einvoice_local_drafts","PATCH",{"evidence":{}},admin=True,query="company_id=eq.1"))
+deny(lambda:rest("erp_einvoice_local_drafts","DELETE",admin=True,query="company_id=eq.1"))
+deny(lambda:rest("erp_wafeq_erp_test","PATCH",{"payload":"changed"},admin=True,query="company_id=eq.1"))
+deny(lambda:rest("erp_wafeq_erp_test","DELETE",admin=True,query="company_id=eq.1"))
+print("EINVOICE_DRAFT_AND_SYNTHETIC_REGISTER_ACL_PASS")

@@ -16,6 +16,7 @@ Future<Map<String,dynamic>> loadEInvoiceDraft(int companyId,String invoiceId,Map
   return Map<String,dynamic>.from(result.data as Map);
 }
 const _messages={
+  'draft_save_unconfirmed':'Draft storage could not be confirmed. Recheck the saved invoice and retry.',
   'invalid_due_date':'Choose a valid payment due date on or after the invoice date.',
   'confirm_preparation':'Confirm the customer details, billing history and tax treatment.',
   'select_billing_stage':'Select the billing stage.',
@@ -239,7 +240,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       const Divider(height:24),
       const Text('3. Prepare electronic invoice draft',style:TextStyle(fontWeight:FontWeight.bold)),
       const SizedBox(height:8),
-      const Text('The server rechecks the saved invoice and selected history. No data is sent to Wafeq.'),
+      const Text('The server rechecks the saved invoice and selected history, then stores an immutable local draft. No data is sent to Wafeq.'),
       const SizedBox(height:8),
       if(draftMissing.isNotEmpty)...[
         Container(
@@ -258,6 +259,10 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
         const SizedBox(height:12),
         if(completed)...[
           const Text('Structured draft prepared — not approved for sending',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold)),
+          if(draft['archive_status']=='saved_locally')...[
+            const Text('Saved securely in local draft history.',style:TextStyle(fontWeight:FontWeight.w700)),
+            SelectableText('Draft ID: ${draft['archive_id']}'),
+          ],
           Text('Earlier billing: ${_money(draft['draft_prior_net_fils'])} • Remaining: ${_money(draft['draft_remaining_fils'])}'),
           Text('Invoice total: ${_money(draft['total_fils'])}'),
           ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('View structured invoice data'),children:[SelectableText(const JsonEncoder.withIndent('  ').convert(draft['draft']))]),

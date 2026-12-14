@@ -24,6 +24,41 @@ class WafeqSandboxController extends ChangeNotifier {
   Map<String,dynamic>? fixtureResult;
   Map<String,dynamic>? contract;
   String? contractMessage;
+  Map<String,dynamic>? erpTest;
+  String? erpTestMessage;
+  bool get canPrepareErpTest=>canValidateFixtures&&erpTest==null;
+  bool get canSendErpTest=>canValidateFixtures&&erpTest?['status']=='validated';
+  bool get canTrackErpTest=>canValidateFixtures&&erpTest?['status']=='accepted';
+  void readErpTest(Object? value){erpTest=value is Map?Map<String,dynamic>.from(value):null;}
+  Future<void> runErpTest(String action) async{
+    if(_disposed||!(action=='prepare_erp_test'?canPrepareErpTest:action=='send_erp_test'?canSendErpTest:action=='track_erp_test'&&canTrackErpTest))return;
+    busy=true;erpTestMessage=null;_changed();
+    try{
+      final result=await call(companyId,action);
+      if(!_disposed){
+        if(result['erp_test'] is Map)readErpTest(result['erp_test']);
+        final outcome=result['operation_status'];
+        if(action=='send_erp_test'&&result['erp_test'] is! Map&&outcome!='permission_required'&&outcome!='setup_required'){
+          erpTest={...?erpTest,'status':'needs_review'};
+        }
+        erpTestMessage=switch(outcome){
+          'prepared'=>'Fictional ERP draft validated and saved.',
+          'already_prepared'=>'Existing test document retained.',
+          'accepted'=>'Sandbox document accepted. Check delivery and amounts.',
+          'tracked'=>'Provider observations refreshed.',
+          'validation_failed'=>'Sandbox validation failed. No document submitted (HTTP ${result['http_status']??'unknown'}).',
+          'tracking_unavailable'=>'Provider status could not be verified. Refresh or retry tracking only.',
+          'permission_required'=>'Refresh sandbox authorization.',
+          'setup_required'=>'Sandbox API key setup required.',
+          _=>'Review required. Refresh connection; do not repeat an uncertain submission.',
+        };
+      }
+    }catch(_){if(!_disposed){
+      if(action=='send_erp_test'){erpTest={...?erpTest,'status':'needs_review'};}
+      erpTestMessage='Outcome unknown. Refresh connection before taking any action.';
+    }}
+    finally{if(!_disposed){busy=false;_changed();}}
+  }
   String? get nextContract=>contract?['next_stage']?.toString();
   bool get canPrepareContract=>canValidateFixtures&&contract?['state']=='not_prepared';
   bool get canSendContract=>canValidateFixtures&&const ['advance','progress','final'].contains(nextContract);
@@ -111,10 +146,10 @@ class WafeqSandboxController extends ChangeNotifier {
   void _changed(){if(!_disposed)notifyListeners();}
   Future<void> refresh() async{
     if(busy||_disposed)return;
-    busy=true;message=null;apiStatus=null;checkedAt=null;validation=null;sample=null;sampleMessage=null;fixtureResult=null;contract=null;contractMessage=null;_changed();
+    busy=true;message=null;apiStatus=null;checkedAt=null;validation=null;sample=null;sampleMessage=null;fixtureResult=null;contract=null;contractMessage=null;erpTest=null;erpTestMessage=null;_changed();
     try{
       final result=await call(companyId,'status');
-      if(!_disposed){status=result;readSample(result['sample']);readContract(result['contract']);}
+      if(!_disposed){status=result;readSample(result['sample']);readContract(result['contract']);readErpTest(result['erp_test']);}
     }catch(_){if(!_disposed){status=null;message='Unable to verify sandbox connection. Retry.';}}
     finally{if(!_disposed){busy=false;_changed();}}
   }
@@ -445,7 +480,63 @@ class WafeqPercentageValidation extends StatelessWidget{
       ]),
       if(controller.busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
       if(controller.contractMessage!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(controller.contractMessage!)),
+      const Divider(height:32),
+      WafeqGuidedErpTest(controller:controller),
 
     ])));
+  }
+}
+
+class WafeqGuidedErpTest extends StatelessWidget{
+  const WafeqGuidedErpTest({super.key,required this.controller});
+  final WafeqSandboxController controller;
+  String amount(Object? value)=>value is int?'AED ${(value/100).toStringAsFixed(2)}':'—';
+  @override
+  Widget build(BuildContext context){
+    final s=controller.erpTest;
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('ERP-generated sandbox test',style:Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height:8),
+      const Text('One separate fictional invoice using the same guided draft engine as actual ERP invoices. It does not use real company, customer or invoice details.'),
+      const SizedBox(height:8),
+      const Text('Taxable: AED 1,234.57 • VAT: AED 61.73 • Total: AED 1,296.30'),
+      const SizedBox(height:12),
+      if(s==null)
+        FilledButton.icon(onPressed:controller.canPrepareErpTest?()=>controller.runErpTest('prepare_erp_test'):null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Validate ERP test invoice'))
+      else...[
+        Text(switch(s['status']){
+          'validated'=>'Validated — ready for sandbox submission',
+          'submitting'=>'Submission reserved — do not resend',
+          'accepted'=>'Accepted by Wafeq sandbox',
+          'connection_changed'=>'Test belongs to another authorization',
+          _=>'Review required — do not resend',
+        },style:const TextStyle(fontWeight:FontWeight.bold)),
+        if(s['invoice_number']!=null)SelectableText('${s['invoice_number']}'),
+        if(s['document_id']!=null)SelectableText('Provider document: ${s['document_id']}'),
+        if(s['submission_status']!=null)Text('Initial submission: ${s['submission_status']}'),
+        if(s['provider_document_status']!=null)Text('Provider status: ${s['provider_document_status']}'),
+        if(s['delivery_status']!=null)Text('Simulated delivery: ${s['delivery_status']}'),
+        if(s['sandbox_tax_response']!=null)Text('Simulated tax response: ${s['sandbox_tax_response']}'),
+        if(s['observed_total_fils']!=null)Text('Wafeq total: ${amount(s['observed_total_fils'])}'),
+        if(s['status']=='accepted')Text(switch(s['amount_status']){
+          'total_matched'=>'Grand total matched. Independent XML checks still required.',
+          'mismatch'=>'AMOUNT MISMATCH — stop and review.',
+          _=>'Grand total not independently verified.',
+        },style:TextStyle(fontWeight:FontWeight.bold,color:s['amount_status']=='total_matched'?const Color(0xFF167548):const Color(0xFF996000))),
+        const SizedBox(height:8),
+        Wrap(spacing:12,runSpacing:8,children:[
+          if(s['status']=='validated')FilledButton.icon(onPressed:controller.canSendErpTest?() async{
+            final confirmed=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:const Text('Submit fictional ERP test invoice?'),content:const Text('Send only the dedicated AED 1,296.30 synthetic invoice to Wafeq sandbox. Actual invoice drafts cannot be sent. This test can be submitted only once.'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Confirm sandbox submission'))]));
+            if(confirmed==true){await controller.runErpTest('send_erp_test');}
+          }:null,icon:const Icon(Icons.send_outlined),label:const Text('Submit ERP test invoice')),
+          if(s['status']=='accepted')OutlinedButton.icon(onPressed:controller.canTrackErpTest?()=>controller.runErpTest('track_erp_test'):null,icon:const Icon(Icons.refresh),label:const Text('Check ERP test delivery & total')),
+        ]),
+      ],
+      const SizedBox(height:8),
+      OutlinedButton(onPressed:controller.busy?null:controller.refresh,child:const Text('Reload ERP test status')),
+      if(controller.erpTestMessage!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(controller.erpTestMessage!)),
+      const SizedBox(height:8),
+      const Text('Sandbox only. No real FTA reporting or customer delivery.'),
+    ]);
   }
 }
