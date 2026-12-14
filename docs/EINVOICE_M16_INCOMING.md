@@ -4,3 +4,6 @@ Release-locked normalized inbox and immutable review. Separate inbound grant exp
 
 ## Customer interface
 Incoming tab now uses a scoped read-only register with supplier search, review states, detail dialog, amounts, duplicate warnings and gated review controls. UI does not display fake records; live operations stay disabled. No posting or VAT claim from review. Project assignment and duplicate resolution remain later steps.
+
+## Bounded inbound retrieval
+Private grant loader and XML parser support read-only GET discovery of up to five documents per page. Exact buyer/seller, type 380, original number, totals, standard rate, AED currency and summed line arithmetic must reconcile to received-document metadata; raw XML is archived in immutable normalized evidence. Unrecognized metadata, missing/unsupported XML, special tax cases, prepayments and adjustments fail closed. The documented event metadata is the candidate response contract; actual list/detail envelopes require authorized pilot verification. No real requests, inbound consent, scheduler or posting. Manual page action remains release-locked. References: https://wafeq-e-invoicing-asp.readme.io/docs/webhooks and https://wafeq-e-invoicing-asp.readme.io/reference/download_invoice_xml_api_v1_invoices__invoice_id__xml_get .

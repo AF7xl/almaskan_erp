@@ -608,3 +608,7 @@ deny(lambda:rest('erp_incoming_grants',admin=True))
 deny(lambda:rest('erp_incoming_documents','POST',{},admin=True))
 deny(lambda:request('/rest/v1/rpc/erp_incoming_ingest','POST',{'p_company':1,'p_user':review_user,'p_attempt':review_draft['id'],'p_evidence':{}},admin=True))
 print('EINVOICE_INCOMING_ACL_PASS')
+
+deny(lambda:request('/rest/v1/rpc/erp_incoming_load_grant','POST',{'p_company':1,'p_user':review_user},admin=True))
+deny(lambda:request('/rest/v1/rpc/erp_incoming_ingest_xml','POST',{'p_company':1,'p_user':review_user,'p_attempt':review_draft['id'],'p_meta':{},'p_xml':'<Invoice/>'},admin=True))
+print('EINVOICE_INCOMING_XML_ACL_PASS')

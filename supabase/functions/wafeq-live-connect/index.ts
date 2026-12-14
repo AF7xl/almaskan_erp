@@ -2,6 +2,7 @@ import {scopesForMode,validLiveKey,expectedTin,readLiveAuthorization} from "./li
 import {compareRegisteredSeller,readReachability,checkLocalArchive} from "./live_preflight.mjs";
 import {createLiveWorkflow} from "./live_workflow.mjs";
 import {createCreditWorkflow} from "./credit_workflow.mjs";
+import {createIncomingReader} from "./incoming_reader.mjs";
 const AUTH="https://einvoicing.wafeq.com/oauth/authorize",TOKEN="https://einvoicing.wafeq.com/oauth/token";
 const TABLE="erp_wafeq_live_connections",base=Deno.env.get("SUPABASE_URL")??"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
 const clientId=Deno.env.get("WAFEQ_LIVE_CLIENT_ID")??"",clientSecret=Deno.env.get("WAFEQ_LIVE_CLIENT_SECRET")??"",key=Deno.env.get("WAFEQ_LIVE_API_KEY")??"";
@@ -114,7 +115,7 @@ Deno.serve(async req=>{
     const user=await caller(req);if(!user)return json({error:"Authentication required"},401);
     const raw=await req.text();if(new TextEncoder().encode(raw).length>8192)return json({error:"Invalid request"},400);
     const d=JSON.parse(raw),company=d.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions","list_credit_workspace","list_incoming_workspace","review_incoming","export_credit_document","plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions","list_credit_workspace","list_incoming_workspace","sync_incoming_page","review_incoming","export_credit_document","plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     if(["plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit"].includes(d.action)){
       // Every mutation remains behind independent environment and database locks.
@@ -169,6 +170,19 @@ Deno.serve(async req=>{
       const r=await response.json();
       if(!r||r.company_id!==company||r.draft_id!==d.draft_id||r.environment!=="live"||r.status!=="verified_credit_document"||r.xml_verified!==true||r.send_enabled!==false||typeof r.xml_text!=="string"||new TextEncoder().encode(r.xml_text).length>262144||hex(await digest(r.xml_text))!==r.xml_sha256||!await activeAccess(user,company))return json({status:"blocked",reason:"verified_export_unavailable"});
       return json(r);
+    }
+    if(d.action==="sync_incoming_page"){
+      if(!configured||Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")!=="true")return json({status:"blocked",reason:"incoming_release_locked"});
+      const rpc=async(name:string,args:Record<string,unknown>)=>{
+        const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
+        if(!r.ok){await r.body?.cancel();throw Error("Incoming storage unavailable");}
+        return await r.json();
+      };
+      const read=createIncomingReader({key,approvedHost:(Deno.env.get("WAFEQ_LIVE_XML_DOWNLOAD_HOST")??"").trim().toLowerCase(),
+        loadGrant:async(s:any)=>await activeAccess(user,company)?rpc("erp_incoming_load_grant",{p_company:company,p_user:user}):null,
+        ingest:async(s:any,attempt:string,meta:any,xml:string)=>rpc("erp_incoming_ingest_xml",{p_company:company,p_user:user,p_attempt:attempt,p_meta:meta,p_xml:xml})});
+      const result=await read({company,user},d.offset??0);
+      return json({...result,company_id:company,environment:"live"});
     }
     if(d.action==="review_incoming"){
       if(Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")!=="true")return json({status:"blocked",reason:"incoming_release_locked"});

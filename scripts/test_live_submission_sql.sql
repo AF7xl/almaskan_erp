@@ -361,3 +361,21 @@ rollback;
 do $$begin
  if public.erp_incoming_release_enabled() or exists(select 1 from public.erp_incoming_documents) or exists(select 1 from public.erp_incoming_grants) then raise exception 'Incoming fixture rollback failed';end if;
 end $$;
+
+-- Synthetic parser evidence, no hosted IO.
+do $$
+declare x text; m jsonb; e jsonb;
+begin
+ x:=$xml$<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2">
+ <cbc:ID>CI-IN-XML</cbc:ID><cbc:IssueDate>2026-12-01</cbc:IssueDate><cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>AED</cbc:DocumentCurrencyCode>
+ <cac:AccountingSupplierParty><cac:Party><cbc:EndpointID schemeID="0235">1990000002</cbc:EndpointID><cac:PartyTaxScheme><cbc:CompanyID>199000000200003</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme><cac:PartyLegalEntity><cbc:RegistrationName>Fictional supplier</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>
+ <cac:AccountingCustomerParty><cac:Party><cbc:EndpointID schemeID="0235">1990000001</cbc:EndpointID><cac:PartyTaxScheme><cbc:CompanyID>199000000100003</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme></cac:Party></cac:AccountingCustomerParty>
+ <cac:TaxTotal><cbc:TaxAmount currencyID="AED">50.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="AED">1000.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="AED">50.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>5</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>
+ <cac:LegalMonetaryTotal><cbc:TaxExclusiveAmount currencyID="AED">1000.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="AED">1050.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="AED">1050.00</cbc:PayableAmount></cac:LegalMonetaryTotal>
+ <cac:InvoiceLine><cbc:InvoicedQuantity unitCode="EA">2</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="AED">1000.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Fictional goods</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>5</cbc:Percent></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="AED">500.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine></Invoice>$xml$;
+ m:='{"document_id":"inv_ci_xml","invoice_number":"CI-IN-XML","status":"received","invoice_type_code":"380","currency":"AED","seller_id":"0235:1990000002","buyer_id":"0235:1990000001","total":"1050.00"}';
+ e:=public.erp_incoming_parse_xml(x,m,'199000000100003');
+ if e->>'total_fils' is distinct from '105000' or e->>'supplier_name' is distinct from 'Fictional supplier' or e->>'xml_sha256' is distinct from encode(sha256(convert_to(x,'UTF8')),'hex') then raise exception 'Inbound XML parser failed: %',e;end if;
+ if public.erp_incoming_parse_xml(replace(x,'500.00','501.00'),m,'199000000100003') is not null or public.erp_incoming_parse_xml(x,m,'199000000300003') is not null or public.erp_incoming_parse_xml('<!DOCTYPE x>'||x,m,'199000000100003') is not null then raise exception 'Invalid incoming XML accepted';end if;
+ raise notice 'EINVOICE_INCOMING_XML_PARSE_PASS';
+end $$;
