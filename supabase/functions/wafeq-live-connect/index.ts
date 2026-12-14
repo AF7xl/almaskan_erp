@@ -112,8 +112,15 @@ Deno.serve(async req=>{
     const user=await caller(req);if(!user)return json({error:"Authentication required"},401);
     const raw=await req.text();if(raw.length>512)return json({error:"Invalid request"},400);
     const d=JSON.parse(raw),company=d.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft"].includes(d.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions"].includes(d.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+    if(d.action==="list_submissions"){
+      const response=await fetch(base+"/rest/v1/rpc/erp_list_live_submission_status",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
+      if(!response.ok){await response.body?.cancel();return json({error:"Submission register unavailable"},503);}
+      const result=await response.json();
+      if(!result||result.company_id!==company||result.environment!=="live"||result.send_enabled!==false||!Array.isArray(result.rows)||result.rows.some((r:any)=>r.company_id!==company)||!await activeAccess(user,company))return json({error:"Submission register unavailable"},403);
+      return json(result);
+    }
     const tin=await companyTin(company),row=await rowFor(company),state=stateOf(row,tin);
     if(d.action==="status"){
       if(!await activeAccess(user,company))return json({error:"Company access denied"},403);

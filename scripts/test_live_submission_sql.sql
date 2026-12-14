@@ -128,6 +128,13 @@ begin
    raise exception 'Observation history deleted';
  exception when invalid_parameter_value then null;
  end;
+ outcome:=public.erp_list_live_submission_status(1,reviewer);
+ if jsonb_array_length(outcome->'rows')<>1 or outcome#>>'{rows,0,reporting_status}' is distinct from 'withdrawn' or (outcome#>'{rows,0}') ? 'payload' or (outcome#>'{rows,0}') ? 'grant_id' then raise exception 'Register evidence wrong'; end if;
+ begin
+   perform public.erp_list_live_submission_status(2,reviewer);
+   raise exception 'Foreign register accepted';
+ exception when insufficient_privilege then null;
+ end;
  raise notice 'EINVOICE_LIVE_TRACKING_QUEUE_SQL_FIXTURE_PASS';
  raise notice 'EINVOICE_LIVE_ATOMIC_SQL_FIXTURE_PASS';
 end $$;

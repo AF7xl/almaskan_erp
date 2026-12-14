@@ -504,3 +504,15 @@ for name,args in [('erp_live_claim_next_tracking',{}),('erp_live_tracking_lease_
         deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,token=token))
     deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,admin=True))
 print('EINVOICE_LIVE_WORKER_RPC_LOCK_PASS')
+
+status_rpc='/rest/v1/rpc/erp_list_live_submission_status'
+status_args={'p_company':1,'p_user':review_user}
+deny(lambda:request(status_rpc,'POST',status_args,token=a))
+deny(lambda:request(status_rpc,'POST',status_args,token=b))
+deny(lambda:request(status_rpc,'POST',{**status_args,'p_user':foreign_user},admin=True))
+register=request(status_rpc,'POST',status_args,admin=True)
+assert register['environment']=='live' and register['send_enabled'] is False and register['rows']==[]
+for name,args in [('erp_live_store_validation',{'p_company':1,'p_draft':review_draft['id'],'p_user':review_user,'p_payload':'{}','p_hash':'0'*64,'p_response':{},'p_attempt':review_draft['id'],'p_taxpayer':'txpay_ci','p_grant':'tgr_ci'}),('erp_live_confirm_and_reserve',{'p_company':1,'p_validation':review_draft['id'],'p_user':review_user,'p_hash':'0'*64})]:
+    deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,admin=True))
+    deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,token=a))
+print('EINVOICE_LIVE_REGISTER_SCOPE_AND_CONFIRMATION_LOCK_PASS')
