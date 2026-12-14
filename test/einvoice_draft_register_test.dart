@@ -3,6 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/einvoice_draft_register.dart';
 
 void main(){
+  test('local status never implies electronic transmission',(){
+    expect(localDraftStatus({'source_state':'version_matches'}),'Review required');
+    expect(localDraftStatus({'source_state':'version_matches','local_review_at':'2026-12-14'}),'Reviewed locally');
+    expect(localDraftStatus({'source_state':'credited','local_review_at':'2026-12-14'}),'Needs attention');
+  });
   testWidgets('register is scoped, read only and clears on company switch',(tester) async{
     final actions=<String>[];
     Future<Map<String,dynamic>> call(int id,String action) async{

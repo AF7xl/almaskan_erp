@@ -10,25 +10,38 @@ Future<Map<String,dynamic>> recheckLocalDraft(int companyId,String draftId) asyn
   return Map<String,dynamic>.from(r.data as Map);
 }
 
+typedef LiveDraftCheck=Future<Map<String,dynamic>> Function(int companyId,String draftId);
+Future<Map<String,dynamic>> checkLiveDraft(int companyId,String draftId) async {
+  final r=await Supabase.instance.client.functions.invoke('wafeq-live-connect',body:{'company_id':companyId,'action':'check_draft','draft_id':draftId});
+  if(r.status!=200||r.data is! Map){throw StateError('Live readiness unavailable');}
+  return Map<String,dynamic>.from(r.data as Map);
+}
+String localDraftStatus(Map row){
+  if(row['source_state']!='version_matches'){return 'Needs attention';}
+  return row['local_review_at']!=null?'Reviewed locally':'Review required';
+}
+
 /// Historical evidence, never an approval or submission queue.
 class EInvoiceDraftRegister extends StatefulWidget {
-  const EInvoiceDraftRegister({super.key,required this.companyId,required this.call,this.recheck=recheckLocalDraft});
+  const EInvoiceDraftRegister({super.key,required this.companyId,required this.call,this.recheck=recheckLocalDraft,this.liveCheck=checkLiveDraft});
   final int companyId;
   final SandboxConnectionCall call;
   final LocalDraftRecheck recheck;
+  final LiveDraftCheck liveCheck;
   @override
   State<EInvoiceDraftRegister> createState()=>_EInvoiceDraftRegisterState();
 }
 class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
   late Future<Map<String,dynamic>> future;
   final search=TextEditingController();
+  String filter='All drafts';
   @override
   void initState(){super.initState();future=widget.call(widget.companyId,'list_local_drafts');}
   @override
   void didUpdateWidget(covariant EInvoiceDraftRegister oldWidget){
     super.didUpdateWidget(oldWidget);
     if(oldWidget.companyId!=widget.companyId||oldWidget.call!=widget.call){
-      search.clear();future=widget.call(widget.companyId,'list_local_drafts');
+      search.clear();filter='All drafts';future=widget.call(widget.companyId,'list_local_drafts');
     }
   }
   @override
@@ -68,6 +81,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
       if(row['source_state']=='version_matches'&&row['id'] is String)...[
         const SizedBox(height:12),
         _LocalDraftPreflight(companyId:widget.companyId,draftId:row['id'] as String,call:widget.recheck),
+        if(row['local_review_at']!=null)_LiveDraftReadiness(companyId:widget.companyId,draftId:row['id'] as String,call:widget.liveCheck),
       ],
     ]))),
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
@@ -80,6 +94,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
       SizedBox(width:280,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Search invoice or customer',prefixIcon:Icon(Icons.search)))),
+      DropdownButton<String>(value:filter,items:const ['All drafts','Review required','Reviewed locally','Needs attention'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>filter=v??'All drafts')),
       OutlinedButton.icon(onPressed:()=>setState(()=>future=widget.call(widget.companyId,'list_local_drafts')),icon:const Icon(Icons.refresh),label:const Text('Refresh draft register')),
     ]),
     const SizedBox(height:12),
@@ -89,8 +104,12 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
       if(state.hasError||result==null||result['send_enabled']!=false||result['draft_rows'] is! List)return const Text('Draft register unavailable. Verify company access and refresh.');
       final rows=(result['draft_rows'] as List).whereType<Map>().where((r)=>r['company_id']==widget.companyId&&r['send_enabled']==false).toList();
       final q=search.text.trim().toLowerCase();
-      final visible=rows.where((r)=>'${text(r['invoice_number'])} ${text(r['buyer_name'])}'.toLowerCase().contains(q)).toList();
+      final visible=rows.where((r)=>'${text(r['invoice_number'])} ${text(r['buyer_name'])}'.toLowerCase().contains(q)&&(filter=='All drafts'||localDraftStatus(r)==filter)).toList();
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Wrap(spacing:8,runSpacing:8,children:[
+          for(final label in const ['Review required','Reviewed locally','Needs attention'])
+            Chip(label:Text('$label: ${rows.where((r)=>localDraftStatus(r)==label).length}')),
+        ]),
         Text('${visible.length} of ${rows.length} loaded drafts • Sending disabled'),
         if(result['truncated']==true)const Text('Older history exists. This view is limited to the newest 50 drafts.'),
         const SizedBox(height:8),
@@ -133,6 +152,45 @@ class _LocalDraftPreflightState extends State<_LocalDraftPreflight>{
   Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     OutlinedButton.icon(onPressed:busy?null:run,icon:const Icon(Icons.fact_check_outlined),label:const Text('Refresh local checks')),
     if(busy)...[const LinearProgressIndicator(),const Text('Checking current invoice details…')],
+    if(message!=null)Text(message!),
+  ]);
+}
+
+class _LiveDraftReadiness extends StatefulWidget{
+  const _LiveDraftReadiness({required this.companyId,required this.draftId,required this.call});
+  final int companyId;
+  final String draftId;
+  final LiveDraftCheck call;
+  @override
+  State<_LiveDraftReadiness> createState()=>_LiveDraftReadinessState();
+}
+class _LiveDraftReadinessState extends State<_LiveDraftReadiness>{
+  bool busy=false;
+  String? message;
+  Future<void> run() async{
+    if(busy)return;
+    setState((){busy=true;message=null;});
+    String result;
+    try{
+      final r=await widget.call(widget.companyId,widget.draftId);
+      result=r['send_enabled']!=false?'Unverified response. Sending blocked.':r['status']=='identity_checks_matched'&&r['seller_status']=='matched'&&r['buyer_status']=='reachable'?'Registered seller matches and buyer address is reachable. Tax, prior records and production approval still required.':switch(r['reason']){
+        'live_setup_required'=>'Connect the company in Live setup first.',
+        'local_review_required'=>'Confirm the invoice review first.',
+        'local_evidence_changed'=>'Invoice details changed or could not be verified. Review again.',
+        'registered_seller_review'||'seller_details_changed'=>'Review the registered company details.',
+        'buyer_not_reachable'=>'Buyer is not reachable on Peppol. Review reporting route.',
+        'buyer_lookup_unconfirmed'=>'Buyer address lookup unavailable. Retry later.',
+        _=>'Live readiness not confirmed. Sending remains disabled.',
+      };
+    }catch(_){result='Live readiness unavailable. Sending remains disabled.';}
+    if(mounted){setState((){message=result;busy=false;});}
+  }
+  @override
+  Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const SizedBox(height:12),
+    OutlinedButton.icon(onPressed:busy?null:run,icon:const Icon(Icons.verified_user_outlined),label:const Text('Check live readiness')),
+    const Text('Read-only identity and electronic address checks. No invoice is transmitted.'),
+    if(busy)const LinearProgressIndicator(),
     if(message!=null)Text(message!),
   ]);
 }

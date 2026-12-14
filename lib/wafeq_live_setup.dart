@@ -19,11 +19,12 @@ class _WafeqLiveSetupState extends State<WafeqLiveSetup>{
   Map<String,dynamic>? status;
   bool busy=false;
   String? message;
+  String? sellerStatus;
   @override
   void initState(){super.initState();run('status');}
   Future<void> run(String action) async{
     if(busy)return;
-    setState((){busy=true;message=null;});
+    setState((){busy=true;message=null;sellerStatus=null;});
     try{
       final r=await widget.call(widget.companyId,action);
       if(!mounted)return;
@@ -36,7 +37,7 @@ class _WafeqLiveSetupState extends State<WafeqLiveSetup>{
         if(!await launchUrl(uri,mode:LaunchMode.externalApplication)){throw StateError('Unable to open browser');}
         if(mounted){setState((){status={...?status,'state':'pending'};message='Complete read-only authorization in Wafeq, then refresh.';});}
       }else if(mounted){
-        setState(()=>message=r['api_status']=='verified_read_only'?'Live read access verified. Sending remains disabled.':'Live read access not verified. Review the grant in Wafeq.');
+        setState((){message=r['api_status']=='verified_read_only'?'Live read access verified. Sending remains disabled.':'Live read access not verified. Review the grant in Wafeq.';sellerStatus=r['seller_status']?.toString();});
       }
     }catch(_){if(mounted){setState((){if(action=='status'){status=null;}message='Live setup unavailable. Review configuration and try again.';});}}
     finally{if(mounted){setState(()=>busy=false);}}
@@ -63,6 +64,7 @@ class _WafeqLiveSetupState extends State<WafeqLiveSetup>{
         if(configured&&identity&&const ['not_connected','retry'].contains(state))FilledButton(onPressed:busy?null:()=>run('start'),child:const Text('Connect live — read only')),
         if(configured&&state=='authorized_read_only')OutlinedButton(onPressed:busy?null:()=>run('probe'),child:const Text('Verify live read access')),
       ]),
+      if(sellerStatus!=null)Text(sellerStatus=='matched'?'Registered seller details match.':sellerStatus=='mismatch'?'Registered seller details differ — review needed.':'Registered seller details not confirmed.'),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(message!)),
       const SizedBox(height:12),
       const Text('Before sending: verify the registered seller and buyer identities, tax treatment, credit-note history, subscription and live submission/reconciliation acceptance.'),
