@@ -115,7 +115,7 @@ Deno.serve(async req=>{
     const user=await caller(req);if(!user)return json({error:"Authentication required"},401);
     const raw=await req.text();if(new TextEncoder().encode(raw).length>8192)return json({error:"Invalid request"},400);
     const d=JSON.parse(raw),company=d.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions","list_credit_workspace","list_incoming_workspace","sync_incoming_page","review_incoming","export_credit_document","plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions","list_credit_workspace","list_incoming_workspace","sync_incoming_page","review_incoming","list_supplier_payables","review_incoming_vat","post_incoming_expense","record_supplier_payment","reverse_supplier_payment","export_credit_document","plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     if(["plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit"].includes(d.action)){
       // Every mutation remains behind independent environment and database locks.
@@ -171,6 +171,42 @@ Deno.serve(async req=>{
       if(!r||r.company_id!==company||r.draft_id!==d.draft_id||r.environment!=="live"||r.status!=="verified_credit_document"||r.xml_verified!==true||r.send_enabled!==false||typeof r.xml_text!=="string"||new TextEncoder().encode(r.xml_text).length>262144||hex(await digest(r.xml_text))!==r.xml_sha256||!await activeAccess(user,company))return json({status:"blocked",reason:"verified_export_unavailable"});
       return json(r);
     }
+    if(["list_supplier_payables","review_incoming_vat","post_incoming_expense","record_supplier_payment","reverse_supplier_payment"].includes(d.action)){
+      const rpc=async(name:string,args:Record<string,unknown>)=>{
+        const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
+        if(!r.ok){await r.body?.cancel();throw Error("Supplier accounting unavailable");}
+        return await r.json();
+      };
+      const scope={p_company:company,p_user:user};
+      const enabled=async()=>Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")==="true"&&Deno.env.get("WAFEQ_INCOMING_ACCOUNTING_ENABLED")==="true"&&await rpc("erp_incoming_accounting_access",scope)===true;
+      try{
+        if(d.action==="list_supplier_payables"){
+          const result=await rpc("erp_list_supplier_payables",scope);
+          if(result?.company_id!==company||result.environment!=="live"||!Array.isArray(result.rows)||result.rows.some((x:any)=>x.company_id!==company)||!await activeAccess(user,company))return json({error:"Payables unavailable"},403);
+          let ready=false;try{ready=await enabled();}catch{/* locked */}
+          return json({...result,payment_enabled:ready});
+        }
+        if(!await enabled()||d.confirmed!==true)return json({status:"blocked",reason:"incoming_accounting_locked"});
+        let result;
+        const doc={...scope,p_document:d.document_id};
+        if(d.action!=="reverse_supplier_payment"&&!validUuid(d.document_id))return json({error:"Invalid document"},400);
+        if(d.action==="review_incoming_vat"){
+          if(!Number.isSafeInteger(d.recoverable_fils)||d.recoverable_fils<0||typeof d.evidence_sha256!=="string"||! /^[a-f0-9]{64}$/.test(d.evidence_sha256)||typeof d.reference!=="string"||d.reference.length>800||d.supply_verified!==true||typeof d.tax_period_confirmed!=="boolean"||typeof d.payment_intention_confirmed!=="boolean")return json({error:"Invalid VAT review"},400);
+          result=await rpc("erp_review_incoming_vat",{...doc,p_hash:d.evidence_sha256,p_recoverable:d.recoverable_fils,p_reference:d.reference,p_supply:d.supply_verified,p_period:d.tax_period_confirmed,p_payment:d.payment_intention_confirmed});
+        }else if(d.action==="post_incoming_expense"){
+          if(typeof d.evidence_sha256!=="string"||! /^[a-f0-9]{64}$/.test(d.evidence_sha256)||!["material","admin"].includes(d.kind)||typeof d.description!=="string"||d.description.length>800||!Array.isArray(d.allocations)||d.allocations.length>200)return json({error:"Invalid expense"},400);
+          result=await rpc("erp_post_incoming_expense",{...doc,p_hash:d.evidence_sha256,p_kind:d.kind,p_description:d.description,p_allocations:d.allocations});
+        }else if(d.action==="record_supplier_payment"){
+          if(!validUuid(d.request_id)||!Number.isSafeInteger(d.amount_fils)||d.amount_fils<=0||typeof d.payment_date!=="string"||! /^\d{4}-\d{2}-\d{2}$/.test(d.payment_date)||typeof d.reference!=="string"||d.reference.length>150)return json({error:"Invalid payment"},400);
+          result=await rpc("erp_record_supplier_payment",{...doc,p_request:d.request_id,p_amount:d.amount_fils,p_date:d.payment_date,p_reference:d.reference});
+        }else{
+          if(!validUuid(d.payment_id)||typeof d.reason!=="string"||d.reason.length>800)return json({error:"Invalid reversal"},400);
+          result=await rpc("erp_reverse_supplier_payment",{...scope,p_payment:d.payment_id,p_reason:d.reason});
+        }
+        if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+        return json({...result,company_id:company,environment:"live"});
+      }catch{return json({status:"blocked",reason:"incoming_accounting_unavailable"});}
+    }
     if(d.action==="sync_incoming_page"){
       if(!configured||Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")!=="true")return json({status:"blocked",reason:"incoming_release_locked"});
       const rpc=async(name:string,args:Record<string,unknown>)=>{
@@ -206,7 +242,14 @@ Deno.serve(async req=>{
         }catch{/* fail closed */}
       }
       if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
-      return json({...r,sync_enabled:enabled,review_enabled:enabled});
+            let accounting=false;
+      if(enabled&&Deno.env.get("WAFEQ_INCOMING_ACCOUNTING_ENABLED")==="true"){
+        try{
+          const access=await fetch(base+"/rest/v1/rpc/erp_incoming_accounting_access",{method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
+          if(access.ok)accounting=await access.json()===true;else await access.body?.cancel();
+        }catch{/* fail closed */}
+      }
+      return json({...r,sync_enabled:enabled,review_enabled:enabled,accounting_enabled:accounting});
     }
     if(d.action==="list_credit_workspace"){
       const response=await fetch(base+"/rest/v1/rpc/erp_list_einvoice_credit_workspace",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});

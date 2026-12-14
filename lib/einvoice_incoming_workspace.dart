@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'wafeq_live_setup.dart';
 import 'commercial_document_format.dart';
 import 'einvoice_production_panel.dart';
+import 'incoming_accounting_panel.dart';
 
 String incomingMoney(Object? v)=>v is int?'AED ${docMoney(v)}':'—';
 String incomingStatus(Map row)=>switch(row['status']){
   'pending_review'=>'Needs review',
   'approved_for_accounting_review'=>'Approved for accounting review',
   'excluded'=>'Excluded',
+  'vat_reviewed'=>'VAT reviewed — not posted',
+  'posted'=>'Posted to expenses',
   _=>'Status unconfirmed',
 };
 bool incomingVisible(Map r,String filter,String query){
@@ -82,6 +85,7 @@ class _EInvoiceIncomingWorkspaceState extends State<EInvoiceIncomingWorkspace>{
       SizedBox(width:260,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Search supplier or invoice',prefixIcon:Icon(Icons.search)))),
       OutlinedButton.icon(onPressed:busy?null:()=>setState(load),icon:const Icon(Icons.refresh),label:const Text('Refresh inbox')),
     ]),
+    Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:()=>showDialog<void>(context:context,builder:(_)=>SupplierPayablesDialog(companyId:widget.companyId,call:widget.production)),icon:const Icon(Icons.account_balance_wallet_outlined),label:const Text('Supplier payables'))),
     const SizedBox(height:12),
     FutureBuilder<Map<String,dynamic>>(future:future,builder:(context,state){
       if(state.connectionState!=ConnectionState.done)return const LinearProgressIndicator();
@@ -103,7 +107,7 @@ class _EInvoiceIncomingWorkspaceState extends State<EInvoiceIncomingWorkspace>{
         ]),
         if(data['truncated']==true)const Text('Latest 50 documents only. Counts refer to displayed records.'),
         const SizedBox(height:12),
-        Wrap(spacing:8,children:[for(final item in [('all','All'),('pending_review','Needs review'),('approved_for_accounting_review','Reviewed'),('excluded','Excluded')])ChoiceChip(label:Text(item.$2),selected:filter==item.$1,onSelected:(_)=>setState(()=>filter=item.$1))]),
+        Wrap(spacing:8,children:[for(final item in [('all','All'),('pending_review','Needs review'),('approved_for_accounting_review','Reviewed'),('vat_reviewed','VAT reviewed'),('posted','Posted'),('excluded','Excluded')])ChoiceChip(label:Text(item.$2),selected:filter==item.$1,onSelected:(_)=>setState(()=>filter=item.$1))]),
         const SizedBox(height:10),
         if(visible.isEmpty)Text(rows.isEmpty?'No supplier invoices received yet.':'No invoices match the selected filters.'),
         for(final r in visible)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -115,6 +119,11 @@ class _EInvoiceIncomingWorkspaceState extends State<EInvoiceIncomingWorkspace>{
             if(r['possible_existing_expense']==true)const Chip(label:Text('Possible existing expense')),
             if(!incomingAmountsMatch(r))const Chip(label:Text('Amount review required')),
             TextButton(onPressed:busy?null:()=>review(r,enabled),child:const Text('View invoice')),
+            if(data['accounting_enabled']==true&&const ['approved_for_accounting_review','vat_reviewed'].contains(r['status']))TextButton(onPressed:busy?null:()async{
+              final company=widget.companyId;
+              await showDialog<void>(context:context,builder:(_)=>IncomingAccountingDialog(companyId:company,row:r,call:widget.production));
+              if(mounted&&company==widget.companyId)setState(load);
+            },child:Text(r['status']=='vat_reviewed'?'Post expense':'Review input VAT')),
           ]),
         ]))),
       ]);

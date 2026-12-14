@@ -424,6 +424,8 @@ begin
  perform public.erp_reverse_supplier_payment(1,u,payment,'Synthetic correction');
  r:=public.erp_list_supplier_payables(1,u);
  if r#>>'{rows,0,outstanding_fils}' is distinct from '105000' then raise exception 'Payment reversal incorrect';end if;
+ r:=public.erp_list_incoming_workspace(1,u);
+ if r#>>'{rows,0,status}' is distinct from 'posted' or r#>>'{rows,0,expense_id}' is distinct from eid::text or r#>>'{rows,0,possible_existing_expense}' is distinct from 'false' then raise exception 'Posted incoming status incorrect';end if;
  raise notice 'EINVOICE_INCOMING_ACCOUNTING_PAYMENT_PASS';
 end $$;
 rollback;
