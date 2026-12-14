@@ -274,6 +274,9 @@ begin
  if outcome->>'status' is distinct from 'mismatch' then raise exception 'Incorrect XML total accepted: %',outcome;end if;
  outcome:=public.erp_record_credit_xml(1,credit_id,credit_xml,credit_xml_sha);
  if outcome->>'status' is distinct from 'matched' then raise exception 'Credit XML not reconciled: %',outcome;end if;
+ outcome:=public.erp_credit_export_document(1,reviewer,credit_id);
+ if outcome->>'status' is distinct from 'verified_credit_document' or outcome->>'xml_sha256' is distinct from credit_xml_sha or outcome->>'xml_text' is distinct from credit_xml or outcome->>'before_net_fils' is distinct from '300000' or outcome->>'after_net_fils' is distinct from '200000' or outcome ? 'grant_id' then raise exception 'Credit export not bound to archive';end if;
+ if public.erp_credit_export_document(2,foreign_reviewer,credit_id) is not null then raise exception 'Foreign export accepted';end if;
  raise notice 'EINVOICE_CREDIT_XML_RECONCILIATION_SQL_PASS';
  outcome:=public.erp_post_einvoice_credit(1,reviewer,credit_id,credit_observation);
  if outcome->>'status' is distinct from 'posted' or outcome is distinct from public.erp_post_einvoice_credit(1,reviewer,credit_id,(select id from public.erp_einvoice_credit_observations where draft_id=credit_id order by observed_at desc limit 1)) then raise exception 'Credit posting not idempotent'; end if;

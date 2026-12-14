@@ -1,4 +1,6 @@
 import 'dart:math';
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'einvoice_production_panel.dart';
 import 'einvoice_credit_pdf.dart';
@@ -29,7 +31,7 @@ String creditStatus(Map r){
     return 'Posted to accounts';
   }
   if(r['status']=='accepted'){
-    if(r['delivery_status']=='delivered_confirmed'&&r['reporting_status']=='reported')return 'Verified — not posted';
+    if(r['delivery_status']=='delivered_confirmed'&&r['reporting_status']=='reported')return r['xml_verified']==true?'Verified — not posted':'Reported — XML reconciliation pending';
     if(const ['failed','rejected','attention_required'].contains(r['delivery_status'])||const ['not_compliant','withdrawn'].contains(r['reporting_status']))return 'Needs attention';
     return 'Accepted — tracking';
   }
@@ -81,7 +83,22 @@ class _EInvoiceCreditWorkspaceState extends State<EInvoiceCreditWorkspace>{
     setState(()=>mutating=true);
     var message='Credit operation unavailable. Refresh the register.';
     try{
-      if(kind=='prepare'){
+      if(kind=='pdf'||kind=='xml'){
+        final out=await widget.production(company,'export_credit_document',{'draft_id':id});
+        if(!mounted||company!=widget.companyId)return;
+        if(out['company_id']!=company||out['draft_id']!=id||out['credit_note_number']!=row['credit_note_number']||out['total_fils']!=row['total_fils']||!verifiedCreditDocument(out)){message='Verified credit evidence unavailable.';}
+        else{
+          final name=out['credit_note_number'].toString();
+          if(kind=='pdf'){
+            final bytes=await buildVerifiedCreditPdf(out);
+            if(!mounted||company!=widget.companyId)return;
+            await showPdfExport(context,name,bytes);
+          }else{
+            await showFileExport(context,name,Uint8List.fromList(utf8.encode(out['xml_text'] as String)),extension:'xml',mimeType:'application/xml');
+          }
+          message='Document export dialog closed.';
+        }
+      }else if(kind=='prepare'){
         final v=await widget.production(company,'prepare_credit',{'draft_id':id});
         if(!mounted||company!=widget.companyId)return;
         final hash=v['payload_sha256'];
@@ -161,9 +178,13 @@ class _EInvoiceCreditWorkspaceState extends State<EInvoiceCreditWorkspace>{
           Text('${p['reason']??'—'}\n${creditStatus(p)}'),
           if(p['delivery_status']!=null)Text('Buyer: ${p['delivery_status']} • FTA: ${p['reporting_status']??'unconfirmed'}'),
           Wrap(spacing:8,children:[
+            if(p['xml_verified']==true&&const ['accepted','posted'].contains(p['status'])&&p['delivery_status']=='delivered_confirmed'&&p['reporting_status']=='reported')...[
+              OutlinedButton.icon(onPressed:mutating?null:()=>action(p,'pdf'),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Tax credit PDF')),
+              OutlinedButton.icon(onPressed:mutating?null:()=>action(p,'xml'),icon:const Icon(Icons.download_outlined),label:const Text('Reported XML')),
+            ],
             if(planning&&p['status']=='planned_locally')TextButton(onPressed:mutating?null:()=>action(p,'abandon'),child:const Text('Abandon draft')),
             if(issuing&&const ['planned_locally','number_reserved','validated'].contains(p['status']))OutlinedButton(onPressed:mutating?null:()=>action(p,'prepare'),child:const Text('Review for submission')),
-            if(posting&&p['status']=='accepted'&&p['delivery_status']=='delivered_confirmed'&&p['reporting_status']=='reported')FilledButton(onPressed:mutating?null:()=>action(p,'post'),child:const Text('Post to accounts')),
+            if(posting&&p['status']=='accepted'&&p['delivery_status']=='delivered_confirmed'&&p['reporting_status']=='reported'&&p['xml_verified']==true)FilledButton(onPressed:mutating?null:()=>action(p,'post'),child:const Text('Post to accounts')),
           ]),
         ]))),
       ]);
