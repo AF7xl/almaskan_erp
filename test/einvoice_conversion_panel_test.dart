@@ -98,4 +98,36 @@ void main(){
     expect(find.text('Structured draft prepared — not approved for sending'),findsNothing);
     expect(find.textContaining('Sending disabled'),findsOneWidget);
   });
+
+  testWidgets('simple flow prepares automatically and checks once after a single explicit review',(tester) async{
+    final actions=<String>[];
+    await tester.binding.setSurfaceSize(const Size(900,1100));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoiceConversionPanel(
+      companyId:1,invoiceId:'invoice-test',simple:true,
+      call:(company,id) async{actions.add('preview');return {'status':'prepared_locally','send_enabled':false,'guide_version':1,'history_mode':'linked','suggested_stage':'advance','base_fils':1000000,'previous_net_fils':0,'issue_date':'2026-12-12','invoice_number':'TEST-01','net_fils':300000,'vat_fils':15000,'total_fils':315000,'blockers':['production_identity_review']};},
+      draftCall:(company,id,options) async{
+        actions.add('save');
+        expect(options['details_confirmed'],true);expect(options['history_confirmed'],true);expect(options['scope_confirmed'],true);
+        return {'draft_status':'draft_prepared','send_enabled':false,'archive_status':'saved_locally','archive_id':'test-draft','draft_requirements':['production_identity_review']};
+      },
+      recheck:(company,id) async{expect(id,'test-draft');actions.add('recheck');return {'status':'local_evidence_matches','send_enabled':false};},
+    )))));
+    await tester.pumpAndSettle();
+    expect(actions,['preview']);
+    expect(find.text('Prepare invoice data'),findsNothing);
+    final term=find.byKey(const ValueKey('payment-term-30'));
+    await tester.ensureVisible(term);await tester.tap(term);await tester.pumpAndSettle();
+    final confirmation=find.byKey(const ValueKey('single-review-confirmation'));
+    await tester.ensureVisible(confirmation);await tester.tap(confirmation);await tester.pumpAndSettle();
+    final button=find.text('Confirm & prepare e-invoice');
+    await tester.ensureVisible(button);await tester.tap(button);await tester.pumpAndSettle();
+    expect(actions,['preview','save','recheck']);
+    expect(find.text('Local invoice checks passed. Production review still required.'),findsOneWidget);
+    expect(find.text('View structured invoice data'),findsNothing);
+    expect(find.textContaining('Sending disabled'),findsOneWidget);
+    final other=find.byKey(const ValueKey('payment-term-7'));
+    await tester.ensureVisible(other);await tester.tap(other);await tester.pumpAndSettle();
+    expect(tester.widget<CheckboxListTile>(confirmation).value,false);
+  });
 }

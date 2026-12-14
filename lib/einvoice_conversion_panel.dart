@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
+import 'einvoice_draft_register.dart' show LocalDraftRecheck, recheckLocalDraft;
 
 typedef EInvoicePreviewCall=Future<Map<String,dynamic>> Function(int companyId,String invoiceId);
 Future<Map<String,dynamic>> loadEInvoicePreview(int companyId,String invoiceId) async{
@@ -68,11 +69,13 @@ String? eInvoiceDueDate(String? issueDate,int days){
 }
 
 class EInvoiceConversionPanel extends StatefulWidget{
-  const EInvoiceConversionPanel({super.key,required this.companyId,required this.invoiceId,this.call=loadEInvoicePreview,this.draftCall=loadEInvoiceDraft});
+  const EInvoiceConversionPanel({super.key,required this.companyId,required this.invoiceId,this.call=loadEInvoicePreview,this.draftCall=loadEInvoiceDraft,this.recheck=recheckLocalDraft,this.simple=false});
   final int companyId;
   final String invoiceId;
   final EInvoicePreviewCall call;
   final EInvoiceDraftCall draftCall;
+  final LocalDraftRecheck recheck;
+  final bool simple;
   @override
   State<EInvoiceConversionPanel> createState()=>_EInvoiceConversionPanelState();
 }
@@ -115,21 +118,24 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     return null;
   }
   List<String> get draftMissing=>[
-    if(!detailsConfirmed)'Tick the business details confirmation in step 1.',
+    if(!detailsConfirmed)widget.simple?'Confirm the invoice details, billing and VAT treatment.':'Tick the business details confirmation in step 1.',
     if(stage==null)'Choose a billing stage in step 2.',
     if(stageIssue!=null)stageIssue!,
     if(dueDate==null)'Select payment terms or a custom due date in step 2.',
-    if(!historyConfirmed)'Confirm the contract and earlier billing in step 2.',
-    if(!scopeConfirmed)'Confirm the supply and VAT treatment in step 2.',
+    if(!widget.simple&&!historyConfirmed)'Confirm the contract and earlier billing in step 2.',
+    if(!widget.simple&&!scopeConfirmed)'Confirm the supply and VAT treatment in step 2.',
   ];
-  bool get canBuild=>!busy&&draftMissing.isEmpty;
-  void change(VoidCallback update)=>setState((){update();draftResult=null;});
+  bool get canBuild=>!busy&&detailsConfirmed&&historyConfirmed&&scopeConfirmed&&draftMissing.isEmpty;
+  void change(VoidCallback update)=>setState((){update();draftResult=null;if(widget.simple){detailsConfirmed=false;historyConfirmed=false;scopeConfirmed=false;}});
+  @override
+  void initState(){super.initState();if(widget.simple)prepare();}
   @override
   void didUpdateWidget(covariant EInvoiceConversionPanel oldWidget){
     super.didUpdateWidget(oldWidget);
     if(oldWidget.companyId!=widget.companyId||oldWidget.invoiceId!=widget.invoiceId){
       result=null;draftResult=null;stage=null;dueDate=null;paymentTermDays=null;selectedPrior.clear();
       detailsConfirmed=false;historyConfirmed=false;scopeConfirmed=false;busy=false;
+      if(widget.simple)prepare();
     }
   }
   void selectPaymentTerm(int days){
@@ -153,7 +159,13 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     setState((){busy=true;draftResult=null;});
     try{
       final response=await widget.draftCall(company,id,{'stage':stage,'due_date':dueDate,'prior_ids':selectedPrior.toList(),'details_confirmed':detailsConfirmed,'history_confirmed':historyConfirmed,'scope_confirmed':scopeConfirmed});
-      if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>draftResult=response);
+      if(widget.simple&&response['draft_status']=='draft_prepared'&&response['send_enabled']==false&&response['archive_status']=='saved_locally'&&response['archive_id'] is String){
+        // Never retry a write on an uncertain read; retain the saved draft.
+        Map<String,dynamic> check;
+        try{check=await widget.recheck(company,response['archive_id'] as String);}
+        catch(_){check={'status':'unavailable','send_enabled':false};}
+        if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>draftResult={...response,'local_recheck':check});
+      }else if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>draftResult=response);
     }catch(_){
       if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>draftResult={'status':'unavailable'});
     }finally{if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>busy=false);}
@@ -206,7 +218,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
         for(final code in partyCodes)Text('• ${_message(code)}'),
         const Text('Update missing structured information in Settings or the customer profile. Issued invoice snapshots are not changed.'),
       ],
-      CheckboxListTile(contentPadding:EdgeInsets.zero,value:detailsConfirmed,onChanged:busy?null:(v)=>change(()=>detailsConfirmed=v==true),title:const Text('I reviewed the saved business details and ordinary UAE VAT registration.'),controlAffinity:ListTileControlAffinity.leading),
+      if(!widget.simple)CheckboxListTile(contentPadding:EdgeInsets.zero,value:detailsConfirmed,onChanged:busy?null:(v)=>change(()=>detailsConfirmed=v==true),title:const Text('I reviewed the saved business details and ordinary UAE VAT registration.'),controlAffinity:ListTileControlAffinity.leading),
       const Divider(height:24),
       const Text('2. Confirm billing and payment',style:TextStyle(fontWeight:FontWeight.bold)),
       const SizedBox(height:8),
@@ -235,10 +247,11 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
         else if(candidates is List)for(final prior in candidates)if(prior is Map&&prior['id'] is String)
           CheckboxListTile(contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:selectedPrior.contains(prior['id']),onChanged:busy?null:(v)=>change((){if(v==true){if(selectedPrior.length<20)selectedPrior.add(prior['id'] as String);}else{selectedPrior.remove(prior['id']);}historyConfirmed=false;}),title:Text('${prior['invoice_number']} • ${_money(prior['net_fils'])}'),subtitle:Text('${prior['issue_date']}')),
       ],
-      CheckboxListTile(contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:historyConfirmed,onChanged:busy?null:(v)=>change(()=>historyConfirmed=v==true),title:const Text('I reviewed the contract and all earlier billing.')),
-      CheckboxListTile(contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:scopeConfirmed,onChanged:busy?null:(v)=>change(()=>scopeConfirmed=v==true),title:const Text('This is a distinct standard-rated supply invoice, not a duplicate payment claim.')),
+      if(!widget.simple)CheckboxListTile(contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:historyConfirmed,onChanged:busy?null:(v)=>change(()=>historyConfirmed=v==true),title:const Text('I reviewed the contract and all earlier billing.')),
+      if(!widget.simple)CheckboxListTile(contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:scopeConfirmed,onChanged:busy?null:(v)=>change(()=>scopeConfirmed=v==true),title:const Text('This is a distinct standard-rated supply invoice, not a duplicate payment claim.')),
       const Divider(height:24),
-      const Text('3. Prepare electronic invoice draft',style:TextStyle(fontWeight:FontWeight.bold)),
+      Text(widget.simple?'Confirm invoice review':'3. Prepare electronic invoice draft',style:const TextStyle(fontWeight:FontWeight.bold)),
+      if(widget.simple)CheckboxListTile(key:const ValueKey('single-review-confirmation'),contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:detailsConfirmed&&historyConfirmed&&scopeConfirmed,onChanged:busy?null:(v)=>setState((){detailsConfirmed=v==true;historyConfirmed=v==true;scopeConfirmed=v==true;draftResult=null;}),title:const Text('I reviewed the saved business and VAT details, agreed payment terms, contract and earlier billing. This is a distinct standard-rated supply invoice, not a duplicate payment claim.')),
       const SizedBox(height:8),
       const Text('The server rechecks the saved invoice and selected history, then stores an immutable local draft. No data is sent to Wafeq.'),
       const SizedBox(height:8),
@@ -254,18 +267,22 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
         ),
         const SizedBox(height:8),
       ],
-      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:canBuild?buildDraft:null,icon:const Icon(Icons.fact_check_outlined),label:const Text('Build local draft'))),
+      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:canBuild?buildDraft:null,icon:const Icon(Icons.fact_check_outlined),label:Text(widget.simple?'Confirm & prepare e-invoice':'Build local draft'))),
       if(draft!=null)...[
         const SizedBox(height:12),
         if(completed)...[
           const Text('Structured draft prepared — not approved for sending',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold)),
           if(draft['archive_status']=='saved_locally')...[
             const Text('Saved securely in local draft history.',style:TextStyle(fontWeight:FontWeight.w700)),
-            SelectableText('Draft ID: ${draft['archive_id']}'),
+            if(!widget.simple)SelectableText('Draft ID: ${draft['archive_id']}'),
           ],
           Text('Earlier billing: ${_money(draft['draft_prior_net_fils'])} • Remaining: ${_money(draft['draft_remaining_fils'])}'),
           Text('Invoice total: ${_money(draft['total_fils'])}'),
-          ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('View structured invoice data'),children:[SelectableText(const JsonEncoder.withIndent('  ').convert(draft['draft']))]),
+          if(widget.simple)...[
+            if(draft['local_recheck'] is Map&&draft['local_recheck']['status']=='local_evidence_matches'&&draft['local_recheck']['send_enabled']==false)
+              const Text('Local invoice checks passed. Production review still required.',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold))
+            else const Text('Draft prepared but local recheck not confirmed. Review or retry before proceeding.',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
+          ]else ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('View structured invoice data'),children:[SelectableText(const JsonEncoder.withIndent('  ').convert(draft['draft']))]),
         ]else Text(draft['status']=='unavailable'?'Unable to build draft. Retry.':_message(draft['draft_reason']??draft['reason']),style:const TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
         if(draft['draft_requirements'] is List)for(final code in draft['draft_requirements'] as List)Text('• ${_message(code)}'),
       ],
@@ -281,7 +298,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       const SizedBox(height:6),
       const Text('Reads the saved invoice and converts its billed amounts locally. Nothing is sent to Wafeq.'),
       const SizedBox(height:10),
-      Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:prepare,icon:const Icon(Icons.fact_check_outlined),label:Text(data==null?'Prepare invoice data':'Recheck saved invoice'))),
+      if(!widget.simple||data?['status']=='unavailable'||(data!=null&&!ready))Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:prepare,icon:const Icon(Icons.fact_check_outlined),label:Text(data==null?'Prepare invoice data':'Recheck saved invoice'))),
       if(busy)const LinearProgressIndicator(),
       if(data!=null)...[
         const SizedBox(height:10),
@@ -290,7 +307,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
           const Text('Financial conversion passed — local preview',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold)),
           const SizedBox(height:6),
           Text('Invoice: ${data['invoice_number']}'),
-          if(line is Map)...[
+          if(!widget.simple&&line is Map)...[
             Text(line['description']?.toString()??''),
             Text('Quantity: ${line['quantity']} • Service unit: ${line['unit_code']} • VAT: ${line['tax_percent']}%'),
           ],

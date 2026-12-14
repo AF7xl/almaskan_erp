@@ -194,8 +194,11 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       if(connection.message!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(connection.message!)),
     ])),
     const SizedBox(height:12),
-    heading('Sandbox activity','Counts are for the selected company and our saved sandbox sample only.'),
-    const SizedBox(height:12),metrics(),const SizedBox(height:12),sandboxTable(),
+    panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      heading('Local draft history','Find prepared invoices and outstanding review requirements.'),
+      const SizedBox(height:12),
+      OutlinedButton(onPressed:()=>selectTab(5),child:const Text('Open draft register')),
+    ])),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       heading('Outgoing invoice readiness','Review existing ERP invoices separately. Real invoice transmission is disabled.'),
       const SizedBox(height:12),
@@ -293,11 +296,13 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       tabButton(3,'Incoming Invoices',Icons.inbox_outlined,'einvoice-incoming-tab'),
       tabButton(4,'Credit Notes',Icons.assignment_return_outlined,'einvoice-credit-tab'),
       tabButton(1,'ASP Connection',Icons.link,'einvoice-connection-tab'),
+      tabButton(6,'Diagnostics',Icons.science_outlined,'einvoice-diagnostics-tab'),
     ])),
     const SizedBox(height:12),
     if(tab==0)overview()
     else if(tab==1)WafeqSandboxConnection(controller:connection)
-    else if(tab==2)...[readiness(),const SizedBox(height:12),sandboxTable(),WafeqSampleValidation(controller:connection),WafeqPercentageValidation(controller:connection)]
+    else if(tab==2)readiness()
+    else if(tab==6)...[heading('Administrator diagnostics','Fictional sandbox test documents only. Technical validation, delivery and XML checks.'),const SizedBox(height:12),metrics(),sandboxTable(),WafeqSampleValidation(controller:connection),WafeqPercentageValidation(controller:connection)]
     else if(tab==5)EInvoiceDraftRegister(key:ValueKey('draft-register-${widget.companyId}'),companyId:widget.companyId,call:widget.connectionCall)
     else if(tab==3)pending('Incoming invoices','Supplier invoice reception and review will be available after the inbound sandbox integration is verified.',Icons.inbox_outlined)
     else pending('Electronic credit notes','Credit note submission will be enabled after correction and reconciliation testing.',Icons.assignment_return_outlined),

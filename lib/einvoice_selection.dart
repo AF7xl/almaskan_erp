@@ -69,9 +69,9 @@ Future<void> showEInvoicePreparation(BuildContext context,List<EInvoiceReadiness
           const Text('Before sending',style:TextStyle(fontWeight:FontWeight.bold)),
           for(final review in row.reviews)Text('• $review'),
         ],
-        if(row.taxInvoice&&row.invoice['company_id'] is int&&EInvoiceReadiness.field(row.invoice,'id').isNotEmpty)...[
+        if(eInvoiceSelectionBlock(row)==null&&row.invoice['company_id'] is int&&EInvoiceReadiness.field(row.invoice,'id').isNotEmpty)...[
           const SizedBox(height:12),
-          EInvoiceConversionPanel(key:ValueKey(EInvoiceReadiness.field(row.invoice,'id')),companyId:row.invoice['company_id'] as int,invoiceId:EInvoiceReadiness.field(row.invoice,'id')),
+          EInvoiceConversionPanel(key:ValueKey(EInvoiceReadiness.field(row.invoice,'id')),companyId:row.invoice['company_id'] as int,invoiceId:EInvoiceReadiness.field(row.invoice,'id'),simple:true),
         ],
         const Divider(height:28),
       ],

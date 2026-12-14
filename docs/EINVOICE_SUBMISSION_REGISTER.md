@@ -9,3 +9,6 @@ Separate Draft Register tab lists the latest 50 immutable local evidence records
 
 ## M14.2a — local eligibility recheck
 Read-only archive recheck reconstructs the guided preparation from current ERP records and saved stage, due date, and prior references; it compares the regenerated fingerprint to the original evidence hash, without creating a draft or recording approval. Manual references must resolve uniquely. Missing, changed, removed or credited sources fail closed. A match is a point-in-time local evidence result only, not production eligibility. Identity, tax scope and external history requirements stay open; no transmission.
+
+## M14.2b — simplified local customer workflow
+The actual review dialog automatically loads the preview, requires a single explicit consolidated confirmation covering business details, VAT, contract and previous billing, retains user selection of billing stage and due date, saves the immutable draft and automatically rechecks it. Changing inputs invalidates confirmation. A failed recheck never implies approval. Diagnostics are a separate tab in the existing administrator-only ERP. Raw structured JSON remains out of the simplified review. No provider call or actual submission. Production identity, tax and prior electronic records still require review.

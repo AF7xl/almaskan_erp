@@ -142,7 +142,8 @@ void main(){
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Validate sample invoice'));
     await tester.tap(find.text('Validate sample invoice'));
@@ -153,7 +154,8 @@ void main(){
   testWidgets('read-only grant cannot validate a sample invoice',(tester) async{
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'authorized','invoice_permission':false},loader:(id) async=>[])))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
     await tester.pumpAndSettle();
     expect(find.text('Validate sample invoice'),findsNothing);
     await tester.ensureVisible(find.byKey(const ValueKey('einvoice-connection-tab')));
@@ -173,7 +175,8 @@ void main(){
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Submit sandbox invoice'));
     await tester.tap(find.text('Submit sandbox invoice'));
@@ -203,7 +206,8 @@ void main(){
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Submit sandbox invoice'));
     await tester.tap(find.text('Submit sandbox invoice'));
@@ -223,7 +227,8 @@ void main(){
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Check delivery status'));
     await tester.tap(find.text('Check delivery status'));
@@ -242,7 +247,8 @@ void main(){
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Check delivery status'));
     await tester.tap(find.text('Check delivery status'));
@@ -258,7 +264,8 @@ void main(){
     final sample={'status':'accepted','invoice_number':'ERP-TEST-demo','document_id':'inv_demo','submission_status':'queued','provider_document_status':'delivered','delivery_status':'forwarded','sandbox_tax_response':'reported','tdd_status':null};
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'authorized','invoice_permission':true,'sample':sample},loader:(id) async=>[])))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
     await tester.pumpAndSettle();
     expect(find.text('Initial submission: queued'),findsOneWidget);
     expect(find.text('Wafeq document status: delivered'),findsOneWidget);
@@ -367,7 +374,8 @@ void main(){
       },loader:(id) async=>[],
     )))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Validate 3 contract test invoices'));
     await tester.tap(find.text('Validate 3 contract test invoices'));
@@ -391,7 +399,8 @@ void main(){
       },
     )))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
+    await tester.tap(find.byKey(const ValueKey('einvoice-diagnostics-tab')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Submit advance test invoice'));
     await tester.tap(find.text('Submit advance test invoice'));
