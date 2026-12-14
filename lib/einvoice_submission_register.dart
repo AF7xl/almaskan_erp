@@ -37,7 +37,7 @@ class _EInvoiceSubmissionRegisterState extends State<EInvoiceSubmissionRegister>
   @override
   void dispose(){search.dispose();super.dispose();}
   String text(Object? v)=>v?.toString()??'—';
-  String amount(Object? v)=>v is int?'AED '+docMoney(v):'—';
+  String amount(Object? v)=>v is int?'AED ${docMoney(v)}':'—';
   bool attention(Map r)=>const ['Needs attention','Submission unconfirmed','Status unavailable'].contains(submissionLabel(r));
   bool complete(Map r)=>const ['Delivered and reported','Reported only'].contains(submissionLabel(r));
   void details(Map r)=>showDialog<void>(context:context,builder:(context)=>AlertDialog(
@@ -45,12 +45,12 @@ class _EInvoiceSubmissionRegisterState extends State<EInvoiceSubmissionRegister>
     content:SizedBox(width:430,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text(text(r['buyer_name'])),Text(amount(r['total_fils'])),const Divider(),
       Text(submissionLabel(r),style:const TextStyle(fontWeight:FontWeight.bold)),
-      Text('Buyer delivery: '+text(r['delivery_status'])),
-      Text('FTA reporting: '+text(r['reporting_status'])),
-      Text('Last verified (UTC): '+text(r['observed_at'])),
+      Text('Buyer delivery: ${text(r['delivery_status'])}'),
+      Text('FTA reporting: ${text(r['reporting_status'])}'),
+      Text('Last verified (UTC): ${text(r['observed_at'])}'),
       if(r['failures'] is int&&(r['failures'] as int)>0)const Text('Latest lookup was unsuccessful. Previous verified status retained.'),
       const Divider(),const Text('Historical production record. A status lookup never resends an invoice.'),
-      ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('Technical details'),children:[SelectableText('Provider document: '+text(r['document_id'])),SelectableText('Submission ID: '+text(r['id']))]),
+      ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('Technical details'),children:[SelectableText('Provider document: ${text(r['document_id'])}'),SelectableText('Submission ID: ${text(r['id'])}')]),
     ]))),
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
   ));
@@ -72,19 +72,19 @@ class _EInvoiceSubmissionRegisterState extends State<EInvoiceSubmissionRegister>
       if(state.hasError||data==null||data['company_id']!=widget.companyId||data['environment']!='live'||data['send_enabled']!=false||data['rows'] is! List){return const Text('Production status unavailable. Refresh to try again.');}
       final rows=(data['rows'] as List).whereType<Map>().where((r)=>r['company_id']==widget.companyId).toList();
       final q=search.text.trim().toLowerCase();
-      final visible=rows.where((r)=>(text(r['invoice_number'])+' '+text(r['buyer_name'])).toLowerCase().contains(q)&&(filter=='All'||(filter=='Completed'&&complete(r))||(filter=='Needs attention'&&attention(r))||(filter=='Processing'&&!complete(r)&&!attention(r)))).toList();
+      final visible=rows.where((r)=>('${text(r['invoice_number'])} ${text(r['buyer_name'])}').toLowerCase().contains(q)&&(filter=='All'||(filter=='Completed'&&complete(r))||(filter=='Needs attention'&&attention(r))||(filter=='Processing'&&!complete(r)&&!attention(r)))).toList();
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Wrap(spacing:8,runSpacing:8,children:[
-          Chip(label:Text('Loaded: '+rows.length.toString())),
-          Chip(label:Text('Completed: '+rows.where(complete).length.toString())),
-          Chip(label:Text('Needs attention: '+rows.where(attention).length.toString())),
+          Chip(label:Text('Loaded: ${rows.length}')),
+          Chip(label:Text('Completed: ${rows.where(complete).length}')),
+          Chip(label:Text('Needs attention: ${rows.where(attention).length}')),
         ]),
         if(data['truncated']==true)const Text('Showing only the latest 50 production records.'),
         const SizedBox(height:8),
         if(visible.isEmpty)Text(rows.isEmpty?'No production submissions yet.':'No records match the filters.')
         else for(final r in visible)Card(child:ListTile(
-          title:Text(text(r['invoice_number'])+' • '+amount(r['total_fils'])),
-          subtitle:Text(text(r['buyer_name'])+'\n'+submissionLabel(r)),
+          title:Text('${text(r['invoice_number'])} • ${amount(r['total_fils'])}'),
+          subtitle:Text('${text(r['buyer_name'])}\n${submissionLabel(r)}'),
           trailing:const Icon(Icons.chevron_right),onTap:()=>details(r),
         )),
       ]);

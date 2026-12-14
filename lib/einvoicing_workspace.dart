@@ -312,7 +312,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     else if(tab==1)WafeqSandboxConnection(controller:connection)
     else if(tab==2)readiness()
     else if(tab==6)...[heading('Administrator diagnostics','Fictional sandbox test documents only. Technical validation, delivery and XML checks.'),const SizedBox(height:12),metrics(),sandboxTable(),WafeqSampleValidation(controller:connection),WafeqPercentageValidation(controller:connection)]
-    else if(tab==8)EInvoiceSubmissionRegister(key:ValueKey('submission-register-'+widget.companyId.toString()),companyId:widget.companyId)
+    else if(tab==8)EInvoiceSubmissionRegister(key:ValueKey('submission-register-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==7)WafeqLiveSetup(key:ValueKey('live-setup-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==5)EInvoiceDraftRegister(key:ValueKey('draft-register-${widget.companyId}'),companyId:widget.companyId,call:widget.connectionCall)
     else if(tab==3)pending('Incoming invoices','Supplier invoice reception and review will be available after the inbound sandbox integration is verified.',Icons.inbox_outlined)
