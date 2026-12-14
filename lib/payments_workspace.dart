@@ -42,8 +42,9 @@ List<PaymentRow> statementRunningBalances(PaymentRow statement){
 bool paymentInvoiceVisible(PaymentRow row,String filter){
   if(filter=='removed')return row['_removed']==true;
   if(row['_removed']==true)return false;
-  final state=_f(row['credited_fils'])>0?'credited':_f(row['outstanding_fils'])==0?'paid':'outstanding';
-  return filter=='all'||filter==state;
+  final credit=_f(row['credited_fils']),outstanding=_f(row['outstanding_fils']);
+  final fully=credit>0&&_f(row['effective_total_fils'])==0;
+  return filter=='all'||(filter=='credited'&&credit>0)||(filter=='outstanding'&&outstanding>0)||(filter=='paid'&&outstanding==0&&!fully);
 }
 const paymentMethods={'cash':'Cash','bank_transfer':'Bank transfer','cheque':'Cheque','other':'Other'};
 
@@ -142,7 +143,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
   Widget summary(String label,int value)=>Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(ErpStyle.radius)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(label,style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:8),Text('AED ${_m(value)}',style:Theme.of(context).textTheme.headlineSmall?.copyWith(color:ErpStyle.brand)),
   ]));
-  String invoiceStatus(PaymentRow r)=>r['_removed']==true?(_f(r['outstanding_fils'])>0?'Removed / unpaid':'Removed'):_f(r['credited_fils'])>0?'Credited':_f(r['outstanding_fils'])==0?'Paid':'Outstanding';
+  String invoiceStatus(PaymentRow r)=>r['_removed']==true?(_f(r['outstanding_fils'])>0?'Removed / unpaid':'Removed'):_f(r['credited_fils'])>0?(_f(r['effective_total_fils'])==0?'Fully credited':_f(r['outstanding_fils'])>0?'Partial credit / outstanding':'Partial credit / paid'):_f(r['outstanding_fils'])==0?'Paid':'Outstanding';
   Widget status(String label)=>Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:const Color(0xFFF3E5EA),borderRadius:BorderRadius.circular(8)),child:Text(label,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:ErpStyle.brand)));
   Widget invoiceCard(PaymentRow r)=>Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:Text('${r['invoice_number']} · ${r['subject']}',style:Theme.of(context).textTheme.titleMedium)),const SizedBox(width:8),status(invoiceStatus(r))]),

@@ -20,5 +20,8 @@ void main(){
     await tester.tap(find.text('INV-26-01'));await tester.pumpAndSettle();
     expect(find.text(row['subject'] as String),findsOneWidget);
     expect(tester.takeException(),isNull);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:InvoiceCardHeading(row:row,creditedFils:4175))));
+    expect(find.text('Partially credited'),findsOneWidget);
+    expect(find.text('After credits AED 100.00'),findsOneWidget);
   });
 }

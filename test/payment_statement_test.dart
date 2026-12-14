@@ -14,6 +14,14 @@ void main(){
     expect(paymentInvoiceVisible({...row,'credited_fils':31500,'outstanding_fils':0},'all'),isFalse);
   });
 
+  test('partial electronic credits remain payable and visible in both filters',(){
+    final r=<String,dynamic>{'credited_fils':105000,'effective_total_fils':210000,'outstanding_fils':150000};
+    expect(paymentInvoiceVisible(r,'outstanding'),isTrue);
+    expect(paymentInvoiceVisible(r,'credited'),isTrue);
+    expect(paymentInvoiceVisible(r,'paid'),isFalse);
+    expect(paymentInvoiceVisible({...r,'outstanding_fils':0},'paid'),isTrue);
+    expect(paymentInvoiceVisible({...r,'effective_total_fils':0,'outstanding_fils':0},'paid'),isFalse);
+  });
   test('outstanding statement excludes fully paid and other customers, scopes project, and totals net balances',(){
     final balances=<StatementRow>[
       {'id':'a','customer_id':'c','project_id':'p','invoice_number':'INV-1','effective_total_fils':100000,'paid_fils':40000,'outstanding_fils':60000},

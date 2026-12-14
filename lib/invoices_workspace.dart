@@ -52,6 +52,15 @@ Future<List<InvoiceRow>> _projectRows(String table,int companyId,String projectI
   }
   return result;
 }
+Future<List<InvoiceRow>> _projectBalances(int companyId,String projectId) async{
+  final result=<InvoiceRow>[];
+  for(var offset=0;;offset+=200){
+    final page=await Supabase.instance.client.from('erp_invoice_balances').select('id,credited_fils,effective_total_fils,outstanding_fils').eq('company_id',companyId).eq('project_id',projectId).order('id').range(offset,offset+199);
+    result.addAll(page);
+    if(page.length<200)break;
+  }
+  return result;
+}
 Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,required String projectId,required String kind,InvoiceRow? quote,InvoiceRow? draft,String projectLabel='',String customerLabel=''}) async {
   final settings=await Supabase.instance.client.from('erp_company').select(documentDefaultFields).eq('id',companyId).single();
   final services=kind=='tax_invoice'?<ServiceRow>[]:await loadServices(companyId,activeOnly:true);
@@ -79,6 +88,7 @@ class InvoicesWorkspace extends StatefulWidget {
 class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
   final client=Supabase.instance.client;
   List<InvoiceRow> rows=[],quotes=[],credits=[];
+  Map<Object?,InvoiceRow> balances={};
   bool loading=true,busy=false,ready=false;
   final search=TextEditingController();
   String statusFilter='all';
@@ -93,10 +103,10 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     if(!mounted)return;
     setState((){loading=true;ready=false;});
     try{
-      final data=await Future.wait([_projectRows('erp_invoices',widget.companyId,widget.projectId),_projectRows('erp_quotes',widget.companyId,widget.projectId),_projectRows('erp_invoice_credits',widget.companyId,widget.projectId)]);
+      final data=await Future.wait([_projectRows('erp_invoices',widget.companyId,widget.projectId),_projectRows('erp_quotes',widget.companyId,widget.projectId),_projectRows('erp_invoice_credits',widget.companyId,widget.projectId),_projectBalances(widget.companyId,widget.projectId)]);
       final archived=await loadRemovedRecords(widget.companyId,'erp_invoices');
       if(!mounted)return;
-      setState((){removed=archived;rows=data[0];quotes=data[1];credits=data[2];loading=false;ready=true;});
+      setState((){removed=archived;rows=data[0];quotes=data[1];credits=data[2];balances={for(final r in data[3])r['id']:r};loading=false;ready=true;});
     }catch(_){if(mounted)setState((){loading=false;failed=true;message='Could not load invoice records.';});}
   }
   Future<void> edit({InvoiceRow? row}) async{
@@ -165,15 +175,17 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
       if(await removeFromRegister(context,companyId:widget.companyId,entity:'erp_invoices',id:row['id'] as String,label:'invoice')&&mounted)await load();
     }finally{if(mounted)setState(()=>busy=false);}
   }
+  int creditAmount(InvoiceRow row)=>_fils(balances[row['id']]?['credited_fils']);
+  bool fullyCredited(InvoiceRow row)=>creditAmount(row)>0&&_fils(balances[row['id']]?['effective_total_fils'])==0;
   Widget invoiceCard(InvoiceRow row){
     final draft=row['status']=='draft';
     final credit=credits.where((c)=>c['invoice_id']==row['id']).firstOrNull;
     return InvoiceRegisterCard(
       key:PageStorageKey('invoice-${row['id']}'),
-      row:row,credited:credit!=null,
+      row:row,credited:credit!=null||fullyCredited(row),creditedFils:creditAmount(row),
       onDeleteDraft:draft&&!busy?()=>deleteDraft(row):null,
       actions:[
-        if(!draft&&!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>removeDocument(row),icon:const Icon(Icons.delete_outline),label:const Text('Remove from register')),
+        if(!draft&&creditAmount(row)==0&&!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>removeDocument(row),icon:const Icon(Icons.delete_outline),label:const Text('Remove from register')),
           if(draft)...[
             OutlinedButton(onPressed:busy?null:()=>edit(row:row),child:const Text('Edit draft')),
             OutlinedButton.icon(onPressed:busy?null:()=>deleteDraft(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete draft')),
@@ -181,9 +193,10 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
           ]else ...[
             OutlinedButton.icon(onPressed:busy?null:()=>showCommercialPreview(context,CommercialDocument(row,invoice:true),saved:true),icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
             OutlinedButton.icon(onPressed:busy?null:()=>pdf(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('PDF')),
-            if(credit==null&&!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>openEInvoicePreparation(context,companyId:widget.companyId,invoiceId:row['id'].toString()),icon:const Icon(Icons.fact_check_outlined),label:const Text('E-invoice review')),
-            if(credit==null)OutlinedButton.icon(onPressed:busy?null:()=>correctInvoice(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete / cancel invoice'))
-            else OutlinedButton.icon(onPressed:busy?null:()=>creditPdf(credit),icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(credit['credit_number'].toString())),
+            if(credit==null&&creditAmount(row)==0&&!removed.contains(row['id']))OutlinedButton.icon(onPressed:busy?null:()=>openEInvoicePreparation(context,companyId:widget.companyId,invoiceId:row['id'].toString()),icon:const Icon(Icons.fact_check_outlined),label:const Text('E-invoice review')),
+            if(credit==null&&creditAmount(row)==0)OutlinedButton.icon(onPressed:busy?null:()=>correctInvoice(row),icon:const Icon(Icons.delete_outline),label:const Text('Delete / cancel invoice'))
+            else if(credit!=null)OutlinedButton.icon(onPressed:busy?null:()=>creditPdf(credit),icon:const Icon(Icons.picture_as_pdf_outlined),label:Text(credit['credit_number'].toString()))
+            else const Text('Electronic credit history is available in E-Invoicing > Credit Notes.'),
           ],
       ],
     );
@@ -193,10 +206,10 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
     if(!ready)return EditorPanel(title:'Invoice register unavailable',child:Column(children:[Text(message??'Could not load invoices.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final all=rows.where((r)=>r['kind']==widget.kind).toList();
-    final activeRows=all.where((r)=>statusFilter=='removed'?removed.contains(r['id']):!removed.contains(r['id'])&&(statusFilter!='all'||!credits.any((c)=>c['invoice_id']==r['id']))).toList();
-    final visible=filterDocuments(activeRows,search.text,statusFilter,searchable:(r)=>'${r['invoice_number']??''} ${r['quote_number']??''} ${r['subject']}',state:(r)=>removed.contains(r['id'])?'removed':credits.any((c)=>c['invoice_id']==r['id'])?'credited':r['status'].toString());
+    final activeRows=all.where((r)=>statusFilter=='removed'?removed.contains(r['id']):!removed.contains(r['id'])&&(statusFilter!='all'||!fullyCredited(r)&&!credits.any((c)=>c['invoice_id']==r['id']))).toList();
+    final visible=filterDocuments(activeRows,search.text,statusFilter,searchable:(r)=>'${r['invoice_number']??''} ${r['quote_number']??''} ${r['subject']}',state:(r)=>removed.contains(r['id'])?'removed':fullyCredited(r)||credits.any((c)=>c['invoice_id']==r['id'])?'credited':creditAmount(r)>0?'partial_credit':r['status'].toString());
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      DocumentRegisterToolbar(title:'${invoiceLabel(widget.kind)} register',description:'Review saved invoices, incomplete saves and credited documents.',createLabel:'New ${invoiceLabel(widget.kind).toLowerCase()}',total:all.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'Active documents','draft':'Draft','issued':'Saved','credited':'Cancelled / credited','removed':'Removed records'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>edit(),disabled:busy),
+      DocumentRegisterToolbar(title:'${invoiceLabel(widget.kind)} register',description:'Review saved invoices, incomplete saves and credited documents.',createLabel:'New ${invoiceLabel(widget.kind).toLowerCase()}',total:all.length,visible:visible.length,search:search,status:statusFilter,statuses:const {'all':'Active documents','draft':'Draft','issued':'Saved','credited':'Fully credited','partial_credit':'Partially credited','removed':'Removed records'},onSearch:(_)=>setState((){}),onStatus:(v)=>setState(()=>statusFilter=v),onRefresh:load,onCreate:()=>edit(),disabled:busy),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
       if(busy)const LinearProgressIndicator(),
       const SizedBox(height:16),
@@ -209,15 +222,16 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
 /// The register never renders document line items or long descriptions.
 /// Full document content belongs to Preview and PDF, not the expanded card.
 class InvoiceRegisterCard extends StatelessWidget{
-  const InvoiceRegisterCard({super.key,required this.row,required this.actions,this.credited=false,this.onDeleteDraft});
+  const InvoiceRegisterCard({super.key,required this.row,required this.actions,this.credited=false,this.creditedFils=0,this.onDeleteDraft});
   final InvoiceRow row;
   final List<Widget> actions;
   final bool credited;
+  final int creditedFils;
   final VoidCallback? onDeleteDraft;
   @override
   Widget build(BuildContext context)=>Card(child:ExpansionTile(
     key:PageStorageKey('invoice-actions-${row['id']}'),
-    title:InvoiceCardHeading(row:row,credited:credited),
+    title:InvoiceCardHeading(row:row,credited:credited,creditedFils:creditedFils),
     subtitle:InvoiceCardMetadata(row:row),
     trailing:row['status']=='draft'?Row(mainAxisSize:MainAxisSize.min,children:[
       IconButton(tooltip:'Delete draft',onPressed:onDeleteDraft,icon:const Icon(Icons.delete_outline)),
@@ -231,17 +245,19 @@ class InvoiceRegisterCard extends StatelessWidget{
 }
 
 class InvoiceCardHeading extends StatelessWidget{
-  const InvoiceCardHeading({super.key,required this.row,this.credited=false});
+  const InvoiceCardHeading({super.key,required this.row,this.credited=false,this.creditedFils=0});
   final InvoiceRow row;
   final bool credited;
+  final int creditedFils;
   @override
   Widget build(BuildContext context){
     final draft=row['status']=='draft';
-    final status=credited?'Fully credited':draft?'Incomplete save':'Saved';
-    final color=credited?const Color(0xFF8A4545):draft?ErpStyle.muted:const Color(0xFF176D54);
+    final status=credited?'Fully credited':creditedFils>0?'Partially credited':draft?'Incomplete save':'Saved';
+    final color=credited||creditedFils>0?const Color(0xFF8A4545):draft?ErpStyle.muted:const Color(0xFF176D54);
     return Wrap(spacing:14,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
       Text(row['invoice_number']?.toString()??'Draft',style:Theme.of(context).textTheme.titleMedium),
       Text('AED ${quoteMoney(_fils(row['total_fils']))}',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:ErpStyle.brand)),
+      if(creditedFils>0)Text('After credits AED ${quoteMoney(_fils(row['total_fils'])-creditedFils)}',style:Theme.of(context).textTheme.bodySmall),
       Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),decoration:BoxDecoration(color:color.withValues(alpha:.10),borderRadius:BorderRadius.circular(8)),child:Text(status,style:TextStyle(color:color,fontSize:12,fontWeight:FontWeight.w700))),
     ]);
   }
