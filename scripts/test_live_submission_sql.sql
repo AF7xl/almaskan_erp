@@ -20,22 +20,33 @@ declare
  d public.erp_einvoice_local_drafts%rowtype;
  i public.erp_invoices%rowtype;
  v uuid; other_v uuid; mismatch_v uuid; stale_v uuid; rid uuid; attempt uuid:=gen_random_uuid();
- reviewer uuid;
+ reviewer uuid; independent_reviewer uuid; foreign_reviewer uuid;
  body text; fingerprint text; response jsonb; ev jsonb; claimed jsonb;
  leased jsonb; token uuid; replacement_token uuid; observation jsonb; outcome jsonb;
 begin
  -- Use only the synthetic invoice already provisioned by local_erp_test.py.
  select x.* into strict original from public.erp_einvoice_local_drafts x join public.erp_einvoice_local_reviews r on r.draft_id=x.id where x.company_id=1;
- select * into strict i from public.erp_invoices where id=original.invoice_id and company_id=1;
+ select * into strict i from public.erp_invoices where subject='CI production gate first stage' and company_id=1 and status='issued';
+ select id into strict independent_reviewer from auth.users where email like 'ci-independent-%@example.com';
+ select id into strict foreign_reviewer from auth.users where email like 'ci-b-%@example.com';
  select reviewed_by into strict reviewer from public.erp_einvoice_local_reviews where draft_id=original.id;
- body:=jsonb_build_object('source_id',i.id::text,'invoice_number',i.invoice_number,'currency','AED','customer',jsonb_build_object('id','0235:1990000002'))::text;
+ body:=jsonb_build_object('source_id',i.id::text,'invoice_number',i.invoice_number,'currency','AED','issue_date',(i.issued_at at time zone 'Asia/Dubai')::date::text,'due_date',((i.issued_at at time zone 'Asia/Dubai')::date+30)::text,'customer',jsonb_build_object('id','0235:1990000002','vat_number','199000000200003','name','Synthetic buyer'),'line_items',jsonb_build_array(jsonb_build_object('description','Fictional service','quantity',1,'unit_code','E48','unit_price',i.net_fils::numeric/100,'tax_category','S','tax_percent',5)))::text;
  fingerprint:=encode(sha256(convert_to(body,'UTF8')),'hex');
- ev:=jsonb_build_object('draft_status','draft_prepared','send_enabled',false,'draft',body::jsonb,'net_fils',i.net_fils,'vat_fils',i.vat_fils,'total_fils',i.total_fils);
+ ev:=jsonb_build_object('draft_status','draft_prepared','send_enabled',false,'draft',body::jsonb,'net_fils',i.net_fils,'vat_fils',i.vat_fils,'total_fils',i.total_fils,'history_mode','linked','prior_credit_count',0,'prior_net_fils',i.prior_net_fils,'supply_date',i.supply_date::text,'confirmed_stage','advance');
  insert into public.erp_einvoice_local_drafts(company_id,invoice_id,source_version,content_sha256,evidence,prepared_by)
  values(1,i.id,i.version,encode(sha256(convert_to(ev::text,'UTF8')),'hex'),ev,reviewer) returning * into d;
  insert into public.erp_einvoice_local_reviews(draft_id,reviewed_by,evidence_sha256) values(d.id,reviewer,d.content_sha256);
  insert into public.erp_wafeq_live_connections(company_id,attempt_id,initiator,expected_tin,external_id,status,expires_at,taxpayer_id,grant_id,tin,requested_mode,approved_scopes)
  values(1,attempt,reviewer,'1990000001','almaskan-live-ci-'||attempt,'authorized',now()+interval '10 minutes','txpay_ci_fixture','tgr_ci_fixture','1990000001','outgoing',array['invoices:read','invoices:write','taxpayer:read']);
+ if public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,fingerprint,attempt) then raise exception 'Missing independent review accepted'; end if;
+ insert into public.erp_live_independent_reviews(company_id,draft_id,evidence_sha256,grant_attempt,reviewed_by,buyer_identity_ref,tax_scope_ref,external_history_ref,expires_at)
+ values(1,d.id,d.content_sha256,attempt,reviewer,'CI buyer only','CI tax only','CI history only',clock_timestamp()+interval '1 day'),
+ (1,d.id,d.content_sha256,attempt,foreign_reviewer,'CI buyer only','CI tax only','CI history only',clock_timestamp()+interval '1 day');
+ if public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,fingerprint,attempt) then raise exception 'Self or foreign review accepted'; end if;
+ insert into public.erp_live_independent_reviews(company_id,draft_id,evidence_sha256,grant_attempt,reviewed_by,buyer_identity_ref,tax_scope_ref,external_history_ref,expires_at)
+ values(1,d.id,d.content_sha256,attempt,independent_reviewer,'CI buyer evidence','CI tax evidence','CI history evidence',clock_timestamp()+interval '1 day');
+ if not public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,fingerprint,attempt) or public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,repeat('0',64),attempt) then raise exception 'Independent gate not bound to exact evidence'; end if;
+ raise notice 'EINVOICE_INDEPENDENT_REVIEW_GATE_PASS';
  response:=jsonb_build_object('valid',true,'invoice_type_code','380','route','delivery','invoice_id',i.invoice_number,'effective_recipient_id','0235:1990000002','errors','[]'::jsonb,'warnings','[]'::jsonb);
  -- Reject provider checks with warnings or unconfirmed routes.
  begin
@@ -94,6 +105,15 @@ begin
  rid:=public.erp_live_confirm_and_reserve(1,v,reviewer,fingerprint);
  if rid is null or public.erp_live_confirm_and_reserve(1,v,reviewer,fingerprint) is distinct from rid then raise exception 'Confirmation not idempotent'; end if;
  if (select count(*) from public.erp_einvoice_live_approvals where validation_id=v)<>1 then raise exception 'Approval not recorded exactly once'; end if;
+ perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer::text,'role','authenticated')::text,true);
+ begin
+   insert into public.erp_invoice_credits(company_id,invoice_id,reason) values(1,i.id,'Synthetic attempted local credit after live reservation');
+   raise exception 'Local correction bypassed production journal';
+ exception when insufficient_privilege then
+   if sqlerrm not like 'Electronic billing history locked%' then raise; end if;
+ end;
+ raise notice 'EINVOICE_LOCAL_CORRECTION_LOCK_PASS';
  if not exists(select 1 from public.erp_einvoice_live_submissions s where s.id=rid and s.validated_at<=s.approved_at and s.approved_at<=s.reserved_at and s.reserved_at<=s.updated_at) then raise exception 'Reservation timestamp sequence invalid'; end if;
  outcome:=public.erp_live_load_workflow_record(1,reviewer,'submission',rid);
  if outcome->>'id' is distinct from rid::text or outcome->>'payload' is distinct from body then raise exception 'Workflow reservation unavailable'; end if;

@@ -537,3 +537,13 @@ for token in [a,b]:
 deny(lambda:rest('erp_einvoice_live_recovery_jobs',admin=True))
 deny(lambda:request('/rest/v1/rpc/erp_live_claim_recovery','POST',{},admin=True))
 print('EINVOICE_AUTOMATIC_RECOVERY_LOCK_PASS')
+
+# Synthetic independent review fixture (local CI only).
+independent_token=provision(f"ci-independent-{suffix}@example.com",secrets.token_urlsafe(24),[1])
+gate_quote=insert("erp_quotes",{"company_id":1,"project_id":project["id"],"kind":"quotation","subject":"CI independent gate quotation","lines":[{"description":"Fictional service","quantity":"1","unit":"SQM","rate":"10000"}]},a)
+gate_quote=patch("erp_quotes",gate_quote["id"],{"status":"issued"},a)
+gate_quote=patch("erp_quotes",gate_quote["id"],{"status":"approved"},a)
+gate_invoice=insert("erp_invoices",{"company_id":1,"project_id":project["id"],"quote_id":gate_quote["id"],"kind":"tax_invoice","billing_mode":"tax_percent","taxable_base_fils":gate_quote["net_fils"],"installment_percent":30,"inputs":[],"subject":"CI production gate first stage","supply_date":day},a)
+gate_invoice=patch("erp_invoices",gate_invoice["id"],{"status":"issued"},a)
+assert gate_invoice["prior_net_fils"]==0 and gate_invoice["net_fils"]==300000 and gate_invoice["vat_fils"]==15000
+print("EINVOICE_INDEPENDENT_GATE_FIXTURE_CREATED")
