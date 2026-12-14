@@ -557,6 +557,7 @@ class _WafeqGuidedErpTestState extends State<WafeqGuidedErpTest>{
         if(s['invoice_number']!=null)SelectableText('${s['invoice_number']}'),
         if(s['document_id']!=null)SelectableText('Provider document: ${s['document_id']}'),
         if(s['submission_status']!=null)Text('Initial submission: ${s['submission_status']}'),
+        if(controller.status?['erp_test_webhook'] is Map)Text('Latest signed sandbox notification: ${controller.status?['erp_test_webhook']['status_hint']??'status changed'} — independently refresh to confirm.'),
         if(s['provider_document_status']!=null)Text('Provider status: ${s['provider_document_status']}'),
         if(s['delivery_status']!=null)Text('Simulated delivery: ${s['delivery_status']}'),
         if(s['sandbox_tax_response']!=null)Text('Simulated tax response: ${s['sandbox_tax_response']}'),

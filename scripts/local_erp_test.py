@@ -445,3 +445,11 @@ deny(lambda:rest("erp_einvoice_local_reviews","DELETE",admin=True,query="draft_i
 stale_draft=review_archive(review_source,review_source["version"]+1)
 deny(lambda:request(review_rpc,"POST",{**review_args,"p_draft":stale_draft["id"],"p_fingerprint":stale_draft["content_sha256"]},admin=True))
 print("EINVOICE_LOCAL_REVIEW_RECEIPT_PASS")
+
+# Webhook inbox is service-only and append-only.
+deny(lambda:rest('erp_wafeq_sandbox_events',token=a))
+deny(lambda:rest('erp_wafeq_sandbox_events',token=b))
+assert isinstance(rest('erp_wafeq_sandbox_events',admin=True),list)
+deny(lambda:rest('erp_wafeq_sandbox_events','PATCH',{'status_hint':'failed'},admin=True,query='is_test=eq.true'))
+deny(lambda:rest('erp_wafeq_sandbox_events','DELETE',admin=True,query='is_test=eq.true'))
+print('EINVOICE_SANDBOX_WEBHOOK_INBOX_ACL_PASS')

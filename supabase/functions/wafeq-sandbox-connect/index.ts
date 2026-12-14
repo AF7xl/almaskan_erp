@@ -541,6 +541,11 @@ function publicErpTest(row:Row|undefined,s:ErpTest|undefined){
   if(!matchesSample(row,s))return {status:"connection_changed"};
   return {...publicSample(row,s),net_fils:s.net_fils,vat_fils:s.vat_fils,total_fils:s.total_fils,observed_total_fils:s.observed_total_fils,amount_status:s.amount_status,xml_status:s.xml_status,xml_checked_at:s.xml_checked_at,xml_sha256:s.xml_sha256,xml_result:s.xml_result};
 }
+async function latestSandboxEvent(row:Row|undefined,s:ErpTest|undefined){
+  if(!matchesSample(row,s)||!s||s.status!=="accepted")return null;
+  const events=await rest("erp_wafeq_sandbox_events",{select:"event_type,created_at,status_hint",synthetic_source_id:"eq."+s.source_id,grant_id:"eq."+s.grant_id,is_test:"eq.false",order:"created_at.desc,event_id.desc",limit:"1"});
+  return events[0]??null;
+}
 async function erpTestOperation(row:Row|undefined,user:string,company:number,action:string){
   if(!permitted(row)||!row.tin)return {operation_status:"permission_required"};
   const key=sandboxKey();if(!key)return {operation_status:"setup_required"};
@@ -801,7 +806,7 @@ Deno.serve(async(req:Request)=>{
     if(data.action==="prepare_reviewed_erp_draft")return json(await prepareReviewedDraft(user,company,data.invoice_id,data.options??{}));
     if(data.action==="production_gate")return json({mode:"sandbox_only",send_enabled:false,requirements:["live_asp_subscription","live_company_onboarding","verified_seller_and_buyer_identity","tax_and_credit_note_review","live_submission_and_tracking_acceptance"]});
     const existing=await getRow(company);
-    if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company)),erp_test:publicErpTest(existing,await getErpTest(company))}: {})});
+    if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company)),erp_test:publicErpTest(existing,await getErpTest(company)),erp_test_webhook:await latestSandboxEvent(existing,await getErpTest(company))}: {})});
     if(["prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","recover_erp_test"].includes(data.action))return json(await erpTestOperation(existing,user,company,data.action));
     if(data.action==="upgrade")return await startUpgrade(existing,user);
     if(data.action==="validate_sample")return json(await validateSample(existing,user,company));

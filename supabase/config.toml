@@ -31,3 +31,6 @@ file_size_limit = "20MiB"
 
 [functions.wafeq-sandbox-connect]
 verify_jwt = false
+
+[functions.wafeq-sandbox-webhook]
+verify_jwt = false
