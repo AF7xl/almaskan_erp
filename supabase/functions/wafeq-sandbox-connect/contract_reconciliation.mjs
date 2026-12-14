@@ -13,7 +13,7 @@ export function readContractTotal(raw,sample){
   if(!outer)return {status:"unavailable",reason:"unexpected_response"};
   const document=object(outer.document)??object(outer.invoice)??object(outer.data)??outer;
   const ids=[document.document_id,document.id,document.invoice_id].filter(v=>typeof v==="string"&&v.startsWith("inv_"));
-  if(!ids.includes(sample.document_id)||ids.some(v=>v!==sample.document_id)||(document.document_id!=null&&document.document_id!==sample.document_id)||document.invoice_number!==sample.invoice_number||(document.source_id!=null&&document.source_id!==sample.invoice_number))return {status:"unavailable",reason:"identity_not_verified"};
+  if(!ids.includes(sample.document_id)||ids.some(v=>v!==sample.document_id)||(document.document_id!=null&&document.document_id!==sample.document_id)||document.invoice_number!==sample.invoice_number||(document.source_id!=null&&document.source_id!==(sample.source_id??sample.invoice_number)))return {status:"unavailable",reason:"identity_not_verified"};
   if(document.currency!=="AED")return {status:"unavailable",reason:"currency_not_verified"};
   const total=exactFils(document.total);
   if(total===null)return {status:"unavailable",reason:"provider_total_not_available"};
