@@ -6,7 +6,7 @@ import 'service_catalog.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_defaults.dart';
-import 'einvoice_party_profile.dart';
+import 'business_profile_fields.dart';
 
 const profileFields = <String,String>{
   'short_name':'Company display name', 'legal_name':'Legal company name',
@@ -27,7 +27,7 @@ String numberPreview(String kind,int year,int number) =>
 
 typedef ProfileLoader=Future<Map<String,dynamic>> Function(int companyId);
 typedef SequenceLoader=Future<List<Map<String,dynamic>>> Function(int companyId,int year);
-const settingsSections=['Company profile','Document numbering','Services & rates','Branding','E-invoicing details'];
+const settingsSections=['Company profile','Document numbering','Services & rates','Branding'];
 
 class CompanySettings extends StatefulWidget {
   const CompanySettings({super.key,required this.companyId,required this.onSaved,this.profileLoader,this.sequenceLoader});
@@ -44,6 +44,8 @@ class _CompanySettingsState extends State<CompanySettings> {
   final fields={for(final key in profileFields.keys) key:TextEditingController()};
   final numbers={for(final key in numberKinds.keys) key:TextEditingController()};
   final form=GlobalKey<FormState>();
+  final business=BusinessProfileDraft();
+  Map<String,dynamic> expectedBase={};
   final floor=<String,int>{};
   final existing=<String>{};
   late int year=DateTime.now().toUtc().add(const Duration(hours:4)).year;
@@ -58,14 +60,18 @@ class _CompanySettingsState extends State<CompanySettings> {
   @override
   void dispose(){
     for(final c in [...fields.values,...numbers.values]) {c.dispose();}
+    business.dispose();
     super.dispose();
   }
   Future<void> load() async {
     setState(() {loading=true;ready=false;message=null;});
     try {
       final profile=widget.profileLoader!=null?await widget.profileLoader!(widget.companyId):await client.from('erp_company').select(profileFields.keys.join(',')).eq('id',widget.companyId).single();
+      final party=widget.profileLoader==null?await readBusinessProfile(widget.companyId):null;
       if(!mounted)return;
-      for(final entry in fields.entries){entry.value.text=profile[entry.key] as String? ?? '';}
+      expectedBase={for(final key in profileFields.keys)key:profile[key]?.toString()??''};
+      business.populate(party);
+      for(final entry in fields.entries){entry.value.text=expectedBase[entry.key] as String;}
       setState((){loading=false;ready=true;failed=false;});
       await loadSequences();
     }catch(_){
@@ -92,16 +98,20 @@ class _CompanySettingsState extends State<CompanySettings> {
   }
   Future<void> saveProfile() async {
     if(busy || !ready || !(form.currentState?.validate()??false)) return;
+    final licenceError=business.licenceError;
+    if(licenceError!=null){setState((){failed=true;message=licenceError;});return;}
     final payload={for(final e in fields.entries)e.key:e.value.text.trim()};
     setState((){busy=true;message=null;});
     try{
-      final result=await client.from('erp_company').update(payload).eq('id',widget.companyId).select('id,short_name,legal_name').single();
+      final result=await saveBusinessProfile(companyId:widget.companyId,create:false,base:payload,party:business.values,expectedBase:expectedBase,revision:business.revision);
       if(!mounted)return;
+      expectedBase=Map<String,dynamic>.from(payload);
+      business.revision=result['revision'] as int?;
       widget.onSaved(result);
       setState((){failed=false;message='Company details saved.';});
       actionFeedback(context,'Company details saved successfully.');
     }catch(_){
-      if(mounted)setState((){failed=true;message='Could not save company details. Check permissions and values.';});
+      if(mounted)setState((){failed=true;message='Company profile save not confirmed. Reload if another user changed these details; check the values and permissions.';});
     }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> saveNumber(String kind) async {
@@ -151,7 +161,11 @@ class _CompanySettingsState extends State<CompanySettings> {
     ]);
   });
   Widget profile()=>Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    EditorPanel(title:'Company identity',description:'Legal and contact information for this company’s documents.',child:fieldGrid(['short_name','legal_name','trn','phone','email','address'])),
+    EditorPanel(title:'Company identity',description:'Legal name, trading name and VAT registration used for future documents.',child:fieldGrid(['short_name','legal_name','trn'])),
+    const SizedBox(height:18),
+    EditorPanel(title:'Contact & document address',description:'Primary contact information and the exact address printed on new documents.',child:fieldGrid(['phone','email','address'])),
+    const SizedBox(height:18),
+    BusinessProfileFields(draft:business,trn:fields['trn']!,printAddress:fields['address']!,enabled:!busy),
     const SizedBox(height:18),
     EditorPanel(title:'Bank details',description:'Payment information printed on applicable documents.',child:fieldGrid(['bank_name','bank_account_name','bank_account_number','iban','bank_branch'])),
     const SizedBox(height:18),
@@ -208,7 +222,6 @@ class _CompanySettingsState extends State<CompanySettings> {
       if(section=='Company profile')profile()
       else if(section=='Document numbering')numbering()
       else if(section=='Services & rates')ServicesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId)
-      else if(section=='E-invoicing details')EInvoicePartyProfile(key:ValueKey('einvoice-${widget.companyId}'),companyId:widget.companyId)
       else PrivateFilesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId),
     ]);
   }

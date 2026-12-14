@@ -12,7 +12,7 @@ import 'quote_math.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'record_actions.dart';
-import 'einvoice_party_profile.dart';
+import 'business_profile_fields.dart';
 
 typedef Record = Map<String, dynamic>;
 const projectStatuses = <String,String>{
@@ -291,7 +291,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       ])),
       const SizedBox(height:16),
       Wrap(spacing:10,runSpacing:10,children:[
-        if(!isRemoved(row)&&row['customer_type']=='company')OutlinedButton.icon(onPressed:()=>showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Customer e-invoicing details'),content:SizedBox(width:740,child:SingleChildScrollView(child:EInvoicePartyProfile(companyId:companyId,customerId:row['id'] as String,existingTrn:row['trn']?.toString()??''))),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))])),icon:const Icon(Icons.fact_check_outlined),label:const Text('E-invoicing details')),
+         if(!isRemoved(row))OutlinedButton.icon(onPressed:()=>edit('erp_customers',row:row),icon:const Icon(Icons.fact_check_outlined),label:const Text('Business & e-invoicing profile')),
         OutlinedButton(onPressed:()=>setState(()=>activeTab='Statement'),child:const Text('View statement')),
         OutlinedButton(onPressed:()=>setState(()=>activeTab='Contacts'),child:const Text('View contacts')),
         OutlinedButton(onPressed:()=>setState(()=>activeTab='Projects'),child:const Text('View projects')),
@@ -445,6 +445,10 @@ class _RecordEditorState extends State<RecordEditor> {
   String get table=>widget.table;
   bool get isProject=>table=='erp_projects';
   bool get isContact=>table=='erp_customer_contacts';
+  bool get isCustomer=>!isProject&&!isContact;
+  final business=BusinessProfileDraft();
+  bool profileLoading=false,profileReady=true;
+  Map<String,dynamic>? expectedBase;
   late final fields=<String,String>{
     'name':isProject?'Project name':isContact?'Contact name':'Customer name',
     if(isProject)'lpo_number':'LPO number (optional)',
@@ -457,15 +461,36 @@ class _RecordEditorState extends State<RecordEditor> {
   late String type=widget.row?['customer_type'] as String? ?? 'company';
   late String? customer=widget.row?['customer_id'] as String? ?? widget.customerId;
   @override
-  void dispose(){for(final c in controllers.values){c.dispose();}super.dispose();}
+  void initState(){
+    super.initState();
+    if(isCustomer&&widget.row!=null){loadBusiness();}
+  }
+  Future<void> loadBusiness() async{
+    setState((){profileLoading=true;profileReady=false;error=null;});
+    try{
+      final row=await client.from('erp_customers').select('name,customer_type,address,trn,phone,email').eq('company_id',widget.companyId).eq('id',id).single();
+      final party=await readBusinessProfile(widget.companyId,customerId:id);
+      if(!mounted)return;
+      expectedBase=Map<String,dynamic>.from(row);
+      for(final entry in controllers.entries){entry.value.text=row[entry.key]?.toString()??'';}
+      type=row['customer_type'] as String;
+      business.populate(party);
+      setState((){profileLoading=false;profileReady=true;});
+    }catch(_){if(mounted)setState((){profileLoading=false;error='Unable to load customer business details. Retry.';});}
+  }
+  @override
+  void dispose(){for(final c in controllers.values){c.dispose();}business.dispose();super.dispose();}
   Future<void> save() async {
-    if(busy||!(form.currentState?.validate()??false))return;
+    if(busy||!profileReady||!(form.currentState?.validate()??false))return;
+    if(isCustomer&&business.licenceError!=null){setState(()=>error=business.licenceError);return;}
     if((isProject||isContact)&&customer==null){setState(()=>error='Select a customer.');return;}
     final payload=<String,dynamic>{for(final entry in controllers.entries)entry.key:entry.value.text.trim(),
       if(isProject)'status':status,if(!isProject&&!isContact)'customer_type':type};
     setState((){busy=true;error=null;});
     try{
-      if(widget.row!=null){
+      if(isCustomer){
+        await saveBusinessProfile(companyId:widget.companyId,customerId:id,create:widget.row==null,base:payload,party:business.values,expectedBase:expectedBase,revision:business.revision);
+      }else if(widget.row!=null){
         await client.from(table).update(payload).eq('company_id',widget.companyId).eq('id',id).select('id').single();
       }else{
         // Reuse the request ID after a failed response, so retry cannot create a duplicate project.
@@ -482,9 +507,12 @@ class _RecordEditorState extends State<RecordEditor> {
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(
     title:Text('${widget.row==null?'New':'Edit'} ${isProject?'project':isContact?'contact':'customer'}'),
-    content:SizedBox(width:640,child:SingleChildScrollView(child:Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+    content:SizedBox(width:isCustomer?820:640,child:SingleChildScrollView(child:Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
       Text(isProject?'Link this project to a customer.':isContact?'Add a contact person for this customer.':'Create or update customer details.',style:Theme.of(context).textTheme.bodySmall),
       const SizedBox(height:20),
+      if(profileLoading)const LinearProgressIndicator()
+      else if(!profileReady)OutlinedButton(onPressed:loadBusiness,child:const Text('Retry profile')),
+      if(isCustomer)const Text('1. Business identity & primary contact',style:TextStyle(fontWeight:FontWeight.w700)),
       if(isProject&&widget.row==null) DropdownButtonFormField<String>(
         value:customer, isExpanded:true, decoration:const InputDecoration(labelText:'Customer'),
         items:widget.customers.map((c)=>DropdownMenuItem<String>(value:c['id'] as String,child:Text(c['name'] as String,overflow:TextOverflow.ellipsis))).toList(),
@@ -496,7 +524,7 @@ class _RecordEditorState extends State<RecordEditor> {
         onChanged:busy?null:(v)=>setState(()=>type=v!),
       ),
       for(final entry in fields.entries)Padding(padding:const EdgeInsets.only(top:12),child:TextFormField(
-        controller:controllers[entry.key],enabled:!busy,decoration:InputDecoration(labelText:entry.value),
+        controller:controllers[entry.key],enabled:!busy&&profileReady,decoration:InputDecoration(labelText:isCustomer&&entry.key=='address'?'Printed document address':isCustomer&&entry.key=='name'?'Legal / customer name':entry.value),
         maxLines:entry.key=='address'?2:1,
         validator:(v){
           final text=(v??'').trim();
@@ -505,6 +533,14 @@ class _RecordEditorState extends State<RecordEditor> {
           return null;
         },
       )),
+      if(isCustomer&&profileReady)...[
+        const SizedBox(height:20),
+        const Text('2. Registration, address & billing details',style:TextStyle(fontWeight:FontWeight.w700)),
+        const SizedBox(height:12),
+        BusinessProfileFields(draft:business,trn:controllers['trn']!,printAddress:controllers['address']!,enabled:!busy,company:type=='company'),
+        const SizedBox(height:12),
+        const Text('Additional contact persons can be managed in the customer Contacts tab. Saving this profile does not modify issued invoices.'),
+      ],
       if(isProject)...[
         const SizedBox(height:12),
         DropdownButtonFormField<String>(value:status,isExpanded:true,decoration:const InputDecoration(labelText:'Status'),
@@ -515,7 +551,7 @@ class _RecordEditorState extends State<RecordEditor> {
     ])))),
     actions:[
       TextButton(onPressed:busy?null:()=>Navigator.pop(context,false),child:const Text('Cancel')),
-      FilledButton(onPressed:busy?null:save,child:Text(busy?'Saving…':'Save')),
+      FilledButton(onPressed:busy||!profileReady?null:save,child:Text(busy?'Saving…':isCustomer?'Save customer profile':'Save')),
     ],
   ));
 }
