@@ -521,3 +521,13 @@ for token in [a,b]:
     deny(lambda:request('/rest/v1/rpc/erp_live_load_workflow_record','POST',{'p_company':1,'p_user':review_user,'p_kind':'draft','p_id':review_draft['id']},token=token))
 deny(lambda:request('/rest/v1/rpc/erp_live_load_workflow_record','POST',{'p_company':1,'p_user':review_user,'p_kind':'draft','p_id':review_draft['id']},admin=True))
 print('EINVOICE_LIVE_WORKFLOW_RECORD_LOCK_PASS')
+
+# Independent release evidence is not writable/readable by clients or runtime.
+for token in [a,b]:
+    deny(lambda:rest('erp_live_independent_reviews',token=token))
+deny(lambda:rest('erp_live_independent_reviews',admin=True))
+deny(lambda:rest('erp_live_independent_reviews','POST',{},admin=True))
+for token in [a,b]:
+    deny(lambda:request('/rest/v1/rpc/erp_live_independent_gate','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id'],'p_evidence':'0'*64,'p_payload_hash':'0'*64,'p_attempt':review_draft['id']},token=token))
+deny(lambda:request('/rest/v1/rpc/erp_live_independent_gate','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id'],'p_evidence':'0'*64,'p_payload_hash':'0'*64,'p_attempt':review_draft['id']},admin=True))
+print('EINVOICE_INDEPENDENT_REVIEW_LOCK_PASS')

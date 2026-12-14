@@ -1,0 +1,57 @@
+begin;
+-- Independent compliance evidence must be supplied by an authorized release
+-- reviewer after checking actual supporting documents. No automated attestation.
+create table public.erp_live_independent_reviews(
+ id uuid primary key default gen_random_uuid(),
+ company_id integer not null references public.erp_company(id),
+ draft_id uuid not null references public.erp_einvoice_local_drafts(id),
+ evidence_sha256 text not null check(evidence_sha256 ~ '^[0-9a-f]{64}$'),
+ grant_attempt uuid not null,
+ reviewed_by uuid not null,
+ buyer_identity_ref text not null check(length(btrim(buyer_identity_ref)) between 8 and 250),
+ tax_scope_ref text not null check(length(btrim(tax_scope_ref)) between 8 and 250),
+ external_history_ref text not null check(length(btrim(external_history_ref)) between 8 and 250),
+ reviewed_at timestamptz not null default clock_timestamp(),
+ expires_at timestamptz not null,
+ check(expires_at>reviewed_at and expires_at<=reviewed_at+interval '30 days')
+);
+alter table public.erp_live_independent_reviews enable row level security;
+revoke all on public.erp_live_independent_reviews from public,anon,authenticated,service_role;
+create trigger erp_live_independent_review_immutable before update or delete on public.erp_live_independent_reviews for each row execute function public.erp_live_evidence_immutable();
+-- First supported release: quote-linked, standard-rated AED service invoices,
+-- no credit history, with every prior reference independently reconciled.
+-- An attestation alone never establishes current invoice or provider identity.
+create function public.erp_live_independent_gate(p_company integer,p_user uuid,p_draft uuid,p_evidence text,p_payload_hash text,p_attempt uuid)
+returns boolean language plpgsql security invoker set search_path=pg_catalog as $$
+declare d public.erp_einvoice_local_drafts%rowtype; i public.erp_invoices%rowtype; e jsonb; refs jsonb; ref jsonb; n integer; prior_sum numeric:=0; previous record;
+begin
+ if not public.erp_live_submission_release_enabled() then return false; end if;
+ if not exists(select 1 from public.erp_company_access a join public.erp_members m on m.user_id=a.user_id where a.company_id=p_company and a.user_id=p_user and m.active and m.role='admin') then return false; end if;
+ select * into d from public.erp_einvoice_local_drafts where id=p_draft and company_id=p_company and content_sha256=p_evidence;
+ if not found then return false; end if;
+ e:=d.evidence;
+ if e->>'history_mode' is distinct from 'linked' or e->>'prior_credit_count' is distinct from '0' or e->>'draft_status' is distinct from 'draft_prepared' or e->'send_enabled' is distinct from 'false'::jsonb or jsonb_typeof(e->'draft') is distinct from 'object' or encode(sha256(convert_to((e->'draft')::text,'UTF8')),'hex') is distinct from p_payload_hash then return false; end if;
+ if not exists(select 1 from public.erp_live_independent_reviews r where r.company_id=p_company and r.draft_id=d.id and r.evidence_sha256=d.content_sha256 and r.grant_attempt=p_attempt and r.reviewed_by<>p_user and r.reviewed_at<=clock_timestamp() and r.expires_at>clock_timestamp()) then return false; end if;
+ if not exists(select 1 from public.erp_einvoice_local_reviews r where r.draft_id=d.id and r.evidence_sha256=d.content_sha256 and not r.send_enabled) or not exists(select 1 from public.erp_wafeq_live_connections l where l.company_id=p_company and l.attempt_id=p_attempt and l.status='authorized' and l.requested_mode='outgoing') then return false; end if;
+ select * into i from public.erp_invoices where id=d.invoice_id and company_id=p_company and version=d.source_version and status='issued' and kind='tax_invoice' and billing_mode='tax_percent';
+ if not found or i.quote_id is null or i.family_id is null or i.net_fils::text is distinct from e->>'net_fils' or i.vat_fils::text is distinct from e->>'vat_fils' or i.total_fils::text is distinct from e->>'total_fils' or i.prior_net_fils::text is distinct from e->>'prior_net_fils' or i.supply_date::text is distinct from e->>'supply_date' then return false; end if;
+ if exists(select 1 from public.erp_invoice_credits c join public.erp_invoices x on x.id=c.invoice_id and x.company_id=c.company_id where x.company_id=p_company and x.family_id=i.family_id) or exists(select 1 from public.erp_record_removals z join public.erp_invoices x on x.id=z.record_id and x.company_id=z.company_id where z.entity='erp_invoices' and x.company_id=p_company and x.family_id=i.family_id) then return false; end if;
+ refs:=coalesce(e#>'{draft,preceding_invoices}','[]'::jsonb);
+ if jsonb_typeof(refs)<>'array' or jsonb_array_length(refs)>20 then return false; end if;
+ select count(*) into n from public.erp_invoices x where x.company_id=p_company and x.family_id=i.family_id and x.id<>i.id and x.issued_at<i.issued_at;
+ if n<>jsonb_array_length(refs) or (select count(distinct value->>'invoice_number') from jsonb_array_elements(refs))<>n then return false; end if;
+ for ref in select value from jsonb_array_elements(refs) loop
+   select x.id,x.net_fils into previous from public.erp_invoices x
+   join public.erp_einvoice_live_submissions s on s.invoice_id=x.id and s.company_id=x.company_id and s.source_version=x.version and s.status='accepted'
+   join public.erp_einvoice_local_drafts p on p.id=s.draft_id and p.company_id=x.company_id and p.invoice_id=x.id
+   join lateral (select o.delivery_status,o.reporting_status from public.erp_einvoice_live_observations o where o.submission_id=s.id and o.document_id=s.document_id order by o.observed_at desc,o.id desc limit 1) last on true
+   where x.company_id=p_company and x.family_id=i.family_id and x.project_id=i.project_id and x.quote_id=i.quote_id and x.issued_at<i.issued_at and x.status='issued' and x.kind='tax_invoice' and x.invoice_number=ref->>'invoice_number'
+   and p.evidence#>>'{draft,issue_date}'=ref->>'issue_date' and p.evidence#>>'{buyer_snapshot,trn}'=e#>>'{buyer_snapshot,trn}' and p.evidence#>>'{seller_snapshot,trn}'=e#>>'{seller_snapshot,trn}' and p.evidence->>'net_fils'=x.net_fils::text and last.delivery_status='delivered_confirmed' and last.reporting_status='reported';
+   if not found then return false; end if;
+   prior_sum:=prior_sum+previous.net_fils;
+ end loop;
+ return prior_sum=i.prior_net_fils and i.net_fils>0 and i.vat_fils=round(i.net_fils::numeric*0.05) and i.total_fils=i.net_fils+i.vat_fils and prior_sum+i.net_fils<=i.taxable_base_fils;
+exception when others then return false;
+end $$;
+revoke all on function public.erp_live_independent_gate(integer,uuid,uuid,text,text,uuid) from public,anon,authenticated,service_role;
+commit;

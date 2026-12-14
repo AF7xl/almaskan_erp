@@ -1,5 +1,6 @@
 import {scopesForMode,validLiveKey,expectedTin,readLiveAuthorization} from "./live_identity.mjs";
 import {compareRegisteredSeller,readReachability,checkLocalArchive} from "./live_preflight.mjs";
+import {createLiveWorkflow} from "./live_workflow.mjs";
 const AUTH="https://einvoicing.wafeq.com/oauth/authorize",TOKEN="https://einvoicing.wafeq.com/oauth/token";
 const TABLE="erp_wafeq_live_connections",base=Deno.env.get("SUPABASE_URL")??"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
 const clientId=Deno.env.get("WAFEQ_LIVE_CLIENT_ID")??"",clientSecret=Deno.env.get("WAFEQ_LIVE_CLIENT_SECRET")??"",key=Deno.env.get("WAFEQ_LIVE_API_KEY")??"";
@@ -112,7 +113,7 @@ Deno.serve(async req=>{
     const user=await caller(req);if(!user)return json({error:"Authentication required"},401);
     const raw=await req.text();if(raw.length>512)return json({error:"Invalid request"},400);
     const d=JSON.parse(raw),company=d.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions"].includes(d.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
     if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
     if(d.action==="list_submissions"){
       const response=await fetch(base+"/rest/v1/rpc/erp_list_live_submission_status",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
@@ -120,6 +121,39 @@ Deno.serve(async req=>{
       const result=await response.json();
       if(!result||result.company_id!==company||result.environment!=="live"||result.send_enabled!==false||!Array.isArray(result.rows)||result.rows.some((r:any)=>r.company_id!==company)||!await activeAccess(user,company))return json({error:"Submission register unavailable"},403);
       return json(result);
+    }
+    if(["prepare_submission","confirm_submission","recover_submission"].includes(d.action)){
+      // The hosted release remains fail-closed at both environment and SQL level.
+      if(!outgoingConfigured||Deno.env.get("WAFEQ_LIVE_SUBMISSION_ENABLED")!=="true")return json({status:"blocked",reason:"production_release_locked"});
+      const rpc=async(name:string,args:Record<string,unknown>)=>{
+        const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
+        if(!r.ok){await r.body?.cancel();throw Error("workflow storage unavailable");}
+        return await r.json();
+      };
+      try{if(await rpc("erp_live_submission_release_enabled",{})!==true)return json({status:"blocked",reason:"production_release_locked"});}catch{return json({status:"blocked",reason:"production_release_locked"});}
+      const resolveGrant=async(record:any)=>{
+        if(record.company_id!==company||!await activeAccess(user,company))return null;
+        const [g,identity]=await Promise.all([rowFor(company),companyIdentity(company)]);
+        if(!g||g.status!=="authorized"||g.requested_mode!=="outgoing"||g.tin!==identity.tin)return null;
+        return {active:true,environment:"live",company_id:company,connection_attempt_id:g.attempt_id,taxpayer_id:g.taxpayer_id,grant_id:g.grant_id,scopes:g.approved_scopes};
+      };
+      const verifyFresh=async(_scope:any,record:any)=>{
+        const g=await resolveGrant(record);
+        if(!g||g.connection_attempt_id!==record.connection_attempt_id||g.grant_id!==record.grant_id||g.taxpayer_id!==record.taxpayer_id)return false;
+        const gateArgs={p_company:company,p_user:user,p_draft:record.draft_id,p_evidence:record.evidence_sha256,p_payload_hash:record.payload_sha256,p_attempt:record.connection_attempt_id};
+        if(await rpc("erp_live_independent_gate",gateArgs)!==true)return false;
+        const live=await rowFor(company);
+        if(!live||live.attempt_id!==record.connection_attempt_id)return false;
+        const checked=await (await checkDraft(req,user,company,live,record.draft_id)).json();
+        return checked.status==="identity_checks_matched"&&checked.seller_status==="matched"&&checked.buyer_status==="reachable"&&await rpc("erp_live_independent_gate",gateArgs)===true;
+      };
+      const workflow=createLiveWorkflow({rpc,key,resolveGrant,verifyFresh,verifyRecovery:async(_scope:any,record:any)=>{
+        // Recovery uses original grant; changed current invoice does not authorize a resend.
+        const g=await resolveGrant(record);return !!g&&g.connection_attempt_id===record.connection_attempt_id&&g.grant_id===record.grant_id&&g.taxpayer_id===record.taxpayer_id;
+      }});
+      const scope={company,user};
+      const result=d.action==="prepare_submission"?await workflow.prepare(scope,d.draft_id):d.action==="confirm_submission"?await workflow.confirm(scope,{confirmed:d.confirmed,validation_id:d.validation_id,payload_sha256:d.payload_sha256}):await workflow.recover(scope,d.submission_id);
+      return Response.json({...result,company_id:company,environment:"live",send_enabled:result.status==="confirmation_required"},{headers:cors});
     }
     const tin=await companyTin(company),row=await rowFor(company),state=stateOf(row,tin);
     if(d.action==="status"){
