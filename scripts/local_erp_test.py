@@ -516,3 +516,8 @@ for name,args in [('erp_live_store_validation',{'p_company':1,'p_draft':review_d
     deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,admin=True))
     deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,token=a))
 print('EINVOICE_LIVE_REGISTER_SCOPE_AND_CONFIRMATION_LOCK_PASS')
+
+for token in [a,b]:
+    deny(lambda:request('/rest/v1/rpc/erp_live_load_workflow_record','POST',{'p_company':1,'p_user':review_user,'p_kind':'draft','p_id':review_draft['id']},token=token))
+deny(lambda:request('/rest/v1/rpc/erp_live_load_workflow_record','POST',{'p_company':1,'p_user':review_user,'p_kind':'draft','p_id':review_draft['id']},admin=True))
+print('EINVOICE_LIVE_WORKFLOW_RECORD_LOCK_PASS')

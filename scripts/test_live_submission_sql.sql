@@ -80,6 +80,8 @@ begin
  exception when insufficient_privilege then null;
  end;
  update public.erp_wafeq_live_connections set requested_mode='outgoing',approved_scopes=array['invoices:read','invoices:write','taxpayer:read'] where company_id=1;
+ outcome:=public.erp_live_load_workflow_record(1,reviewer,'draft',d.id);
+ if outcome->>'payload' is distinct from body or outcome->>'payload_sha256' is distinct from fingerprint then raise exception 'Workflow draft bytes not preserved'; end if;
  v:=public.erp_live_store_validation(1,d.id,reviewer,body,fingerprint,response||'{"profile_execution_id":"00000000"}'::jsonb,attempt,'txpay_ci_fixture','tgr_ci_fixture');
  begin
    perform public.erp_live_confirm_and_reserve(1,v,reviewer,repeat('0',64));
@@ -87,10 +89,14 @@ begin
  exception when invalid_parameter_value then null;
  end;
  if exists(select 1 from public.erp_einvoice_live_approvals where validation_id=v) then raise exception 'Invalid confirmation created approval'; end if;
+ outcome:=public.erp_live_load_workflow_record(1,reviewer,'validation',v);
+ if outcome->>'payload_sha256' is distinct from fingerprint then raise exception 'Workflow validation unavailable'; end if;
  rid:=public.erp_live_confirm_and_reserve(1,v,reviewer,fingerprint);
  if rid is null or public.erp_live_confirm_and_reserve(1,v,reviewer,fingerprint) is distinct from rid then raise exception 'Confirmation not idempotent'; end if;
  if (select count(*) from public.erp_einvoice_live_approvals where validation_id=v)<>1 then raise exception 'Approval not recorded exactly once'; end if;
  if not exists(select 1 from public.erp_einvoice_live_submissions s where s.id=rid and s.validated_at<=s.approved_at and s.approved_at<=s.reserved_at and s.reserved_at<=s.updated_at) then raise exception 'Reservation timestamp sequence invalid'; end if;
+ outcome:=public.erp_live_load_workflow_record(1,reviewer,'submission',rid);
+ if outcome->>'id' is distinct from rid::text or outcome->>'payload' is distinct from body then raise exception 'Workflow reservation unavailable'; end if;
  raise notice 'EINVOICE_LIVE_CONFIRMATION_TRANSACTION_PASS';
  insert into public.erp_einvoice_live_validations(company_id,draft_id,connection_attempt_id,grant_id,taxpayer_id,payload,payload_sha256,response,validated_at)
  values(1,d.id,attempt,'tgr_ci_fixture','txpay_ci_fixture',body,fingerprint,response,now()-interval '2 minutes') returning id into other_v;
