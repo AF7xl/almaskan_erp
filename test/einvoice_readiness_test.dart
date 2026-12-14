@@ -280,6 +280,7 @@ void main(){
   testWidgets('outgoing register search filters ERP documents; future tabs do not claim working integrations',(tester) async{
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
       companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'authorized','invoice_permission':true},
+      incomingCall:(id,action) async=>{'company_id':id,'environment':'live','send_enabled':false,'financial_posted':false,'sync_enabled':false,'review_enabled':false,'rows':[]},
       loader:(id) async=>[example(),{...example(),'id':'second','invoice_number':'OTHER-02'}],
     )))));
     await tester.pumpAndSettle();
@@ -293,7 +294,9 @@ void main(){
     await tester.ensureVisible(find.byKey(const ValueKey('einvoice-incoming-tab')));
     await tester.tap(find.byKey(const ValueKey('einvoice-incoming-tab')));
     await tester.pumpAndSettle();
-    expect(find.text('Not enabled yet'),findsOneWidget);
+    expect(find.text('Supplier invoice inbox'),findsOneWidget);
+    expect(find.textContaining('Live reception is disabled'),findsOneWidget);
+    expect(find.text('Sync received invoices'),findsNothing);
     expect(find.text('Validate sample invoice'),findsNothing);
   });
 

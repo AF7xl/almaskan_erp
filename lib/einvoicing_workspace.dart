@@ -17,11 +17,12 @@ typedef EInvoiceReadinessLoader=Future<List<Map<String,dynamic>>> Function(int c
 Future<List<Map<String,dynamic>>> loadEInvoiceReadiness(int companyId)=>loadEInvoiceCandidates(companyId);
 
 class EInvoicingWorkspace extends StatefulWidget {
-  const EInvoicingWorkspace({super.key,required this.companyId,this.companyName='',this.loader=loadEInvoiceReadiness,this.connectionCall=callSandboxConnection});
+  const EInvoicingWorkspace({super.key,required this.companyId,this.companyName='',this.loader=loadEInvoiceReadiness,this.connectionCall=callSandboxConnection,this.incomingCall=callLiveSetup});
   final int companyId;
   final String companyName;
   final EInvoiceReadinessLoader loader;
   final SandboxConnectionCall connectionCall;
+  final LiveSetupCall incomingCall;
   @override
   State<EInvoicingWorkspace> createState()=>_EInvoicingWorkspaceState();
 }
@@ -311,7 +312,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     else if(tab==8)EInvoiceSubmissionRegister(key:ValueKey('submission-register-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==7)WafeqLiveSetup(key:ValueKey('live-setup-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==5)EInvoiceDraftRegister(key:ValueKey('draft-register-${widget.companyId}'),companyId:widget.companyId,call:widget.connectionCall)
-    else if(tab==3)EInvoiceIncomingWorkspace(key:ValueKey('incoming-workspace-${widget.companyId}'),companyId:widget.companyId)
+    else if(tab==3)EInvoiceIncomingWorkspace(key:ValueKey('incoming-workspace-${widget.companyId}'),companyId:widget.companyId,call:widget.incomingCall)
     else EInvoiceCreditWorkspace(key:ValueKey('credit-workspace-${widget.companyId}'),companyId:widget.companyId),
   ]));
 }

@@ -198,7 +198,15 @@ Deno.serve(async req=>{
       if(!response.ok){await response.body?.cancel();return json({error:"Incoming workspace unavailable"},503);}
       const r=await response.json();
       if(!r||r.company_id!==company||r.environment!=="live"||r.financial_posted!==false||!Array.isArray(r.rows)||r.rows.some((x:any)=>x.company_id!==company)||!await activeAccess(user,company))return json({error:"Incoming workspace unavailable"},403);
-      return json(r);
+      let enabled=false;
+      if(configured&&Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")==="true"){
+        try{
+          const grant=await fetch(base+"/rest/v1/rpc/erp_incoming_load_grant",{method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
+          if(grant.ok){const g=await grant.json();enabled=g?.company_id===company&&g.scopes?.includes("inbound:read");}else await grant.body?.cancel();
+        }catch{/* fail closed */}
+      }
+      if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+      return json({...r,sync_enabled:enabled,review_enabled:enabled});
     }
     if(d.action==="list_credit_workspace"){
       const response=await fetch(base+"/rest/v1/rpc/erp_list_einvoice_credit_workspace",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});

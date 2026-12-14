@@ -31,13 +31,15 @@ class _EInvoiceIncomingWorkspaceState extends State<EInvoiceIncomingWorkspace>{
   final search=TextEditingController();
   String filter='all';
   bool busy=false;
+  int offset=0;
+  String? syncMessage;
   @override
   void initState(){super.initState();load();}
   void load(){future=widget.call(widget.companyId,'list_incoming_workspace');}
   @override
   void didUpdateWidget(covariant EInvoiceIncomingWorkspace oldWidget){
     super.didUpdateWidget(oldWidget);
-    if(oldWidget.companyId!=widget.companyId||oldWidget.call!=widget.call){search.clear();filter='all';busy=false;load();}
+    if(oldWidget.companyId!=widget.companyId||oldWidget.call!=widget.call){search.clear();filter='all';busy=false;offset=0;syncMessage=null;load();}
   }
   @override
   void dispose(){search.dispose();super.dispose();}
@@ -52,6 +54,23 @@ class _EInvoiceIncomingWorkspaceState extends State<EInvoiceIncomingWorkspace>{
       if(result['company_id']==company&&result['id']==r['id']&&result['status']==decision['decision']&&result['financial_posted']==false){message='Review saved. No expense or VAT entry posted.';}
     }catch(_){/* no raw provider or personal information exposed */}
     finally{if(mounted&&company==widget.companyId){setState((){busy=false;load();});ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));}}
+  }
+  Future<void> sync()async{
+    if(busy)return;
+    final company=widget.companyId;
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Retrieve supplier invoices'),content:const Text('Read one page of received documents through the authorized Wafeq connection. Inbound access may consume provider credits. This does not create any financial entries.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Retrieve'))]));
+    if(!mounted||company!=widget.companyId||confirmed!=true||busy)return;
+    setState(()=>busy=true);
+    var message='Retrieval not confirmed. Review the inbox before retrying.';
+    try{
+      final r=await widget.production(company,'sync_incoming_page',{'offset':offset});
+      if(!mounted||company!=widget.companyId)return;
+      if(r['company_id']==company&&r['environment']=='live'&&r['financial_posted']==false&&r['status']=='page_checked'&&r['next_offset'] is int){
+        offset=r['more_possible']==true?r['next_offset'] as int:0;
+        message='Received: ${r['received']} · Already received: ${r['duplicates']} · Needs attention: ${r['attention']}. No expenses posted.';
+      }
+    }catch(_){/* generic message */}
+    finally{if(mounted&&company==widget.companyId)setState((){busy=false;syncMessage=message;load();});}
   }
   Widget metric(String label,String value,IconData icon)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(icon),const SizedBox(height:8),Text(value,style:Theme.of(context).textTheme.headlineSmall),Text(label)])));
   @override
@@ -72,7 +91,9 @@ class _EInvoiceIncomingWorkspaceState extends State<EInvoiceIncomingWorkspace>{
       final visible=rows.where((r)=>incomingVisible(r,filter,search.text)).toList();
       final enabled=data['review_enabled']==true;
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        if(data['sync_enabled']!=true)const Text('Live reception is disabled. Separate inbound authorization and release approval are required.'),
+        if(data['sync_enabled']!=true)const Text('Live reception is disabled. Separate inbound authorization and release approval are required.')
+        else Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:busy?null:sync,icon:const Icon(Icons.cloud_download_outlined),label:Text(offset==0?'Sync received invoices':'Retrieve next page'))),
+        if(syncMessage!=null)Text(syncMessage!),
         if(busy)const LinearProgressIndicator(),
         const SizedBox(height:8),
         Wrap(spacing:8,runSpacing:8,children:[
