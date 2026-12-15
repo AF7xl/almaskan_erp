@@ -64,11 +64,38 @@ customer details or production credentials. The SDK and fixture tests
 passed in run 49591344828 and 49591658822. Actual Stripe network operations
 remain untested because no dedicated test account is configured.
 
-The harness is NOT an ERP payment endpoint. There is no automatic transfer
-from the local inbox into the production ledger, customer-facing Checkout,
-or durable production webhook worker. Production binding, provider settlement
-and period reconciliation and activation still require implementation and
-acceptance; never claim that sandbox fixtures prove live billing.
+## Automatic Stripe-to-ERP bridge (local sandbox only)
+
+The local bridge now includes scripts/m22_stripe_to_erp_local.sql,
+scripts/m22_stripe_to_erp_local.py and scripts/m22_stripe_bridge_http_test.py.
+The database function uses a trusted customer/subscription/price binding,
+integer AED fils, exact calendar-month dates and one atomic transaction
+for paid period, invoice, charge and event identities. Duplicate deliveries
+must not extend access. Conflicting references or overlapping/unsupported
+periods fail closed. The Python worker independently retrieves the test
+customer, price, subscription, invoice, payment intent and charge, requires
+an exact captured unrefunded undisputed payment, and converts timestamps
+to Dubai dates. It never accepts a company ID supplied by the payment event.
+
+The optional --local-status listener parameter enables automatic posting
+after SDK signature verification and durable local receipt. The standalone
+bridge can replay the inbox after a failure. The SQL is deliberately outside
+supabase/migrations and must never be applied to a hosted/customer database.
+No live credentials or actual payment data may be placed in Git or chat.
+The signed fixture-to-ERP regression is wired into disposable database CI;
+check run 49592874527 for its result. Provider API responses are mocked in
+this test, not evidence of a real Stripe network transaction.
+
+No customer-facing hosted Checkout or production webhook worker is enabled.
+Production integration still requires a separate reviewed implementation:
+mode/account isolation, scoped credentials, trusted binding lifecycle,
+durable worker and event queue, real test account acceptance, precise
+period-anchor and tax policy, checkout access, and refund/dispute
+reconciliation including out-of-order events. Review events do not
+automatically reverse a recorded entitlement; use the audited billing
+hold process with independently verified evidence. Never release a hold
+merely because an old success event arrives. Do not activate live billing
+until commercial and security gates are accepted.
 
 ## Release
 Require complete CI and hosted acceptance, licensed business and owner
