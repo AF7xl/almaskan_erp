@@ -16,3 +16,12 @@
 6. Test Windows/web export and company switching. Release only after cross-company tests, snapshot/re-export tests and visual review.
 
 No company setting or historical snapshot has been changed in M20A.1. No designer UI or production activation is included yet.
+
+## Five-step implementation checkpoint
+1. Initial renderer and five preset PDF checks passed in ERP validation run 49529063854.
+2. Company design preferences and immutable issuance snapshots are implemented in scripts/document_design_candidate.sql. The candidate is not deployed. Signed-JWT tests cover tenant isolation, invalid palette, stale revisions, snapshot write denial, quotation/issued LPO/invoice/receipt capture and unchanged financial amounts. Separate tax-invoice issuance snapshot and user-role acceptance remain required.
+3. Settings > Document designer now has per-type preset/colour selection, live approximate commercial preview and real PDF sample export. Company design saves and snapshot-driven exports are locked by ERP_DOCUMENT_DESIGNS (default false). Original quote/invoice/receipt archive bytes are preferred for documents with issued snapshots once enabled. Legacy updated-layout behavior remains unchanged.
+4. Commercial preview supports a local PNG banner in a reserved 60-point header area, with dimension/size limits. It is not uploaded or persisted. Receipt and statement samples use their own real renderers, with bounded colour/table styling only. Corrections retain the existing layout. LPO style snapshots do not yet freeze every asset/project label; a full immutable letterhead asset pipeline and archive review are required. Statements are live balance reports rather than immutable issued records.
+5. Extended PDF fixtures include letters, receipts, statements and page-boundary checks; final build and disposable DB tests pending. The earlier managed-wording migration was deployed separately after its candidate passed; its first post-migration replay failed at Docker startup (registry rate limit/port conflict), not at a database assertion. Hosted wording table RLS and no anon access verified. Database workflow concurrency was added to reduce competing startups.
+
+Do not enable the custom design flag in the live ERP until all required checks and manual preview acceptance pass. Do not save custom designs with an older client that exports classic layouts; minimum client/version rollout and archive compatibility need review.
