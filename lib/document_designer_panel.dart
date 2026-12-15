@@ -138,10 +138,16 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     DropdownButtonFormField<String>(value:kind,decoration:const InputDecoration(labelText:'Document type'),items:[for(final e in designKinds.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||loading?null:(v){if(v!=null)setState((){kind=v;design=readDesign(v);letterhead=null;});}),
     const SizedBox(height:12),
     Text('Layout',style:Theme.of(context).textTheme.titleMedium),
-    Wrap(spacing:8,runSpacing:8,children:[for(final p in DocumentDesign.presets)ChoiceChip(label:Text(p.preset.name),selected:design.preset==p.preset,onSelected:busy||loading?null:(_)=>setState(()=>design=p))]),
+    Wrap(spacing:8,runSpacing:8,children:[for(final p in DocumentDesign.presets)ChoiceChip(label:Text(p.preset.name),selected:design.preset==p.preset,onSelected:busy||loading?null:(_)=>setState(()=>design=p.withAccent(design.accentHex)))]),
     const SizedBox(height:12),
     Text('Brand colour',style:Theme.of(context).textTheme.titleMedium),
-    Wrap(spacing:8,children:[for(final p in DocumentDesign.presets)ChoiceChip(avatar:CircleAvatar(backgroundColor:p.accent),label:Text(p.preset.name),selected:design.accentHex==p.accentHex,onSelected:busy||loading?null:(_)=>setState(()=>design=design.withAccent(p.accentHex)))]),
+    Wrap(spacing:8,runSpacing:8,children:[
+      for(final entry in DocumentDesign.palette.entries)ChoiceChip(
+        avatar:CircleAvatar(backgroundColor:Color(0xFF000000|entry.value)),
+        label:Text(entry.key),selected:design.accentHex==entry.value,
+        onSelected:busy||loading?null:(_)=>setState(()=>design=design.withAccent(entry.value)),
+      ),
+    ]),
     const SizedBox(height:16),
     if(paymentLayout)const Text('Receipt and statement presets control colours and tables; their existing accounting layouts stay fixed.')
     else ...[
