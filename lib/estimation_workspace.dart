@@ -33,7 +33,7 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
   final client = Supabase.instance.client;
   List<EstimateRow> estimates = [];
   Map<String, String> links = {};
-  bool busy = false, loading = true;
+  bool busy = false, loading = true, ready = false;
   String? message;
 
   @override
@@ -43,7 +43,7 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
   }
 
   Future<void> load() async {
-    setState(() { loading = true; message = null; });
+    setState(() { loading = true; ready = false; message = null; });
     try {
       final rows = <EstimateRow>[];
       final conversions = <String, String>{};
@@ -64,14 +64,14 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
         if (page.length < 200) break;
       }
       if (!mounted) return;
-      setState(() { estimates = rows; links = conversions; loading = false; });
+      setState(() { estimates = rows; links = conversions; loading = false; ready = true; });
     } catch (_) {
       if (mounted) setState(() { loading = false; message = 'Estimates unavailable. Retry after the database is ready.'; });
     }
   }
 
   Future<void> edit([EstimateRow? source]) async {
-    if (busy || loading) return;
+    if (busy || loading || !ready) return;
     final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
       fullscreenDialog: true, builder: (_) => _EstimateEditor(
         companyId: widget.companyId, projectId: widget.projectId,
@@ -80,7 +80,7 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
   }
 
   Future<void> convert(EstimateRow row) async {
-    if (busy || loading) return;
+    if (busy || loading || !ready) return;
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Create quotation draft?'),
       content: const Text('Only descriptions, quantities, units and proposed selling rates will be copied. The estimate remains unchanged. Review the draft under Quotations before issuing it.'),
@@ -113,7 +113,7 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
       description: 'Internal costing and proposed selling rates. Estimates do not post to accounts.',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Wrap(spacing: 8, runSpacing: 8, children: [
-          FilledButton.icon(onPressed: busy || loading ? null : () => edit(),
+          FilledButton.icon(onPressed: busy || loading || !ready ? null : () => edit(),
             icon: const Icon(Icons.add), label: const Text('New estimate')),
           OutlinedButton.icon(onPressed: busy || loading ? null : load,
             icon: const Icon(Icons.refresh), label: const Text('Refresh')),
@@ -135,9 +135,9 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
             ]),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              OutlinedButton(onPressed: busy || loading || superseded.contains(row['id']) ? null : () => edit(row), child: const Text('Create revision')),
+              OutlinedButton(onPressed: busy || loading || !ready || superseded.contains(row['id']) ? null : () => edit(row), child: const Text('Create revision')),
               if (links.containsKey(row['id'])) const Chip(label: Text('Quotation linked'))
-              else FilledButton(onPressed: busy || loading || (row['selling_fils'] as int) <= 0 ? null : () => convert(row), child: const Text('Create quotation draft')),
+              else FilledButton(onPressed: busy || loading || !ready || (row['selling_fils'] as int) <= 0 ? null : () => convert(row), child: const Text('Create quotation draft')),
             ]),
           ]))),
         ],
@@ -201,7 +201,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
       final response = await Supabase.instance.client.rpc('erp_save_project_estimate', params: {
         'p_company': widget.companyId, 'p_project': widget.projectId,
         'p_id': requestId, 'p_previous': widget.source?['id'], 'p_subject': subject.trim(),
-        'p_markup': markup.trim(), 'p_lines': rows,
+        'p_markup': markup.trim(), 'p_lines': [for (final row in rows) row.map((key, value) => MapEntry(key, value.trim()))],
       });
       if (!mounted) return;
       final result = Map<String, dynamic>.from(response as Map);
