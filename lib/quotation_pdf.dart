@@ -11,7 +11,7 @@ Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote) as
   final design=await issuedDocumentDesign(quote,quote['kind']?.toString()??'quotation');
   if(!context.mounted)return;
   await exportArchivedPdf(context,quote,'quote',quote['quote_number'] as String,() async {
-  final assets=await DocumentAssets.fromSnapshot(quote['company_snapshot'] as Map);
+  final assets=await withIssuedLetterhead(await DocumentAssets.fromSnapshot(quote['company_snapshot'] as Map),design,quote['company_id'] as int);
   final row=await quotationWithCurrentContactDetails(quote);
   return buildQuotationPdf(row,assets:assets,design:design??DocumentDesign.classic);
 },allowUpdatedLayout:design==null);
