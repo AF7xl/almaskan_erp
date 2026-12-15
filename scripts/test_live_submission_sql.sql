@@ -400,22 +400,22 @@ end $$;
 
 begin;
 create or replace function public.erp_incoming_release_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
-create or replace function public.erp_incoming_accounting_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $select true$;
+create or replace function public.erp_incoming_accounting_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 
 -- M17 candidate: no caller-supplied actor and no public financial grants outside
 -- this rolled-back fixture. The underlying transaction keeps all accounting rules.
 create function erp_private.session_supplier_payment(p_company integer,p_document uuid,p_request uuid,p_amount bigint,p_date date,p_reference text,p_confirmed boolean)
-returns jsonb language plpgsql security definer set search_path=pg_catalog as $
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
 begin
  if p_confirmed is distinct from true or public.erp_current_live_admin_session(p_company) is distinct from true then raise exception 'Current authorized confirmation required' using errcode='42501';end if;
  return public.erp_record_supplier_payment(p_company,auth.uid(),p_document,p_request,p_amount,p_date,p_reference);
-end $;
+end $$;
 create function erp_private.session_supplier_reversal(p_company integer,p_payment uuid,p_reason text,p_confirmed boolean)
-returns jsonb language plpgsql security definer set search_path=pg_catalog as $
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
 begin
  if p_confirmed is distinct from true or public.erp_current_live_admin_session(p_company) is distinct from true then raise exception 'Current authorized confirmation required' using errcode='42501';end if;
  return public.erp_reverse_supplier_payment(p_company,auth.uid(),p_payment,p_reason);
-end $;
+end $$;
 revoke all on function erp_private.session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean),erp_private.session_supplier_reversal(integer,uuid,text,boolean) from public,anon,authenticated,service_role;
 grant execute on function erp_private.session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean),erp_private.session_supplier_reversal(integer,uuid,text,boolean) to authenticated;
 create function public.erp_session_supplier_payment(p_company integer,p_document uuid,p_request uuid,p_amount bigint,p_date date,p_reference text,p_confirmed boolean)
@@ -426,7 +426,7 @@ returns jsonb language sql security invoker set search_path=pg_catalog
 return erp_private.session_supplier_reversal(p_company,p_payment,p_reason,p_confirmed);
 revoke all on function public.erp_session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean),public.erp_session_supplier_reversal(integer,uuid,text,boolean) from public,anon,authenticated,service_role;
 grant execute on function public.erp_session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean),public.erp_session_supplier_reversal(integer,uuid,text,boolean) to authenticated;
-do $
+do $$
 declare u uuid; v uuid; attempt uuid:=gen_random_uuid(); doc uuid; h text; e jsonb; r jsonb; eid uuid; payment uuid; req uuid:=gen_random_uuid(); day date; project uuid; xml text; leased jsonb; lease uuid; session_claims jsonb; session_payment uuid; session_req uuid:=gen_random_uuid();
 begin
  select reviewed_by into strict u from public.erp_einvoice_local_reviews;
