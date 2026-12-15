@@ -16,6 +16,7 @@ create table public.erp_project_lpos (
  net_fils bigint not null check(net_fils between 1 and 1000000000000),
  vat_fils bigint not null check(vat_fils between 0 and 1000000000000),
  items jsonb not null check(jsonb_typeof(items)='array'),
+ issuer_snapshot jsonb not null,
  status text not null check(status in ('recorded','cancelled')),
  created_by uuid not null,
  created_at timestamptz not null default now()
@@ -37,7 +38,7 @@ create policy lpo_register_read on public.erp_project_lpos for select to authent
 -- record and is not a second purchase/revenue event.
 create function erp_private.save_simple_lpo(p_company integer,p_project uuid,p_id uuid,p_previous uuid,p_direction text,p_quote uuid,p_reference text,p_date date,p_counterparty text,p_description text,p_net bigint,p_vat bigint,p_cancel boolean,p_items jsonb default '[]'::jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $m20$
-declare old public.erp_project_lpos%rowtype; q public.erp_quotes%rowtype; result public.erp_project_lpos%rowtype; rev integer:=1; ref text; party text; descr text; next_status text; cust uuid; v_order_year integer; next_number bigint; item jsonb; qty numeric; rate numeric; unit_text text; item_desc text; line_fils bigint; sum_fils bigint:=0; normalized jsonb:='[]'::jsonb;
+declare old public.erp_project_lpos%rowtype; q public.erp_quotes%rowtype; result public.erp_project_lpos%rowtype; rev integer:=1; ref text; party text; descr text; next_status text; cust uuid; v_order_year integer; next_number bigint; item jsonb; qty numeric; rate numeric; unit_text text; item_desc text; line_fils bigint; sum_fils bigint:=0; normalized jsonb:='[]'::jsonb; issuer jsonb;
 begin
  perform erp_private.sme_project_check(p_company,p_project);
  -- Serialize LPO references across every project in the selected company.
@@ -107,7 +108,9 @@ begin
      and not exists(select 1 from public.erp_project_lpos newer where newer.previous_id=l.id)
      and (p_direction='issued' or p.customer_id=cust)
  ) then raise exception 'LPO reference already exists' using errcode='22023';end if;
- insert into public.erp_project_lpos(id,company_id,project_id,direction,previous_id,revision,quote_id,reference,order_date,counterparty,description,net_fils,vat_fils,items,status,created_by)
+ select jsonb_build_object('legal_name',c.legal_name,'address',c.address,'trn',c.trn) into issuer from public.erp_company c where c.id=p_company;
+ if p_cancel then issuer:=old.issuer_snapshot;end if;
+ insert into public.erp_project_lpos(id,company_id,project_id,direction,previous_id,revision,quote_id,reference,order_date,counterparty,description,net_fils,vat_fils,items,issuer_snapshot,status,created_by)
  values(p_id,p_company,p_project,p_direction,p_previous,rev,p_quote,ref,p_date,party,descr,p_net,p_vat,next_status,auth.uid()) returning * into result;
  return to_jsonb(result);
 end $m20$;
