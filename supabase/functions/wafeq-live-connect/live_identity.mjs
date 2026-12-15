@@ -15,3 +15,43 @@ export function readLiveAuthorization(token,attempt){
   if(!expected.length||scopes.length!==expected.length||!expected.every(s=>scopes.includes(s)))return null;
   return {taxpayer_id:token.taxpayer_id,grant_id:token.grant_id,tin:String(token.tin)};
 }
+
+// Application-side defense in depth. A user-scoped adapter is not a DB role:
+// keep database workflow grants locked until transactional authorization is ready.
+// Flags have no arguments. Every other call must bind the current company;
+// only outcome-recording calls intentionally omit the user argument.
+const rpcPolicy=Object.freeze({
+ credit:Object.freeze({
+  erp_live_credit_draft_enabled:"flag",erp_live_credit_issue_enabled:"flag",
+  erp_live_submission_release_enabled:"flag",erp_live_credit_posting_enabled:"flag",
+  erp_prepare_live_credit_draft:"user",erp_abandon_live_credit_draft:"user",
+  erp_post_einvoice_credit:"user",erp_credit_review_current:"user",
+  erp_credit_reserve_number:"user",erp_credit_load_candidate:"user",
+  erp_credit_store_validation:"user",erp_credit_claim:"user",erp_credit_mark_uncertain:"outcome"
+ }),
+ supplier:Object.freeze({
+  erp_incoming_accounting_access:"user",erp_list_supplier_payables:"user",
+  erp_review_incoming_vat:"user",erp_post_incoming_expense:"user",
+  erp_record_supplier_payment:"user",erp_reverse_supplier_payment:"user"
+ }),
+ inbound:Object.freeze({
+  erp_incoming_load_grant:"user",erp_incoming_ingest_xml:"user"
+ }),
+ outgoing:Object.freeze({
+  erp_live_submission_release_enabled:"flag",erp_live_load_workflow_record:"user",
+  erp_live_store_validation:"user",erp_live_confirm_and_reserve:"user",
+  erp_live_claim_submission:"user",erp_live_independent_gate:"user",
+  erp_live_finish_submission:"outcome"
+ })
+});
+export function allowedScopedRpc(group,name,args,company,user){
+ if(typeof group!=="string"||typeof name!=="string"||!Object.hasOwn(rpcPolicy,group)||
+    !Object.hasOwn(rpcPolicy[group],name)||!Number.isSafeInteger(company)||company<=0||company>2147483647||
+    typeof user!=="string"||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(user)||
+    !args||typeof args!=="object"||Array.isArray(args)||Object.getPrototypeOf(args)!==Object.prototype)return false;
+ const rule=rpcPolicy[group][name];
+ if(rule==="flag")return Object.keys(args).length===0;
+ if(!Object.hasOwn(args,"p_company")||args.p_company!==company)return false;
+ if(rule==="user")return Object.hasOwn(args,"p_user")&&args.p_user===user;
+ return rule==="outcome"&&!Object.hasOwn(args,"p_user");
+}
