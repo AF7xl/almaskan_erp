@@ -14,6 +14,9 @@ on:
       - 'scripts/document_design_candidate.sql'
       - '.github/workflows/erp-database-validation.yml'
   workflow_dispatch:
+concurrency:
+  group: erp-db-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
