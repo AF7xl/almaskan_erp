@@ -32,7 +32,7 @@ class LpoWorkspace extends StatefulWidget {
 
 class _LpoWorkspaceState extends State<LpoWorkspace> {
   final client = Supabase.instance.client;
-  List<LpoRow> orders = [], quotes = [];
+  List<LpoRow> orders = [], quotes = [], expenseMatches = [], materialExpenses = [];
   String direction = 'received';
   bool loading = true, busy = false, ready = false;
   String? message;
@@ -63,7 +63,18 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
       }
       final seen = <String>{};
       approved.retainWhere((q) => seen.add(q['family_id'] as String));
-      if (mounted) setState(() { orders = result; quotes = approved; loading = false; ready = true; });
+      final matches=<LpoRow>[], expenses=<LpoRow>[];
+      for(var offset=0;;offset+=200){
+        final page=await client.from('erp_lpo_expense_matches').select().eq('company_id',widget.companyId).eq('project_id',widget.projectId).order('id').range(offset,offset+199);
+        matches.addAll(page);
+        if(page.length<200)break;
+      }
+      for(var offset=0;;offset+=200){
+        final page=await client.from('erp_expenses').select('id,version,supplier,invoice_reference,expense_date,allocations,is_void').eq('company_id',widget.companyId).eq('kind','material').order('id').range(offset,offset+199);
+        expenses.addAll(page.where((e)=>allocation(e)>0||matches.any((m)=>m['expense_id']==e['id'])));
+        if(page.length<200)break;
+      }
+      if (mounted) setState(() { orders = result; quotes = approved; expenseMatches=matches; materialExpenses=expenses; loading = false; ready = true; });
     } catch (_) {
       if (mounted) setState(() { loading = false; message = 'LPO register unavailable. Retry after database verification.'; });
     }
@@ -102,6 +113,64 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
       if (mounted) setState(() => message = 'Cancellation not confirmed. Refresh before retrying.');
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  int allocation(LpoRow expense) {
+    var total=0;
+    for(final a in expense['allocations'] as List? ?? []){
+      if(a['project_id']==widget.projectId)total+=(a['net_fils'] as num).toInt();
+    }
+    return total;
+  }
+
+  bool matchCurrent(LpoRow match){
+    final rows=materialExpenses.where((e)=>e['id']==match['expense_id']);
+    return rows.length==1&&rows.first['version']==match['expense_version']&&rows.first['is_void']==false&&allocation(rows.first)==match['matched_net_fils'];
+  }
+
+  Future<void> matchExpense(LpoRow order) async {
+    if(busy||!ready)return;
+    final existing=expenseMatches.where((m)=>m['lpo_id']==order['id']).toList();
+    if(existing.any((m)=>!matchCurrent(m))){
+      setState(()=>message='An expense linked to this order has changed. Review the original records before making additional matches.');
+      return;
+    }
+    final remaining=(order['net_fils'] as int)-existing.fold<int>(0,(s,m)=>s+(m['matched_net_fils'] as int));
+    final candidates=materialExpenses.where((e)=>e['is_void']==false&&e['supplier'].toString().trim().toLowerCase()==order['counterparty'].toString().trim().toLowerCase()&&allocation(e)>0&&allocation(e)<=remaining&&!expenseMatches.any((m)=>m['expense_id']==e['id'])).toList();
+    if(candidates.isEmpty){
+      setState(()=>message='No unmatched material expense with the same supplier and an eligible project allocation. Record the actual supplier invoice in Material expenses first.');
+      return;
+    }
+    final selected=await showDialog<LpoRow>(context:context,builder:(context)=>AlertDialog(
+      title:const Text('Link existing material expense'),
+      content:SizedBox(width:520,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const Text('Select the matching supplier invoice. This does not create another expense or payment.'),
+        for(final e in candidates) ListTile(
+          title:Text(e['invoice_reference'].toString()),
+          subtitle:Text('${e['expense_date']} · Project net AED ${quoteMoney(allocation(e))}'),
+          onTap:()=>Navigator.pop(context,e)),
+      ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel'))],
+    ));
+    if(selected==null||!mounted)return;
+    final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
+      title:const Text('Confirm expense match?'),
+      content:Text('Link invoice ${selected['invoice_reference']} to ${order['reference']} for AED ${quoteMoney(allocation(selected))} excluding VAT.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Confirm'))],
+    ));
+    if(ok!=true||!mounted)return;
+    setState((){busy=true;message=null;});
+    try{
+      await client.rpc('erp_match_lpo_expense',params:{
+        'p_company':widget.companyId,'p_project':widget.projectId,'p_id':_newLpoId(),'p_lpo':order['id'],
+        'p_expense':selected['id'],'p_version':selected['version'],'p_confirmed':true,
+      });
+      if(mounted)await load();
+    }catch(_){
+      if(mounted)setState(()=>message='Match not confirmed. Refresh and review the expense and order before retrying.');
+    }finally{
+      if(mounted)setState(()=>busy=false);
     }
   }
 
@@ -150,10 +219,15 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
             Text('Net AED ${quoteMoney(row['net_fils'] as int)} · VAT AED ${quoteMoney(row['vat_fils'] as int)}'),
             Text('Total AED ${quoteMoney((row['net_fils'] as int) + (row['vat_fils'] as int))}'),
             Text(superseded.contains(row['id']) ? 'Superseded' : row['status'] == 'cancelled' ? 'Cancelled' : 'Recorded'),
+            for(final m in expenseMatches.where((m)=>m['lpo_id']==row['id']))
+              Text('Expense match: AED ${quoteMoney(m['matched_net_fils'] as int)} net · ${matchCurrent(m)?'Recorded version verified':'Changed — review required'}'),
             if (!superseded.contains(row['id']) && row['status'] == 'recorded')
               Wrap(spacing: 8, runSpacing: 8, children: [
                 OutlinedButton(onPressed: busy || !ready ? null : () => edit(row), child: const Text('Revise')),
-                if(row['direction']=='issued') OutlinedButton.icon(onPressed:busy||!ready?null:()=>exportOrder(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export LPO PDF')),
+                if(row['direction']=='issued') ...[
+                  OutlinedButton.icon(onPressed:busy||!ready?null:()=>exportOrder(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export LPO PDF')),
+                  OutlinedButton.icon(onPressed:busy||!ready?null:()=>matchExpense(row),icon:const Icon(Icons.link),label:const Text('Match expense')),
+                ],
                 TextButton(onPressed: busy || !ready ? null : () => cancel(row), child: const Text('Cancel order')),
               ]),
           ]))),
