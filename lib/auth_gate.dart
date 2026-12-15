@@ -10,7 +10,7 @@ class AuthGate extends StatefulWidget {
   State<AuthGate> createState() => _AuthGateState();
 }
 
-class _AuthGateState extends State<AuthGate> {
+class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   final client = Supabase.instance.client;
   late final StreamSubscription<AuthState> subscription;
   Map<String, dynamic>? member;
@@ -18,9 +18,12 @@ class _AuthGateState extends State<AuthGate> {
   bool loading = true;
   String? error;
   int request = 0;
+  String? verifiedUserId;
+  bool signingOut = false;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     subscription = client.auth.onAuthStateChange.listen((state) {
       // Token refresh does not change the authenticated identity. Avoid destroying open forms.
       refresh(preserve: state.event == AuthChangeEvent.tokenRefreshed && member != null);
@@ -33,11 +36,13 @@ class _AuthGateState extends State<AuthGate> {
     refresh();
   }
   Future<void> refresh({bool preserve = false}) async {
+    if(signingOut)return;
     final generation = ++request;
     final user = client.auth.currentUser;
+    preserve=preserve&&user?.id==verifiedUserId;
     if (!mounted) return;
     if (!preserve || user == null) {
-      setState(() { member = null; companies = []; error = null; loading = user != null; });
+      setState(() { verifiedUserId=null; member = null; companies = []; error = null; loading = user != null; });
     }
     if (user == null) return;
     try {
@@ -47,14 +52,16 @@ class _AuthGateState extends State<AuthGate> {
           profile['role'] == 'admin';
       final companyProfiles = valid ? await client.from('erp_company')
           .select('id,short_name,legal_name').order('id') : <Map<String, dynamic>>[];
-      if (!mounted || generation != request) return;
+      if (!mounted || generation != request || client.auth.currentUser?.id!=user.id) return;
       final unchanged = preserve && valid && companyProfiles.isNotEmpty &&
           companies.length == companyProfiles.length &&
           companies.every((c) => companyProfiles.any((p) => p['id'] == c['id']));
       if (unchanged) return;
       setState(() {
         member = valid && companyProfiles.isNotEmpty ? profile : null;
+        verifiedUserId=member==null?null:user.id;
         companies = companyProfiles;
+        error=null;
         loading = false;
       });
     } catch (_) {
@@ -62,16 +69,29 @@ class _AuthGateState extends State<AuthGate> {
       setState(() { member = null; companies = []; error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
     }
   }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed&&!signingOut&&client.auth.currentUser!=null){
+      refresh(preserve:true);
+    }
+  }
   Future<void> signOut() async {
+    if(signingOut)return;
+    request++;
+    setState((){signingOut=true;verifiedUserId=null;member=null;companies=[];error=null;loading=true;});
     try {
       await client.auth.signOut();
+      if(!mounted)return;
+      setState(()=>signingOut=false);
+      await refresh();
     } catch (_) {
       if (!mounted) return;
-      setState(() { member = null; companies = []; error = 'Sign-out failed. Try again.'; });
+      setState(() { signingOut=false; loading=false; error = 'Sign-out failed. Try again.'; });
     }
   }
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     subscription.cancel();
     super.dispose();
   }
