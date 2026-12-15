@@ -92,7 +92,7 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
         'p_id': _newLpoId(), 'p_previous': row['id'], 'p_direction': row['direction'],
         'p_quote': row['quote_id'], 'p_reference': row['reference'], 'p_date': row['order_date'],
         'p_counterparty': row['counterparty'], 'p_description': row['description'],
-        'p_net': row['net_fils'], 'p_vat': row['vat_fils'], 'p_cancel': true,
+        'p_net': row['net_fils'], 'p_vat': row['vat_fils'], 'p_cancel': true, 'p_items': row['items'],
       });
       if (mounted) await load();
     } catch (_) {
@@ -163,6 +163,19 @@ class _LpoEditorState extends State<_LpoEditor> {
   late final TextEditingController reference, counterparty, description, net, vat;
   late String date;
   String? quoteId, error;
+  late List<Map<String,String>> items;
+  Map<String,String> newItem()=>{'description':'','quantity':'1','unit':'NOS','rate':'0'};
+  int? get itemTotal {
+    var total=0;
+    for(final item in items){
+      if(item['description']!.trim().isEmpty||!RegExp(r'^[A-Z0-9][A-Z0-9 ./_-]{0,19}$').hasMatch(item['unit']!.trim()))return null;
+      final amount=quoteLineFils(item['quantity']!,item['rate']!,item['unit']!.trim());
+      if(amount==null)return null;
+      total+=amount;
+      if(total>1000000000000)return null;
+    }
+    return items.isEmpty?null:total;
+  }
   final requestId = _newLpoId();
   bool busy = false, attempted = false;
   bool get received => widget.direction == 'received';
@@ -178,6 +191,7 @@ class _LpoEditorState extends State<_LpoEditor> {
     vat = TextEditingController(text: row == null ? '0' : _plainFils(row['vat_fils'] as int));
     date = row?['order_date'] as String? ?? _day(DateTime.now());
     quoteId = row?['quote_id'] as String?;
+    items = received ? [] : row == null ? [newItem()] : [for(final item in row['items'] as List) {for(final k in ['description','quantity','unit','rate']) k:item[k].toString()}];
   }
 
   @override
@@ -200,7 +214,7 @@ class _LpoEditorState extends State<_LpoEditor> {
 
   Future<void> save() async {
     if (busy) return;
-    final n = decimalScaled(net.text, 2), v = decimalScaled(vat.text, 2);
+    final n = received ? decimalScaled(net.text, 2) : itemTotal, v = decimalScaled(vat.text, 2);
     if (n == null || n <= 0 || v == null || n > 1000000000000 || v > 1000000000000 ||
         description.text.trim().isEmpty || (received && (quoteId == null || reference.text.trim().isEmpty)) ||
         (!received && counterparty.text.trim().isEmpty)) {
@@ -215,6 +229,7 @@ class _LpoEditorState extends State<_LpoEditor> {
         'p_quote': quoteId, 'p_reference': reference.text.trim(), 'p_date': date,
         'p_counterparty': counterparty.text.trim(), 'p_description': description.text.trim(),
         'p_net': n, 'p_vat': v, 'p_cancel': false,
+        'p_items': [for(final item in items) item.map((key,value)=>MapEntry(key,value.trim()))],
       });
       if (!mounted) return;
       if (result is! Map || result['id'] != requestId || result['net_fils'] != n || result['vat_fils'] != v) {
@@ -238,7 +253,7 @@ class _LpoEditorState extends State<_LpoEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final n = decimalScaled(net.text, 2), v = decimalScaled(vat.text, 2);
+    final n = received ? decimalScaled(net.text, 2) : itemTotal, v = decimalScaled(vat.text, 2);
     return DocumentEditorShell(title: received ? 'Customer LPO' : 'Supplier LPO',
       subtitle: widget.projectLabel, busy: busy, dirty: true, error: error,
       onCancel: () => Navigator.pop(context, attempted), onSave: save, saveLabel: 'Record LPO',
@@ -270,7 +285,26 @@ class _LpoEditorState extends State<_LpoEditor> {
         const SizedBox(height: 12),
         field('Description / scope', description, 1500),
         const SizedBox(height: 12),
-        field('Order value excluding VAT (AED)', net, 14, numeric: true),
+        if(received) field('Order value excluding VAT (AED)', net, 14, numeric: true)
+        else ...[
+          Text('Supplier order items',style:Theme.of(context).textTheme.titleMedium),
+          for(var i=0;i<items.length;i++) KeyedSubtree(key:ObjectKey(items[i]),child:Padding(
+            padding:const EdgeInsets.symmetric(vertical:8),
+            child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Text('Item ${i+1}'),
+              for(final entry in const {'description':'Description','quantity':'Quantity','unit':'Unit','rate':'Unit rate (AED)'}.entries)
+                Padding(padding:const EdgeInsets.only(top:8),child:TextFormField(
+                  initialValue:items[i][entry.key],enabled:!busy&&!attempted,
+                  maxLength:entry.key=='description'?1500:20,
+                  keyboardType:entry.key=='quantity'||entry.key=='rate'?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,
+                  decoration:InputDecoration(labelText:entry.value,counterText:''),
+                  onChanged:(v)=>setState(()=>items[i][entry.key]=v))),
+              TextButton(onPressed:busy||attempted||items.length==1?null:()=>setState(()=>items.removeAt(i)),child:const Text('Remove item')),
+              const Divider(),
+            ]))),
+          OutlinedButton.icon(onPressed:busy||attempted||items.length>=200?null:()=>setState(()=>items.add(newItem())),icon:const Icon(Icons.add),label:const Text('Add item')),
+          Text('Calculated subtotal: AED ${n==null?'—':quoteMoney(n)}'),
+        ],
         const SizedBox(height: 12),
         field('VAT amount as shown on order (AED)', vat, 14, numeric: true),
         if (received) const Padding(padding: EdgeInsets.only(top: 12),
