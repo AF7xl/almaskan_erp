@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 directory = Path(sys.argv[1])
 ns = {"x": "http://www.w3.org/1999/xhtml"}
 presets = ("classic", "modern", "minimal", "corporate", "traditional")
-expected_totals = {"quote": "5,250.00", "invoice": "5,250.00", "tax": "1,575.00", "lpo": "105.00"}
+expected_totals = {"quote": "5,250.00", "invoice": "5,250.00", "tax": "1,575.00", "lpo": "105.00", "letterhead": "5,250.00", "receipt": "1,050.00", "statement": "550.00"}
 for preset in presets:
     for kind, total in expected_totals.items():
         pdf = directory / f"{preset}-{kind}.pdf"
@@ -16,9 +16,9 @@ for preset in presets:
         text = subprocess.check_output(["pdftotext", "-layout", str(pdf), "-"], text=True)
         assert total in text, (pdf, "missing total")
         assert "Synthetic" in text, (pdf, "missing identity")
-        if kind != "lpo":
+        if kind in ("quote", "invoice", "tax", "letterhead", "receipt"):
             assert "100000000000001" in text and "100000000000002" in text, (pdf, "missing TRN")
-        if kind in ("quote", "invoice"):
+        if kind in ("quote", "invoice", "letterhead"):
             for i in range(1, 51):
                 assert len(re.findall(rf"ITEM-{i:03d}\b", text)) == 1, (pdf, i, "missing or duplicated line")
         if kind == "tax":
@@ -26,7 +26,7 @@ for preset in presets:
         root = ET.fromstring(subprocess.check_output(["pdftotext", "-bbox-layout", str(pdf), "-"]))
         pages = root.findall(".//x:page", ns)
         assert pages, pdf
-        if kind in ("quote", "invoice"):
+        if kind in ("quote", "invoice", "letterhead"):
             assert len(pages) > 1, (pdf, "multipage fixture expected")
         for page in pages:
             w, h = float(page.attrib["width"]), float(page.attrib["height"])
