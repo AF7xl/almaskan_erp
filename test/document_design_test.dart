@@ -4,7 +4,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:almaskan_erp/document_archive.dart';
 import 'package:almaskan_erp/payment_pdf.dart';
 import 'dart:typed_data';
-import 'package:almaskan_erp/document_designer_panel.dart';
+import 'package:almaskan_erp/document_design_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/commercial_document_format.dart';
 import 'package:almaskan_erp/document_design.dart';
@@ -37,6 +37,17 @@ void main(){
     expect(validLetterheadPreview(pngHeader(1200,1200)),isFalse);
     expect(validLetterheadPreview(pngHeader(30000,10000)),isFalse);
     expect(validLetterheadPreview(Uint8List(0)),isFalse);
+  });
+  test('issued letterhead reference round-trips and is scoped to its own company',(){
+    const path='1/letterhead/12345678-1234-1234-1234-123456789abc.png';
+    final design=DocumentDesign.fromSnapshot({'version':1,'preset':'modern','accent':0x214F79,'letterhead_path':path});
+    expect(design.letterheadPath,path);
+    expect(design.toSnapshot()['letterhead_path'],path);
+    expect(design.withAccent(0x333333).letterheadPath,path);
+    expect(validLetterheadPath(path,1),isTrue);
+    expect(validLetterheadPath(path,2),isFalse);
+    expect(validLetterheadPath('1/letterhead/../logo.png',1),isFalse);
+    expect(DocumentDesign.fromSnapshot(null).letterheadPath,isNull);
   });
   test('all named colours are readable and independent of layout',(){
     expect(DocumentDesign.palette.length,20);
