@@ -151,6 +151,7 @@ begin
  if not found then raise exception 'Expense unavailable or changed' using errcode='22023';end if;
  if lower(btrim(exp.supplier))<>lower(btrim(ord.counterparty)) then raise exception 'Supplier does not match order' using errcode='22023';end if;
  select coalesce(sum((a->>'net_fils')::bigint),0)::bigint into allocated from jsonb_array_elements(exp.allocations) a where a->>'project_id'=p_project::text;
+ if exists(select 1 from public.erp_lpo_expense_matches m left join public.erp_expenses e on e.id=m.expense_id and e.company_id=m.company_id where m.lpo_id=p_lpo and (e.id is null or e.is_void or e.version<>m.expense_version)) then raise exception 'Previously matched expense changed; review required' using errcode='22023';end if;
  select coalesce(sum(matched_net_fils),0)::bigint into matched from public.erp_lpo_expense_matches where lpo_id=p_lpo;
  if allocated<=0 or allocated>ord.net_fils-matched then raise exception 'Expense allocation exceeds remaining order value' using errcode='22023';end if;
  if exists(select 1 from public.erp_lpo_expense_matches where company_id=p_company and project_id=p_project and expense_id=p_expense) then raise exception 'Expense allocation already linked' using errcode='22023';end if;
