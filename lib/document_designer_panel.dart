@@ -12,6 +12,7 @@ import 'invoice_pdf.dart';
 import 'lpo_pdf.dart';
 import 'pdf_export_dialog.dart';
 import 'quotation_pdf.dart';
+import 'payment_pdf.dart';
 
 import 'document_design_store.dart';
 
@@ -82,9 +83,12 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     final row=saved[key];
     return row==null?DocumentDesign.classic:DocumentDesign.fromSnapshot({'version':1,'preset':row['preset'],'accent':row['accent']});
   }
+  bool get paymentLayout=>kind=='receipt'||kind=='statement';
   CommercialDocument get sample=>kind=='lpo'?SupplierLpoDocument(designOrderSample(company),design:design):CommercialDocument(designSample(kind,company),invoice:kind=='invoice'||kind=='tax_invoice',design:design);
   Future<Uint8List> render() async{
     final pdfAssets=DocumentAssets(logo:assets['logo']==null?null:pw.MemoryImage(assets['logo']!),letterhead:letterhead==null?null:pw.MemoryImage(letterhead!));
+    if(kind=='receipt')return buildReceiptVoucher({'company_snapshot':company,'customer_snapshot':{'name':'Sample customer LLC'},'receipt_number':'PREVIEW-RV','received_date':'2026-12-15','method':'cash','amount_fils':105000,'notes':'PREVIEW ONLY — not an issued receipt'},[{'invoice_number':'PREVIEW-INV','amount_fils':100000}],assets:pdfAssets,design:design);
+    if(kind=='statement')return buildOutstandingStatementPdf(company,{'name':'Sample customer LLC','address':'Sample address'},'Sample project','2026-12-15',[{'invoice_number':'PREVIEW-INV','project':'Sample project','invoice_fils':105000,'received_fils':50000,'balance_fils':55000}],assets:pdfAssets,design:design);
     if(kind=='lpo')return buildSupplierLpoPdf(designOrderSample(company),assets:pdfAssets,design:design);
     final row=designSample(kind,company);
     return kind=='invoice'||kind=='tax_invoice'?buildInvoicePdf(row,assets:pdfAssets,design:design):buildQuotationPdf(row,assets:pdfAssets,design:design);
@@ -131,7 +135,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!)),
     if(!documentDesignExportsEnabled)const Text('Preview mode: saved designs do not change existing exports until the release gate is enabled.'),
     const SizedBox(height:12),
-    DropdownButtonFormField<String>(value:kind,decoration:const InputDecoration(labelText:'Document type'),items:[for(final e in designKinds.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||loading?null:(v){if(v!=null)setState((){kind=v;design=readDesign(v);});}),
+    DropdownButtonFormField<String>(value:kind,decoration:const InputDecoration(labelText:'Document type'),items:[for(final e in designKinds.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||loading?null:(v){if(v!=null)setState((){kind=v;design=readDesign(v);letterhead=null;});}),
     const SizedBox(height:12),
     Text('Layout',style:Theme.of(context).textTheme.titleMedium),
     Wrap(spacing:8,runSpacing:8,children:[for(final p in DocumentDesign.presets)ChoiceChip(label:Text(p.preset.name),selected:design.preset==p.preset,onSelected:busy||loading?null:(_)=>setState(()=>design=p))]),
@@ -139,12 +143,15 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     Text('Brand colour',style:Theme.of(context).textTheme.titleMedium),
     Wrap(spacing:8,children:[for(final p in DocumentDesign.presets)ChoiceChip(avatar:CircleAvatar(backgroundColor:p.accent),label:Text(p.preset.name),selected:design.accentHex==p.accentHex,onSelected:busy||loading?null:(_)=>setState(()=>design=design.withAccent(p.accentHex)))]),
     const SizedBox(height:16),
+    if(paymentLayout)const Text('Receipt and statement presets control colours and tables; their existing accounting layouts stay fixed.')
+    else ...[
     const Text('Letterhead experiment (preview only). The image occupies a fixed header area and never covers document text.'),
     Wrap(spacing:8,runSpacing:8,children:[
       OutlinedButton.icon(onPressed:busy||loading?null:pickLetterhead,icon:const Icon(Icons.image_outlined),label:Text(letterhead==null?'Try PNG letterhead':'Replace preview letterhead')),
       if(letterhead!=null)TextButton(onPressed:busy?null:()=>setState(()=>letterhead=null),child:const Text('Remove preview image')),
     ]),
     if(letterhead!=null)const Text('The image is local only. Remove it before saving the reusable design.'),
+    ],
     const SizedBox(height:16),
     Wrap(spacing:8,runSpacing:8,children:[
       FilledButton.icon(onPressed:busy||loading||!storageReady||letterhead!=null?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
@@ -155,6 +162,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     const SizedBox(height:16),
     const Text('Layout preview · actual page breaks appear in the exported sample PDF.'),
     const SizedBox(height:8),
-    LayoutBuilder(builder:(context,c)=>FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.topCenter,child:CommercialPreviewSheet(doc:sample,assets:{...assets,if(letterhead!=null)'letterhead':letterhead!}))),
+    if(paymentLayout)const Text('Export the actual sample PDF to review this document layout.')
+    else LayoutBuilder(builder:(context,c)=>FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.topCenter,child:CommercialPreviewSheet(doc:sample,assets:{...assets,if(letterhead!=null)'letterhead':letterhead!}))),
   ]));
 }
