@@ -7,6 +7,7 @@ import 'document_archive.dart';
 import 'quote_math.dart';
 import 'document_section_headers.dart';
 import 'document_design.dart';
+import 'document_design_store.dart';
 
 const documentRed=Color(0xFFC52527);
 final documentPdfRed=PdfColor.fromHex('#C52527');
@@ -429,7 +430,7 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
   if(saved){
     try{
       final row=await quotationWithCurrentContactDetails(doc.row);
-      displayDoc=CommercialDocument(row,invoice:doc.invoice);
+      displayDoc=CommercialDocument(row,invoice:doc.invoice,design:doc.design);
       if(row['preview_profile_supplemented']==true){
         profileNotice='Missing contact details supplied from the current company profile. Original saved document is unchanged.';
       }
@@ -438,6 +439,27 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
     }
   }
   try{assets=await previewAssets(displayDoc.company);}catch(_){assetError='Some document images could not be loaded.';}
+  if(documentDesignExportsEnabled){
+    try{
+      final companyId=doc.row['company_id']??displayDoc.company['id'];
+      if(companyId is! int)throw StateError('Company missing from preview');
+      final kind=doc.row['kind']?.toString()??(doc.invoice?'invoice':'quotation');
+      final selected=saved?await issuedDocumentDesign(doc.row,kind):await draftDocumentDesign(companyId,kind);
+      if(selected!=null){
+        displayDoc=CommercialDocument(displayDoc.row,invoice:doc.invoice,design:selected);
+        final path=selected.letterheadPath;
+        if(path!=null)assets['letterhead']=await readLetterhead(path,companyId);
+      }
+    }catch(_){
+      if(!context.mounted)return;
+      await showDialog<void>(context:context,builder:(context)=>AlertDialog(
+        title:const Text('Document preview unavailable'),
+        content:const Text('The saved design or letterhead could not be loaded. Retry rather than previewing an incorrect layout.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
+      ));
+      return;
+    }
+  }
   if(!context.mounted)return;
   await showDialog<void>(context:context,builder:(context)=>AlertDialog(
     title:Text('${doc.title} preview'),
