@@ -16,6 +16,9 @@ create policy erp_letterhead_read on storage.objects for select to authenticated
 -- Verify that a referenced object exists in this company's immutable asset namespace.
 create function erp_private.check_letterhead_object() returns trigger language plpgsql security definer set search_path=pg_catalog as $$
 begin
+ if new.letterhead_path is not null and split_part(new.letterhead_path,'/',1)<>new.company_id::text then
+   raise exception 'Invalid letterhead reference' using errcode='22023';
+ end if;
  if new.letterhead_path is not null and not exists(select 1 from storage.objects where bucket_id='erp-company-assets' and name=new.letterhead_path) then
    raise exception 'Letterhead asset missing' using errcode='22023';
  end if;
