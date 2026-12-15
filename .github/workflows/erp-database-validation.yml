@@ -74,8 +74,6 @@ jobs:
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m21_onboarding_http_test.py
       - name: Verify subscription state, renewal and payment replay boundaries
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_subscription_foundation_test.sql
-      - name: Stage M22 subscription access gates in disposable database
-        run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_entitlement_candidate.sql
       - name: Verify signed-token subscription access, expiry and renewal
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m22_entitlement_http_test.py
       - name: Stop local test stack
