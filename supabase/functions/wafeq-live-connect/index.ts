@@ -53,6 +53,23 @@ async function readSessionRegister(req:Request,company:number,register:"outgoing
   if(!publicKey||!/^Bearer [^ ]+$/.test(authorization)||!Number.isSafeInteger(company)||company<=0||company>2147483647)throw Error("Register authorization unavailable");
   return fetch(base+"/rest/v1/rpc/erp_session_live_register",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:publicKey,Authorization:authorization,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_register:register})});
 }
+// Fixed JWT-bound accounting entry points. No actor parameter or service key
+// is forwarded. Database execute grants remain revoked until separate release.
+const accountingMutationNames=Object.freeze({
+ review_incoming:"erp_session_incoming_review",
+ review_incoming_vat:"erp_session_incoming_vat",
+ post_incoming_expense:"erp_session_incoming_expense",
+ record_supplier_payment:"erp_session_supplier_payment",
+ reverse_supplier_payment:"erp_session_supplier_reversal",
+});
+type AccountingMutation=keyof typeof accountingMutationNames;
+async function sessionAccountingMutation(req:Request,company:number,action:AccountingMutation,args:Record<string,unknown>){
+  const authorization=req.headers.get("Authorization")??"";
+  const publicKey=Deno.env.get("SUPABASE_ANON_KEY")??"";
+  if(!publicKey||!/^Bearer [^ ]+$/.test(authorization)||!Number.isSafeInteger(company)||company<=0||company>2147483647||
+     !Object.hasOwn(accountingMutationNames,action)||Object.hasOwn(args,"p_user")||Object.hasOwn(args,"p_company")||Object.hasOwn(args,"p_confirmed"))throw Error("Accounting authorization unavailable");
+  return fetch(base+"/rest/v1/rpc/"+accountingMutationNames[action],{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:publicKey,Authorization:authorization,"Content-Type":"application/json"},body:JSON.stringify({...args,p_company:company,p_confirmed:true})});
+}
 // OAuth callback has no user JWT; it retains its own single-use state,
 // membership and company identity checks. Scheduler uses leased job scope.
 async function activeAccess(user:string,company:number){
@@ -254,20 +271,26 @@ Deno.serve(async req=>{
         }
         if(!await enabled()||d.confirmed!==true)return json({status:"blocked",reason:"incoming_accounting_locked"});
         let result;
-        const doc={...scope,p_document:d.document_id};
+        const doc={p_document:d.document_id};
+        const mutate=async(action:AccountingMutation,args:Record<string,unknown>)=>{
+          if(!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
+          const response=await sessionAccountingMutation(req,company,action,args);
+          if(!response.ok){await response.body?.cancel();throw Error("Supplier accounting unavailable");}
+          return await response.json();
+        };
         if(d.action!=="reverse_supplier_payment"&&!validUuid(d.document_id))return json({error:"Invalid document"},400);
         if(d.action==="review_incoming_vat"){
           if(!Number.isSafeInteger(d.recoverable_fils)||d.recoverable_fils<0||typeof d.evidence_sha256!=="string"||! /^[a-f0-9]{64}$/.test(d.evidence_sha256)||typeof d.reference!=="string"||d.reference.length>800||d.supply_verified!==true||typeof d.tax_period_confirmed!=="boolean"||typeof d.payment_intention_confirmed!=="boolean")return json({error:"Invalid VAT review"},400);
-          result=await rpc("erp_review_incoming_vat",{...doc,p_hash:d.evidence_sha256,p_recoverable:d.recoverable_fils,p_reference:d.reference,p_supply:d.supply_verified,p_period:d.tax_period_confirmed,p_payment:d.payment_intention_confirmed});
+          result=await mutate("review_incoming_vat",{...doc,p_hash:d.evidence_sha256,p_recoverable:d.recoverable_fils,p_reference:d.reference,p_supply:d.supply_verified,p_period:d.tax_period_confirmed,p_payment:d.payment_intention_confirmed});
         }else if(d.action==="post_incoming_expense"){
           if(typeof d.evidence_sha256!=="string"||! /^[a-f0-9]{64}$/.test(d.evidence_sha256)||!["material","admin"].includes(d.kind)||typeof d.description!=="string"||d.description.length>800||!Array.isArray(d.allocations)||d.allocations.length>200)return json({error:"Invalid expense"},400);
-          result=await rpc("erp_post_incoming_expense",{...doc,p_hash:d.evidence_sha256,p_kind:d.kind,p_description:d.description,p_allocations:d.allocations});
+          result=await mutate("post_incoming_expense",{...doc,p_hash:d.evidence_sha256,p_kind:d.kind,p_description:d.description,p_allocations:d.allocations});
         }else if(d.action==="record_supplier_payment"){
           if(!validUuid(d.request_id)||!Number.isSafeInteger(d.amount_fils)||d.amount_fils<=0||typeof d.payment_date!=="string"||! /^\d{4}-\d{2}-\d{2}$/.test(d.payment_date)||typeof d.reference!=="string"||d.reference.length>150)return json({error:"Invalid payment"},400);
-          result=await rpc("erp_record_supplier_payment",{...doc,p_request:d.request_id,p_amount:d.amount_fils,p_date:d.payment_date,p_reference:d.reference});
+          result=await mutate("record_supplier_payment",{...doc,p_request:d.request_id,p_amount:d.amount_fils,p_date:d.payment_date,p_reference:d.reference});
         }else{
           if(!validUuid(d.payment_id)||typeof d.reason!=="string"||d.reason.length>800)return json({error:"Invalid reversal"},400);
-          result=await rpc("erp_reverse_supplier_payment",{...scope,p_payment:d.payment_id,p_reason:d.reason});
+          result=await mutate("reverse_supplier_payment",{p_payment:d.payment_id,p_reason:d.reason});
         }
         if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
         return json({...result,company_id:company,environment:"live"});
@@ -310,7 +333,8 @@ Deno.serve(async req=>{
       if(Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")!=="true")return json({status:"blocked",reason:"incoming_release_locked"});
       if(!validUuid(d.document_id)||typeof d.evidence_sha256!=="string"||! /^[a-f0-9]{64}$/.test(d.evidence_sha256)||!["approved_for_accounting_review","excluded"].includes(d.decision)||typeof d.reason!=="string"||d.reason.trim().length<8||d.reason.length>800)return json({error:"Invalid review"},400);
       if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
-      const r=await fetch(base+"/rest/v1/rpc/erp_incoming_review",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user,p_document:d.document_id,p_hash:d.evidence_sha256,p_decision:d.decision,p_reason:d.reason})});
+      if(d.confirmed!==true)return json({status:"blocked",reason:"review_confirmation_required"});
+      const r=await sessionAccountingMutation(req,company,"review_incoming",{p_document:d.document_id,p_hash:d.evidence_sha256,p_decision:d.decision,p_reason:d.reason,p_project:null});
       if(!r.ok){await r.body?.cancel();return json({status:"blocked",reason:"review_unavailable"});}
       const result=await r.json();
       if(!result||result.id!==d.document_id||result.status!==d.decision||result.financial_posted!==false||!await requestAccess(req,user,company))return json({status:"blocked",reason:"review_unconfirmed"});
