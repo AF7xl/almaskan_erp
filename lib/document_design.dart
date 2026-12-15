@@ -56,7 +56,7 @@ class DocumentDesign {
   PdfColor get pdfAccent=>PdfColor.fromHex(accentHex.toRadixString(16).padLeft(6,'0'));
   bool get filled=>tableStyle==DocumentTableStyle.filled;
   bool get bordered=>tableStyle==DocumentTableStyle.bordered;
-  Map<String,Object> toSnapshot()=>{'version':1,'preset':preset.name,'accent':accentHex};
+  Map<String,Object> toSnapshot()=>{'version':1,'preset':preset.name,'accent':accentHex,if(letterheadPath!=null)'letterhead_path':letterheadPath!};
   /// Future snapshot readers must never infer a style from current settings.
   /// Unknown versions and invalid values keep the legacy layout.
   static DocumentDesign fromSnapshot(Object? data){
