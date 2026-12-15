@@ -45,7 +45,7 @@ Future<void> saveCommercialDocument({required String table,required int companyI
     draft=await client.from(table).insert({...values,...identity,'id':id,'company_id':companyId,'project_id':projectId}).select('id,version,net_fils,vat_fils').single();
   }
   if(draft['net_fils']!=expectedNet||draft['vat_fils']!=expectedVat){
-    throw StateError('Server calculation changed. Reopen the saved draft and review.');
+    throw CommercialSaveRejected('Server calculation differs from the preview. An incomplete draft was retained; review amounts before retrying or delete the draft from the register.',draftVersion:draft['version'] as int);
   }
   try{
     await client.from(table).update({'status':'issued'}).eq('company_id',companyId).eq('project_id',projectId).eq('id',id).eq('version',draft['version'] as int).eq('status','draft').select('id').single();
