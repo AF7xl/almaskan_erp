@@ -71,11 +71,14 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
       final rows=await client.from('erp_document_designs').select().eq('company_id',widget.companyId);
       if(!mounted)return;
       saved={for(final row in rows)row['kind'].toString():row};
-      try{await client.from('erp_document_designs').select('letterhead_path').eq('company_id',widget.companyId).limit(1);letterheadReady=true;}catch(_){letterheadReady=false;}
+      // Fail closed if the schema or access is unavailable: never save a
+      // partial preference that silently drops a previously saved header.
+      await client.from('erp_document_designs').select('letterhead_path').eq('company_id',widget.companyId).limit(1);
+      letterheadReady=true;
       if(!mounted)return;
       await loadSelection(kind);
       if(mounted)setState(()=>storageReady=true);
-    }catch(_){if(mounted)setState(()=>error='Design settings unavailable. Preview is still available; saving requires the verified database migration.');}
+    }catch(_){if(mounted)setState(()=>error='Could not load company design settings. Preview is available, but saving is disabled until a successful refresh.');}
     finally{if(mounted)setState(()=>loading=false);}
   }
   Future<void> loadSelection(String key) async{
@@ -189,7 +192,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     Wrap(spacing:8,runSpacing:8,children:[
       FilledButton.icon(onPressed:busy||loading||!storageReady||(letterhead!=null&&!letterheadReady)||!documentDesignExportsEnabled?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
       OutlinedButton.icon(onPressed:busy||loading?null:previewPdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export actual sample PDF')),
-      TextButton(onPressed:busy||loading?null:()=>setState(()=>design=DocumentDesign.classic),child:const Text('Reset to classic')),
+      TextButton(onPressed:busy||loading?null:()=>setState((){design=DocumentDesign.classic;letterhead=null;letterheadPath=null;}),child:const Text('Reset to classic')),
       TextButton(onPressed:busy||loading?null:load,child:const Text('Refresh')),
     ]),
     const SizedBox(height:16),
