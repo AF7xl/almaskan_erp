@@ -1,13 +1,17 @@
 name: ERP local database validation
 on:
   push:
-    branches: [main]
+    branches: [main, m18-mfa-recovery-fix]
     paths:
       - 'supabase/**'
       - 'scripts/local_erp_test.py'
       - 'scripts/test_live_submission_sql.sql'
       - 'scripts/audit_locked_release.sql'
       - 'scripts/m18_security_health.sql'
+      - 'scripts/m18_mfa_recovery_candidate.sql'
+      - 'scripts/m18_health_gate.py'
+      - 'scripts/m18_quarantine_worker.py'
+      - 'scripts/test_m18_quarantine_worker.py'
       - 'scripts/m18_project_quarantine_candidate.sql'
       - 'scripts/m18_project_quarantine_http_test.py'
       - 'scripts/m18_file_inspection.py'
@@ -30,6 +34,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: M18 offline security contracts
+        run: |
+          python3 scripts/m18_health_gate.py --self-test
+          python3 -m unittest discover -s scripts -p 'test_m18_*.py'
       - name: Replay migrations in disposable local Supabase
         run: npx --yes supabase@2.118.0 start
       - name: Authenticated HTTP and concurrency smoke tests
@@ -49,7 +57,8 @@ jobs:
       - name: Verify operator security health report
         run: |
           set -o pipefail
-          docker exec -i supabase_db_almaskan_erp_local psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m18_security_health.sql | python3 -c 'import json,sys; h=json.load(sys.stdin); assert all(h[k]==0 for k in ("unprotected_public_tables","non_invoker_public_views","anonymous_erp_access","anonymous_erp_functions","public_buckets")), "Exposure detected"; assert h["session_policies"]==3 and h["active_audit_triggers"]>=22; assert h["client_audit_write"] is False and h["production_einvoice_enabled"] is False; assert h["audit_events_last_24h"]>0; print("M18_OPERATOR_HEALTH_REPORT_PASS")'
+          docker exec -i supabase_db_almaskan_erp_local psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m18_security_health.sql | python3 scripts/m18_health_gate.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m18_security_health.sql | python3 -c 'import json,sys; assert json.load(sys.stdin)["audit_events_last_24h"]>0; print("M18_OPERATOR_HEALTH_REPORT_PASS")'
       - name: Stage isolated project quarantine after existing workflow acceptance
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m18_project_quarantine_candidate.sql
       - name: Test quarantine upload boundary and clean promotion fixture
