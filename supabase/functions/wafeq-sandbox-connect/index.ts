@@ -39,6 +39,17 @@ async function activeAccess(user:string,company:number){
   const access=await rest("erp_company_access",{select:"company_id",user_id:"eq."+user,company_id:"eq."+company,limit:"1"});
   return access.length===1;
 }
+// Require a current authenticated session for user-initiated requests.
+async function requestAccess(req:Request,company:number){
+  const authorization=req.headers.get("Authorization")??"";
+  const publicKey=Deno.env.get("SUPABASE_ANON_KEY")??"";
+  if(!publicKey||!/^Bearer [^ ]+$/.test(authorization)||!Number.isSafeInteger(company)||company<=0||company>999999999)return false;
+  try{
+    const response=await fetch(base+"/rest/v1/rpc/erp_current_live_admin_session",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:publicKey,Authorization:authorization,"Content-Type":"application/json"},body:JSON.stringify({p_company:company})});
+    if(!response.ok){await response.body?.cancel();return false;}
+    return await response.json()===true;
+  }catch{return false;}
+}
 async function caller(req:Request){
   const auth=req.headers.get("Authorization")??"";
   if(!/^Bearer [^ ]+$/.test(auth))return null;
@@ -798,7 +809,7 @@ Deno.serve(async(req:Request)=>{
     if(raw.length>1024&&!["prepare_erp_draft","prepare_reviewed_erp_draft"].includes(data.action))return json({error:"Invalid request"},400);
     const company=data.company_id;
     if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","recover_erp_test","list_local_drafts","recheck_local_draft","prepare_reviewed_erp_draft","production_gate"].includes(data.action))return json({error:"Invalid request"},400);
-    if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+    if(!await requestAccess(req,company)||!await activeAccess(user,company))return json({error:"Company access denied"},403);
     if(data.action==="list_local_drafts")return await listLocalDrafts(user,company);
     if(data.action==="recheck_local_draft")return json(await recheckLocalDraft(user,company,data.draft_id));
     if(data.action==="preview_erp_invoice")return json(await previewErpInvoice(user,company,data.invoice_id));
