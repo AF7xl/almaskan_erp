@@ -1,4 +1,4 @@
-"""Operator-only Stripe sandbox harness. Never connects to ERP or accepts real money.
+"""Operator-only Stripe sandbox harness. Never accepts real money. Optional local ERP bridge for disposable fixtures only.
 
 Use a dedicated Stripe test account/customer/price. The local SQLite inbox
 contains synthetic identifiers only. It is not a production payment ledger.
@@ -212,6 +212,7 @@ def main():
     parser.add_argument("action",choices=["checkout","listen","cancel-at-period-end","refund-review","refund-test"])
     parser.add_argument("--request")
     parser.add_argument("--invoice")
+    parser.add_argument("--local-status",help="Optional disposable local Supabase status JSON for automatic test posting")
     args=parser.parse_args()
     import stripe
     stripe.api_key=test_key(os.environ.get("STRIPE_TEST_SECRET_KEY"))
@@ -243,6 +244,12 @@ def main():
     if not secret.startswith("whsec_"):
         raise ValueError("Sandbox webhook secret required")
     path=os.environ.get("ERP_STRIPE_TEST_INBOX",str(Path.home()/".erp-sandbox"/"stripe-test.sqlite3"))
+    bridge_config=None
+    if args.local_status:
+        from m22_stripe_to_erp_local import local_stack
+        with open(args.local_status,encoding="utf-8") as f:
+            bridge_config=json.load(f)
+        local_stack(bridge_config)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
             pass
@@ -268,7 +275,14 @@ def main():
                 return
             try:
                 with closing(open_inbox(path)) as conn:
-                    handle_event(stripe,conn,event,customer,subscription,price)
+                    decision=handle_event(stripe,conn,event,customer,subscription,price)
+                    if bridge_config is not None and decision in ("review_payment","duplicate_event") and event.get("type")=="invoice.payment_succeeded":
+                        from m22_stripe_to_erp_local import canonical_payment,post_local
+                        row=conn.execute("SELECT invoice FROM events WHERE id=? AND decision='review_payment'",(event["id"],)).fetchone()
+                        if not row or not row[0]:
+                            raise ValueError("Missing durable success receipt")
+                        evidence=canonical_payment(stripe,row[0],customer,subscription,price)
+                        post_local(bridge_config,event["id"],evidence)
             except Exception:
                 self.send_error(503,"Sandbox evidence requires retry or review")
                 return
