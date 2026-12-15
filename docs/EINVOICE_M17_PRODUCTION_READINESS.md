@@ -83,3 +83,16 @@ Incident response: stop new transmission and automatic reception at the relevant
 - Commit 2312464c1031bdc4202670ba5bc49cb7807785b6 integrates the candidate into local database CI. Tests cover both companies, disabled membership, unknown dispatch, private schema access and anonymous/service-role execute restrictions. These simulate the PostgREST claim context using synthetic sessions; actual JWT HTTP tests for the new endpoint must precede deployment.
 - Commit e517b77a6a8c8286cbed498e27a387889016515c adds locked-state auditing of the four existing service-only register RPCs and verifies that candidate functions have not persisted. Read-only hosted audit returned M17_RELEASE_LOCK_SECURITY_BASELINE_PASS.
 - Candidate CI not yet confirmed. No hosted schema/permission changes, provider requests or release activation. Do not confuse this read-only prototype with completion of transaction-bound mutation authorization or least-privilege worker credentials. Next acceptance step: validate the candidate, separate migration and real HTTP regression, then switch the four read paths to user JWTs without removing the old paths until compatibility is verified.
+
+## 17.2e — actual JWT register acceptance candidate (2026-12-15)
+
+- Commit 6591e7513731aaa06e6e35d8c4c08308003b2473: full application validation (including Windows and web release builds) and local database validation passed.
+- Commit 2312464c1031bdc4202670ba5bc49cb7807785b6: disposable session-bound register SQL candidate passed its database CI tests; commit e517b77a6a8c8286cbed498e27a387889016515c also passed local database validation and rollback audit.
+- Commits c7e9553b308318c91a37677cfb4e718bc3f56a44, 57b0f822e17df44fcb23ae8a7a0ca0eee074ff1a and 4f3373bdf8fe621666bd16c9205c7f46c8ce8140 add real PostgREST signed-JWT tests for the four register types, both tenant directions, actor injection, unsupported operations, old RPC denial, forged signatures, disabled membership and logout. Candidate installation occurs only in disposable CI with cleanup on exit. Test rejects non-local URLs, proxies and redirects; no credentials printed.
+- Latest HTTP candidate CI still pending. No migration or deployment to hosted database. No change to old production register paths yet. Transaction-bound mutation authorization, dedicated least-privilege runtime and reviewer onboarding remain separate work.
+
+## 17.5b — operator-only operational diagnostics (2026-12-15)
+
+- Commit bd4be15af89b01f7510f2571e9d4b6aa21cfcb30 adds scripts/m17_operational_snapshot.sql. Read-only aggregate counts cover outgoing tracking/recovery, credit checks and inbound sync: due unleased work, expired leases, failures and uncertain fiscal submissions. It returns no record IDs, payloads, tokens or financial amounts.
+- Both diagnostic queries executed successfully against hosted database. All four queues have zero jobs; outgoing/credit unconfirmed counts and inbound attention count are zero; cron not installed; outgoing, credit and inbound release flags false.
+- This is an idle locked-state baseline only. No scheduler activation, live workload, alert delivery, throughput or recovery-time claims. Before release, establish authorized operator monitoring, test missed runs and outages under controlled load, and set agreed thresholds and escalation contacts. No hosted mutation or provider request was performed.
