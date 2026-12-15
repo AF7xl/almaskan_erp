@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'live_workspace.dart';
 import 'erp_theme.dart';
 import 'mfa_challenge.dart';
+import 'invite_password_setup.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -20,6 +21,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   String? error;
   int request = 0;
   String? verifiedUserId;
+  String? setupUserId;
   bool signingOut = false;
   bool needsMfa=false;
   Map<String,String> mfaFactors={};
@@ -34,7 +36,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       onError: (Object e) {
         if (!mounted) return;
         request++;
-        setState(() { member = null; companies = []; loading = false; error = 'Session unavailable. Retry or sign out.'; });
+        setState(() { member = null; companies = []; setupUserId = null; loading = false; error = 'Session unavailable. Retry or sign out.'; });
       });
     refresh();
   }
@@ -45,7 +47,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     preserve=preserve&&user?.id==verifiedUserId;
     if (!mounted) return;
     if (!preserve || user == null) {
-      setState(() { verifiedUserId=null; member = null; companies = []; needsMfa=false; mfaFactors={}; error = null; loading = user != null; });
+      setState(() { verifiedUserId=null; setupUserId=null; member = null; companies = []; setupUserId=null; needsMfa=false; mfaFactors={}; error = null; loading = user != null; });
     }
     if (user == null) return;
     try {
@@ -60,7 +62,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         for(final f in factors.where((f)=>f.factorType.name=='totp')){
           supported[f.id]=f.friendlyName??'Authenticator ${supported.length+1}';
         }
-        setState((){member=null;companies=[];verifiedUserId=null;needsMfa=true;mfaFactors=supported;error=null;loading=false;});
+        setState((){member=null;companies=[];verifiedUserId=null;setupUserId=null;needsMfa=true;mfaFactors=supported;error=null;loading=false;});
         return;
       }
       final profile = await client.from('erp_members').select('display_name,role,active')
@@ -78,6 +80,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         member = valid && companyProfiles.isNotEmpty ? profile : null;
         verifiedUserId=member==null?null:user.id;
         companies = companyProfiles;
+        setupUserId=profile==null && fresh?.emailConfirmedAt!=null &&
+          const bool.fromEnvironment('ERP_INVITE_SETUP') ? user.id : null;
         needsMfa=false;mfaFactors={};error=null;
         loading = false;
       });
@@ -95,7 +99,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   Future<void> signOut() async {
     if(signingOut)return;
     request++;
-    setState((){signingOut=true;verifiedUserId=null;member=null;companies=[];needsMfa=false;mfaFactors={};error=null;loading=true;});
+    setState((){signingOut=true;verifiedUserId=null;setupUserId=null;member=null;companies=[];needsMfa=false;mfaFactors={};error=null;loading=true;});
     try {
       await client.auth.signOut();
       if(!mounted)return;
@@ -124,6 +128,22 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       await refresh();
     });}
     final profile = member;
+    final setupIdentity = setupUserId;
+    if (profile == null && setupIdentity != null && error == null &&
+        client.auth.currentUser?.id == setupIdentity) {
+      return InvitePasswordSetup(key: ValueKey(setupIdentity),
+        refreshAccess: () => refresh(), signOut: signOut,
+        save: (password) async {
+          if (signingOut || setupUserId != setupIdentity ||
+              client.auth.currentUser?.id != setupIdentity) {
+            throw StateError('Session changed');
+          }
+          await client.auth.updateUser(UserAttributes(password: password));
+          if (client.auth.currentUser?.id != setupIdentity) {
+            throw StateError('Session changed');
+          }
+        });
+    }
     if (profile == null) {
       return Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
         mainAxisSize: MainAxisSize.min, children: [
