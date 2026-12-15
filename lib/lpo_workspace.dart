@@ -204,7 +204,7 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
         }
       }
       final design=await issuedDocumentDesign(row,'lpo');
-      final assets=await supplierLpoLogo(issuer);
+      final assets=await withIssuedLetterhead(await supplierLpoLogo(issuer),design,widget.companyId);
       final bytes=await buildSupplierLpoPdf({...row,'issuer_snapshot':issuer,'project_name':project['name']},assets:assets,design:design??DocumentDesign.classic);
       if(mounted)await showPdfExport(context,documentPdfFilename(row['reference'].toString(),project['name']?.toString()),bytes);
     }catch(_){
