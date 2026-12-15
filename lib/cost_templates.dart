@@ -99,7 +99,7 @@ class _TemplateLibraryState extends State<_TemplateLibrary>{
           for(final r in filtered)Card(child:ListTile(
             title:Text(r['name'].toString()),
             subtitle:Text('${r['description']}\nAED ${quoteMoney(templateUnitCost(r))} / ${r['unit']}'),
-            onTap:loading||error!=null?null:()=>widget.pick?Navigator.pop(context,r):edit(r),
+            onTap:loading||error!=null?null:(){if(widget.pick){Navigator.pop(context,r);}else{edit(r);}},
             trailing:Wrap(spacing:4,children:[
               if(widget.pick)IconButton(tooltip:'Use template',onPressed:loading||error!=null?null:()=>Navigator.pop(context,r),icon:const Icon(Icons.add_circle_outline)),
               IconButton(tooltip:'Edit template',onPressed:loading||error!=null?null:()=>edit(r),icon:const Icon(Icons.edit_outlined)),
