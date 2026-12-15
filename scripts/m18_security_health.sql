@@ -11,5 +11,5 @@ select jsonb_build_object(
  'client_audit_write',has_table_privilege('authenticated','public.erp_audit_events','insert,update,delete,truncate') or has_any_column_privilege('authenticated','public.erp_audit_events','insert,update'),
  'audit_events_last_24h',(select count(*) from public.erp_audit_events where occurred_at>=now()-interval '24 hours'),
  'access_changes_last_24h',(select count(*) from public.erp_audit_events where occurred_at>=now()-interval '24 hours' and entity in ('erp_company_access','erp_members')),
- 'production_einvoice_enabled',public.erp_live_submission_release_enabled() or public.erp_live_credit_draft_enabled() or public.erp_live_credit_issue_enabled() or public.erp_live_credit_posting_enabled() or public.erp_incoming_onboarding_enabled() or public.erp_incoming_release_enabled() or public.erp_incoming_accounting_enabled()
+ 'production_einvoice_enabled',(public.erp_live_submission_release_enabled() is distinct from false or public.erp_live_credit_draft_enabled() is distinct from false or public.erp_live_credit_issue_enabled() is distinct from false or public.erp_live_credit_posting_enabled() is distinct from false or public.erp_incoming_onboarding_enabled() is distinct from false or public.erp_incoming_release_enabled() is distinct from false or public.erp_incoming_accounting_enabled() is distinct from false)
 ) as security_health;
