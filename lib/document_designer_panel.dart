@@ -88,9 +88,12 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     setState((){kind=key;design=readDesign(key);letterhead=image;letterheadPath=path;});
   }
   Future<void> selectKind(String key) async{
-    setState((){loading=true;error=null;});
-    try{await loadSelection(key);}
-    catch(_){if(mounted)setState(()=>error='Could not load saved letterhead. Refresh before editing.');}
+    setState((){loading=true;error=null;storageReady=false;});
+    try{
+      await loadSelection(key);
+      if(mounted)setState(()=>storageReady=letterheadReady);
+    }
+    catch(_){if(mounted)setState(()=>error='Could not load saved letterhead. Refresh before editing or saving.');}
     finally{if(mounted)setState(()=>loading=false);}
   }
   String newLetterheadPath(){
