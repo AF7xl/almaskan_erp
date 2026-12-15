@@ -37,6 +37,7 @@ test("M17 scoped RPC policies deny cross-company, forged user, unknown RPC and u
  assert.equal(allowedScopedRpc("outgoing","erp_live_claim_submission",args,1,user),true);
  assert.equal(allowedScopedRpc("credit","erp_credit_claim",args,1,user),true);
  assert.equal(allowedScopedRpc("supplier","erp_record_supplier_payment",args,1,user),true);
+ assert.equal(allowedScopedRpc("supplier","erp_list_supplier_payables",args,1,user),false);
  assert.equal(allowedScopedRpc("inbound","erp_incoming_ingest_xml",args,1,user),true);
  for(const bad of [{p_company:2,p_user:user},{p_company:1,p_user:other},{p_company:"1",p_user:user},{p_company:1},null,[],Object.create(args)])assert.equal(allowedScopedRpc("outgoing","erp_live_claim_submission",bad,1,user),false);
  assert.equal(allowedScopedRpc("credit","erp_live_claim_submission",args,1,user),false);
