@@ -271,7 +271,7 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
           ]))),
         ],
         const SizedBox(height: 12),
-        const Text('Orders do not create invoices or expenses. Record supplier invoices separately.'),
+        const Text('Orders do not increase approved billing limits or create invoices or expenses.'),
         const SizedBox(height:16),
         if(direction=='received'&&ready) ExpansionTile(title:const Text('Original LPO documents'),subtitle:const Text('Shared private project documents. Include the LPO reference in the filename.'),children:[
           PrivateFilesPanel(key:ValueKey('lpo-files-${widget.companyId}-${widget.projectId}'),companyId:widget.companyId,projectId:widget.projectId),
