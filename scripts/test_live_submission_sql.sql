@@ -400,9 +400,34 @@ end $$;
 
 begin;
 create or replace function public.erp_incoming_release_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
-create or replace function public.erp_incoming_accounting_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
-do $$
-declare u uuid; v uuid; attempt uuid:=gen_random_uuid(); doc uuid; h text; e jsonb; r jsonb; eid uuid; payment uuid; req uuid:=gen_random_uuid(); day date; project uuid; xml text; leased jsonb; lease uuid;
+create or replace function public.erp_incoming_accounting_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $select true$;
+
+-- M17 candidate: no caller-supplied actor and no public financial grants outside
+-- this rolled-back fixture. The underlying transaction keeps all accounting rules.
+create function erp_private.session_supplier_payment(p_company integer,p_document uuid,p_request uuid,p_amount bigint,p_date date,p_reference text,p_confirmed boolean)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $
+begin
+ if p_confirmed is distinct from true or public.erp_current_live_admin_session(p_company) is distinct from true then raise exception 'Current authorized confirmation required' using errcode='42501';end if;
+ return public.erp_record_supplier_payment(p_company,auth.uid(),p_document,p_request,p_amount,p_date,p_reference);
+end $;
+create function erp_private.session_supplier_reversal(p_company integer,p_payment uuid,p_reason text,p_confirmed boolean)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $
+begin
+ if p_confirmed is distinct from true or public.erp_current_live_admin_session(p_company) is distinct from true then raise exception 'Current authorized confirmation required' using errcode='42501';end if;
+ return public.erp_reverse_supplier_payment(p_company,auth.uid(),p_payment,p_reason);
+end $;
+revoke all on function erp_private.session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean),erp_private.session_supplier_reversal(integer,uuid,text,boolean) from public,anon,authenticated,service_role;
+grant execute on function erp_private.session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean),erp_private.session_supplier_reversal(integer,uuid,text,boolean) to authenticated;
+create function public.erp_session_supplier_payment(p_company integer,p_document uuid,p_request uuid,p_amount bigint,p_date date,p_reference text,p_confirmed boolean)
+returns jsonb language sql security invoker set search_path=pg_catalog
+return erp_private.session_supplier_payment(p_company,p_document,p_request,p_amount,p_date,p_reference,p_confirmed);
+create function public.erp_session_supplier_reversal(p_company integer,p_payment uuid,p_reason text,p_confirmed boolean)
+returns jsonb language sql security invoker set search_path=pg_catalog
+return erp_private.session_supplier_reversal(p_company,p_payment,p_reason,p_confirmed);
+revoke all on function public.erp_session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean),public.erp_session_supplier_reversal(integer,uuid,text,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.erp_session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean),public.erp_session_supplier_reversal(integer,uuid,text,boolean) to authenticated;
+do $
+declare u uuid; v uuid; attempt uuid:=gen_random_uuid(); doc uuid; h text; e jsonb; r jsonb; eid uuid; payment uuid; req uuid:=gen_random_uuid(); day date; project uuid; xml text; leased jsonb; lease uuid; session_claims jsonb; session_payment uuid; session_req uuid:=gen_random_uuid();
 begin
  select reviewed_by into strict u from public.erp_einvoice_local_reviews;
  select id into strict v from auth.users where email like 'ci-independent-%@example.com';
@@ -444,6 +469,50 @@ begin
  if r#>>'{rows,0,outstanding_fils}' is distinct from '105000' then raise exception 'Payment reversal incorrect';end if;
  r:=public.erp_list_incoming_workspace(1,u);
  if r#>>'{rows,0,status}' is distinct from 'posted' or r#>>'{rows,0,expense_id}' is distinct from eid::text or r#>>'{rows,0,possible_existing_expense}' is distinct from 'false' then raise exception 'Posted incoming status incorrect';end if;
+
+ -- Actual fiscal changes under synthetic session claims; these roll back.
+ select jsonb_build_object('sub',u,'session_id',s.id,'role','authenticated','is_anonymous',false) into strict session_claims
+ from auth.sessions s where s.user_id=u order by s.created_at desc limit 1;
+ perform set_config('request.jwt.claims',session_claims::text,true);
+ execute 'set local role authenticated';
+ begin
+   perform public.erp_session_supplier_payment(1,doc,session_req,10000,day,'CI scoped payment',false);
+   raise exception 'Unconfirmed payment accepted';
+ exception when insufficient_privilege then null;
+ end;
+ begin
+   perform public.erp_session_supplier_payment(2,doc,session_req,10000,day,'CI scoped payment',true);
+   raise exception 'Foreign payment accepted';
+ exception when insufficient_privilege then null;
+ end;
+ r:=public.erp_session_supplier_payment(1,doc,session_req,10000,day,'CI scoped payment',true);
+ session_payment:=(r->>'id')::uuid;
+ if session_payment is null or r->>'transfer_initiated' is distinct from 'false' then raise exception 'Session payment failed';end if;
+ if public.erp_session_supplier_payment(1,doc,session_req,10000,day,'CI scoped payment',true)->>'id' is distinct from session_payment::text then raise exception 'Scoped retry duplicated';end if;
+ begin
+   perform public.erp_session_supplier_reversal(1,session_payment,'CI scoped correction',false);
+   raise exception 'Unconfirmed reversal accepted';
+ exception when insufficient_privilege then null;
+ end;
+ execute 'reset role';
+ if not exists(select 1 from public.erp_supplier_payment_entries where id=session_payment and recorded_by=u and company_id=1 and amount_fils=10000) then raise exception 'Incorrect payment actor';end if;
+ update public.erp_members set active=false where user_id=u;
+ execute 'set local role authenticated';
+ begin
+   perform public.erp_session_supplier_reversal(1,session_payment,'CI scoped correction',true);
+   raise exception 'Disabled actor reversed payment';
+ exception when insufficient_privilege then null;
+ end;
+ execute 'reset role';
+ update public.erp_members set active=true where user_id=u;
+ execute 'set local role authenticated';
+ r:=public.erp_session_supplier_reversal(1,session_payment,'CI scoped correction',true);
+ if r->>'status' is distinct from 'reversed' then raise exception 'Session reversal failed';end if;
+ execute 'reset role';
+ if not exists(select 1 from public.erp_supplier_payment_reversals where payment_id=session_payment and reversed_by=u) then raise exception 'Incorrect reversal actor';end if;
+ if public.erp_list_supplier_payables(1,u)#>>'{rows,0,outstanding_fils}' is distinct from '105000' then raise exception 'Session reversal balance incorrect';end if;
+ perform set_config('request.jwt.claims','{}',true);
+ raise notice 'M17_SESSION_BOUND_PAYMENT_CANDIDATE_PASS';
  raise notice 'EINVOICE_INCOMING_ACCOUNTING_PAYMENT_PASS';
  perform public.erp_incoming_set_auto_sync(1,u,true);
  leased:=public.erp_incoming_claim_sync();lease:=(leased->>'lease_token')::uuid;
