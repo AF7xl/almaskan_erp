@@ -11,6 +11,7 @@ on:
       - 'scripts/m17_synthetic_restore_drill.sh'
       - 'scripts/m17_worker_roles_candidate.sql'
       - 'scripts/sme_estimation_http_test.py'
+      - 'scripts/lpo_revision_reconciliation_candidate.sql'
       - '.github/workflows/erp-database-validation.yml'
   workflow_dispatch:
 concurrency:
@@ -40,6 +41,8 @@ jobs:
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/audit_locked_release.sql
       - name: Synthetic selected-data export and isolated restore drill
         run: bash scripts/m17_synthetic_restore_drill.sh
+      - name: Install LPO reconciliation fix in disposable database only
+        run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/lpo_revision_reconciliation_candidate.sql
       - name: Migrated SME estimation, quotation conversion and LPO signed JWT acceptance
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/sme_estimation_http_test.py
       - name: Stop local test stack
