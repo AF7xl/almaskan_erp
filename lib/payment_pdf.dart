@@ -16,14 +16,14 @@ Future<pw.Document> _document() async {
   final bold=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Bold.ttf'));
   return pw.Document(theme:pw.ThemeData.withFont(base:normal,bold:bold));
 }
-pw.Widget _header(Map company,String title,String reference,{DocumentAssets assets=const DocumentAssets()}){
+pw.Widget _header(Map company,String title,String reference,{DocumentAssets assets=const DocumentAssets(),bool statutory=false}){
   final ink=documentPdfRed;
   return pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
     pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
       if(assets.logo!=null)pw.Padding(padding:const pw.EdgeInsets.only(right:10),child:pw.Image(assets.logo!,width:55,height:55,fit:pw.BoxFit.contain)),
       pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
         pw.Text(_s(company,'legal_name'),style:pw.TextStyle(fontSize:15,fontWeight:pw.FontWeight.bold,color:ink)),
-        for(final k in ['address','trn','phone','email'])if(_s(company,k).isNotEmpty)pw.Text(k=='trn'?'TRN: ${_s(company,k)}':_s(company,k)),
+        for(final detail in commercialIssuerDetails(company,statutory:statutory))pw.Text(detail),
       ])),
       pw.SizedBox(width:12),
       pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.end,children:[
@@ -58,8 +58,8 @@ pw.Widget _receiptHeader(Map company,String number,DocumentAssets assets)=>pw.Co
         ],
         pw.Text(_s(company,'legal_name'),style:pw.TextStyle(fontSize:12,fontWeight:pw.FontWeight.bold,color:_receiptInk)),
         pw.SizedBox(height:5),
-        for(final k in ['address','trn','phone','email'])if(_s(company,k).trim().isNotEmpty)
-          pw.Padding(padding:const pw.EdgeInsets.only(bottom:2),child:pw.Text(k=='trn'?'TRN: ${_s(company,k)}':_s(company,k),style:pw.TextStyle(fontSize:9,color:_receiptMuted,lineSpacing:1))),
+        for(final detail in commercialIssuerDetails(company))
+          pw.Padding(padding:const pw.EdgeInsets.only(bottom:2),child:pw.Text(detail,style:pw.TextStyle(fontSize:9,color:_receiptMuted,lineSpacing:1))),
       ])),
       pw.SizedBox(width:24),
       pw.SizedBox(width:180,child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.end,children:[
@@ -205,7 +205,7 @@ Future<Uint8List> buildOutstandingStatementPdf(Map company,Map customer,String? 
       if(assets.logo!=null)pw.Padding(padding:const pw.EdgeInsets.only(right:18),child:pw.Image(assets.logo!,width:85,height:70,fit:pw.BoxFit.contain)),
       pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
         pw.Text(_s(company,'legal_name'),style:pw.TextStyle(fontWeight:pw.FontWeight.bold,fontSize:12)),
-        for(final k in ['address','trn','phone','email'])if(_s(company,k).isNotEmpty)pw.Text(k=='trn'?'TRN: ${_s(company,k)}':_s(company,k)),
+        for(final detail in commercialIssuerDetails(company))pw.Text(detail),
       ])),
     ]),
     footer:(c)=>pw.Column(children:[pw.Divider(color:PdfColors.grey600),pw.Text('Page ${c.pageNumber} of ${c.pagesCount}',style:const pw.TextStyle(fontSize:8))]),
@@ -230,7 +230,7 @@ Future<Uint8List> buildInvoiceCreditPdf(Map<String,dynamic> credit,{DocumentAsse
   final pdf=await _document();
   final title=original['kind']=='tax_invoice'?'TAX CREDIT NOTE':'INVOICE CREDIT NOTE';
   pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.all(30),
-    header:(_)=>_header(company,title,_s(credit,'credit_number'),assets:assets),
+    header:(_)=>_header(company,title,_s(credit,'credit_number'),assets:assets,statutory:true),
     footer:(c)=>pw.Text('Page ${c.pageNumber} of ${c.pagesCount}'),
     build:(_)=>[
       pw.Text('Date: ${_s(credit,'credit_date')}'),pw.Text('Customer: ${_s(customer,'name')}'),
