@@ -88,6 +88,12 @@ begin
  or (select prosecdef from pg_proc where oid=to_regprocedure('public.erp_session_live_register(integer,text)'))
  or not (select prosecdef from pg_proc where oid=to_regprocedure('erp_private.session_live_register(integer,text)'))
  then raise exception 'M17: invalid migrated register ACL boundary';end if;
+ -- The payment/reversal authorization prototype must remain fixture-only.
+ if to_regprocedure('public.erp_session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean)') is not null
+ or to_regprocedure('public.erp_session_supplier_reversal(integer,uuid,text,boolean)') is not null
+ or to_regprocedure('erp_private.session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean)') is not null
+ or to_regprocedure('erp_private.session_supplier_reversal(integer,uuid,text,boolean)') is not null
+ then raise exception 'M17: temporary financial mutation candidate persisted';end if;
  if exists(select 1 from storage.buckets where public) then raise exception 'M17: public storage bucket in locked ERP';end if;
  raise notice 'M17_RELEASE_LOCK_SECURITY_BASELINE_PASS';
 end $audit$;
