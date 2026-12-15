@@ -69,12 +69,12 @@ begin
  where not exists(select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace
  where n.nspname='public' and c.relname=required.table_name and t.tgname=required.trigger_name and not t.tgisinternal and t.tgenabled in ('O','A'));
  if failures is not null then raise exception 'M17: missing or disabled critical triggers: %',failures;end if;
- -- Legacy service-only registers must never accept direct browser-supplied actor IDs.
+ -- Retired registers are owner-only helpers of the session-bound read path.
  select array_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text) into failures
  from pg_proc p join pg_namespace n on n.oid=p.pronamespace
  where n.nspname='public' and p.proname in ('erp_list_live_submission_status','erp_list_einvoice_credit_workspace','erp_list_incoming_workspace','erp_list_supplier_payables')
- and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute'));
- if failures is not null then raise exception 'M17: direct client access to actor-parameter register RPCs: %',failures;end if;
+ and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute') or has_function_privilege('service_role',p.oid,'execute'));
+ if failures is not null then raise exception 'M17: obsolete actor-parameter register RPC remains executable: %',failures;end if;
  -- Migrated session-bound register is the only authenticated entry point.
  if to_regprocedure('public.erp_session_live_register(integer,text)') is null
  or to_regprocedure('erp_private.session_live_register(integer,text)') is null
