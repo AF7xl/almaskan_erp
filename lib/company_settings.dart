@@ -6,6 +6,7 @@ import 'service_catalog.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_defaults.dart';
+import 'managed_wording.dart';
 import 'business_profile_fields.dart';
 
 const profileFields = <String,String>{
@@ -184,28 +185,55 @@ class _CompanySettingsState extends State<CompanySettings> {
     const SizedBox(height:18),
     Align(alignment:Alignment.centerRight,child:FilledButton.icon(onPressed:busy?null:()=>saveProfile(),icon:const Icon(Icons.save_outlined),label:const Text('Save company details'))),
   ]));
+  Widget defaultField(String key)=>Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Expanded(child:profileField(key)),
+    IconButton(tooltip:'Clear default',onPressed:busy?null:()=>setState(()=>fields[key]!.clear()),icon:const Icon(Icons.delete_outline)),
+  ]);
+  Widget unitsPanel(){
+    final custom=parseDocumentUnits(fields['additional_units']!.text).where((u)=>!standardDocumentUnits.contains(u)).toList();
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Wrap(spacing:8,runSpacing:8,children:[
+        for(final u in standardDocumentUnits)Chip(label:Text(u)),
+        for(final u in custom)InputChip(label:Text(u),onDeleted:busy?null:()=>setState((){custom.remove(u);fields['additional_units']!.text=custom.join(', ');})),
+      ]),
+      const SizedBox(height:12),
+      OutlinedButton.icon(onPressed:busy?null:()async{
+        var input='';
+        final value=await showDialog<String>(context:context,builder:(context)=>StatefulBuilder(builder:(context,update)=>AlertDialog(
+          title:const Text('Add unit'),content:TextField(autofocus:true,maxLength:20,decoration:const InputDecoration(labelText:'Unit name'),onChanged:(v)=>update(()=>input=v)),
+          actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:normalizeDocumentUnit(input)==null?null:()=>Navigator.pop(context,normalizeDocumentUnit(input)),child:const Text('Add'))],
+        )));
+        if(value==null||!mounted)return;
+        final next={...custom,value}.where((u)=>!standardDocumentUnits.contains(u)).join(', ');
+        if(next.length>1000){actionFeedback(context,'Custom units exceed the allowed length.');return;}
+        setState(()=>fields['additional_units']!.text=next);
+      },icon:const Icon(Icons.add),label:const Text('Add unit')),
+      const SizedBox(height:8),const Text('Standard units stay available. Save document defaults to apply changes.'),
+    ]);
+  }
   Widget servicesAndDefaults()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     ServicesPanel(key:ValueKey('services-${widget.companyId}-$servicesRefresh'),companyId:widget.companyId),
     const SizedBox(height:18),
     Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       EditorPanel(title:'Quotation defaults',description:'Automatically filled when creating a new quotation. You can edit each document before issuing it.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        profileField('quotation_subject'),const SizedBox(height:12),
-        profileField('quotation_notes'),const SizedBox(height:12),
-        profileField('quotation_terms'),
+        defaultField('quotation_subject'),const SizedBox(height:12),
+        defaultField('quotation_notes'),const SizedBox(height:12),
+        defaultField('quotation_terms'),
       ])),
       const SizedBox(height:18),
       EditorPanel(title:'Invoice defaults',description:'Automatically filled in new standalone invoices. Linked invoices retain the quotation subject.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        profileField('invoice_subject'),const SizedBox(height:12),
-        profileField('invoice_notes'),
+        defaultField('invoice_subject'),const SizedBox(height:12),
+        defaultField('invoice_notes'),
       ])),
       const SizedBox(height:18),
       EditorPanel(title:'Additional units',description:'Available for services and new documents.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        profileField('additional_units'),const SizedBox(height:8),
-        const Text('Example: PCS, SET, KG, M2. SQM, RM, NOS and L/S are always available.'),
+        unitsPanel(),
       ])),
       const SizedBox(height:18),
       Align(alignment:Alignment.centerRight,child:FilledButton.icon(onPressed:busy?null:()=>saveProfile(defaultsOnly:true),icon:const Icon(Icons.save_outlined),label:const Text('Save document defaults'))),
     ])),
+    const SizedBox(height:18),
+    ManagedWordingPanel(key:ValueKey('wording-${widget.companyId}'),companyId:widget.companyId,enabled:!busy,defaults:{for(final k in serviceDefaultKeys)if(k!='additional_units')k:fields[k]!},onDefaultChanged:()=>setState((){})),
   ]);
   Widget sequenceCard(String key){
     final n=int.tryParse(numbers[key]!.text);
