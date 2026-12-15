@@ -12,6 +12,39 @@ String? exportFilename(String raw,String extension){
 }
 String? pdfFilename(String raw)=>exportFilename(raw,'pdf');
 String suggestedPdfFilename(String raw)=>suggestedExportFilename(raw,'pdf');
+
+/// Local export name only: never change official document numbering or
+/// server archive paths. Keep the document number first and trim long labels
+/// to the same filename limit used by the Save As dialog.
+String documentPdfFilename(String number,String? label){
+  String clean(String input)=>input.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'),'_').replaceAll(RegExp(r'\s+'),' ').trim().replaceFirst(RegExp(r'[. ]+$'),'');
+  final prefix=clean(number.replaceFirst(RegExp(r'\.pdf$',caseSensitive:false),''));
+  final name=clean((label??'').toUpperCase());
+  final base=prefix.isEmpty?'Document':prefix;
+  final joined=name.isEmpty?base:'$base-$name';
+  final limited=String.fromCharCodes(joined.runes.take(180)).replaceFirst(RegExp(r'[. ]+$'),'');
+  // Windows counts UTF-16 units. Do not cut an astral character in half.
+  var safe=limited;
+  while(safe.length>180){safe=String.fromCharCodes(safe.runes.take(safe.runes.length-1));}
+  safe=safe.replaceFirst(RegExp(r'[. ]+$'),'');
+  return suggestedPdfFilename(safe);
+}
+
+/// Prefer the immutable project snapshot, otherwise use customer identity
+/// for documents that span multiple projects, such as receipt vouchers.
+String documentSnapshotLabel(Map row){
+  final original=row['invoice_snapshot'];
+  final source=original is Map?original:row;
+  for(final key in ['project_snapshot','customer_snapshot']){
+    final snapshot=source[key];
+    if(snapshot is Map){
+      final value=snapshot['name']?.toString().trim()??'';
+      if(value.isNotEmpty)return value;
+    }
+  }
+  return '';
+}
+
 String suggestedExportFilename(String raw,String extension){
   final clean=raw.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'),'_');
   return exportFilename(clean,extension)??'Document.$extension';
