@@ -1,13 +1,17 @@
 name: ERP local database validation
 on:
   push:
-    branches: [main]
+    branches: [main, m18-mfa-recovery-fix]
     paths:
       - 'supabase/**'
       - 'scripts/local_erp_test.py'
       - 'scripts/test_live_submission_sql.sql'
       - 'scripts/audit_locked_release.sql'
       - 'scripts/m18_security_health.sql'
+      - 'scripts/m18_mfa_recovery_candidate.sql'
+      - 'scripts/m18_health_gate.py'
+      - 'scripts/m18_quarantine_worker.py'
+      - 'scripts/test_m18_quarantine_worker.py'
       - 'scripts/m18_project_quarantine_candidate.sql'
       - 'scripts/m18_project_quarantine_http_test.py'
       - 'scripts/m18_file_inspection.py'
