@@ -44,3 +44,27 @@ User-driven live API calls now check the authenticated JWT's current session, ac
 - Compared deployed source contents with repository: live-connect v13 (10/10), live-tracking-worker v4 (2/2), sandbox-connect v27 (8/8), sandbox-webhook v2 (2/2). All 22 deployed file contents match their repository counterparts; this is not an end-to-end provider acceptance result.
 - Security advisor still reports leaked-password protection disabled (one WARN), plus 31 informational intentionally restricted RLS/no-policy findings. Hosting region is ap-northeast-2; legal suitability, backup/restore and retention evidence remain open. No hosted mutations, provider requests or release activation performed during this audit.
 - Runtime grants, independent approval, operational recovery/restore, live ASP acceptance and controlled release remain mandatory gates. Do not mark M17 complete on the basis of this audit alone.
+
+## 17.2c — runtime RPC defense and independent-review checks (2026-12-15)
+
+- Commit 53ce38cec68a08b8f29075adce5b735ddef021c4: both ERP validation (including Windows/web) and local database validation succeeded.
+- Commit d3795daec0dcf88e3b5146efce66930634aa680c integrates purpose-specific allowlists into the credit, supplier-accounting, incoming and outgoing RPC adapters. Unknown names, mismatched company/user, malformed argument objects and arguments on zero-parameter release flags fail before privileged transport. The E-invoice conversion fixture step succeeded; full CI was not complete when recorded.
+- Commit 1fcbe21b5229a685cb3da846a474d880b0c4ab92 adds disposable database tests for revoked independent reviewers and attempted alteration/deletion of review evidence. Full test result pending.
+- Commit b83d499472a3ac3addae6b77292950a9f2bf927b extends the release-lock audit to require eight enabled independent-review, fiscal issuance and recovery triggers. Executed the revised audit on the hosted database in a read-only transaction: M17_RELEASE_LOCK_SECURITY_BASELINE_PASS. Local CI pending.
+- The new Edge Function source has not been deployed; hosted live-connect remains the previously audited v13 until the new source is reviewed and validated. The earlier 22-file match was against the earlier source baseline, not the new head.
+- The application allowlist is defense in depth, not a replacement for transaction-bound identity, least-privilege database roles, independent reviewer onboarding or worker authorization. No RPC privileges or release switches have been opened.
+
+## Release acceptance evidence and recovery checklist
+
+Use a separate non-production environment for rehearsal; never copy customer fiscal documents or credentials into public CI. An operator must record the exact candidate commit, deployment versions, tested scope, timestamp, test results and actual reviewer identity. Missing evidence means NO-GO.
+
+| Gate | Evidence required before approval |
+| --- | --- |
+| Runtime boundary | Authenticated session bound to each sensitive transaction; scoped database permissions; negative tests for wrong tenant, revoked access and forged actors; independent reviewer can neither self-approve nor modify past approval evidence. |
+| ASP/legal | Confirm current accredited ASP, executed customer agreement, actual taxpayer identity, legal classification, applicable timeline, approved inbound/outbound scopes and production provider schema. Record actual independent legal/tax review; do not substitute fixture references. |
+| Backup and restore | Determine plan and backup availability; approve retention and hosting location; perform isolated restoration of database, private evidence storage and necessary configuration; reconcile record counts, monetary totals, archived document hashes, references and pending/uncertain jobs. Measure actual recovery time and recovery-point loss. |
+| Reliability | Prove duplicate-safe recovery after timeout, provider outage, scheduler failure, and restart; prove alerts reach a named operator; no blind resend of uncertain transmissions. Use synthetic fixtures first; record actual authorized ASP acceptance separately. |
+| Accounting | Independently reconcile invoice, VAT, linked credit, incoming expenses, payments and balances using the explicitly supported scope. Unsupported or ambiguous cases stay blocked. |
+| Controlled pilot | Record named company, approver, rollback owner, supported document types, incident contact and explicit activation consent. Do not open any live release switch before all prerequisites are met. |
+
+Incident response: stop new transmission and automatic reception at the relevant environment/database gates; preserve fiscal records, approvals, payload fingerprints, receipts and job state. Reconcile uncertain submissions with read-only provider evidence under authorized access; never treat a timeout as proof of rejection. Do not delete or renumber fiscal records to simulate rollback. Resume only after independent review of the incident, restored controls, and explicit release approval.
