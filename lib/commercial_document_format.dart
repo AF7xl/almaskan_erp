@@ -177,7 +177,8 @@ pw.Widget _pdfBrandHeader(CommercialDocument doc,DocumentAssets assets){
 
 pw.Widget commercialHeader(CommercialDocument doc,DocumentAssets assets)=>pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
   if(assets.letterhead!=null)...[pw.Center(child:pw.Image(assets.letterhead!,width:commercialContentWidth,height:60,fit:pw.BoxFit.contain)),pw.SizedBox(height:8)],
-  _pdfBrandHeader(doc,assets),
+  if(assets.letterhead==null)_pdfBrandHeader(doc,assets)
+  else _pdfTitle(doc,left:false,center:doc.design.logoAlignment==DocumentLogoAlignment.center),
   pw.SizedBox(height:doc.spacing(16,6)),
   pw.Text(docField(doc.company,'legal_name'),style:pw.TextStyle(fontSize:11.5,fontWeight:pw.FontWeight.bold)),
   pw.SizedBox(height:3),
@@ -340,7 +341,8 @@ class CommercialPreviewSheet extends StatelessWidget{
     child:DefaultTextStyle(style:TextStyle(color:Colors.black,fontSize:10.5,height:doc.spacing(1.35,1.2)),child:Column(
       crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
         if(assets['letterhead']!=null)...[Center(child:Image.memory(assets['letterhead']!,width:commercialContentWidth,height:60,fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Text('Invalid header image'))),const SizedBox(height:8)],
-        brandHeader(),
+        if(assets['letterhead']==null)brandHeader()
+        else title(left:false,center:doc.design.logoAlignment==DocumentLogoAlignment.center),
         SizedBox(height:doc.spacing(16,6)),Text(docField(doc.company,'legal_name'),style:const TextStyle(fontSize:11.5,fontWeight:FontWeight.bold)),
         const SizedBox(height:3),for(final l in doc.companyDetails)Padding(padding:EdgeInsets.only(top:doc.spacing(2,0)),child:Text(l)),
         SizedBox(height:doc.spacing(24,10)),
