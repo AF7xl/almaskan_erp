@@ -18,6 +18,15 @@ const profileFields = <String,String>{
   'invoice_subject':'Default invoice subject', 'invoice_notes':'Default invoice notes',
   'additional_units':'Additional units (comma separated)',
 };
+const serviceDefaultKeys={'quotation_terms','quotation_subject','quotation_notes','invoice_subject','invoice_notes','additional_units'};
+
+/// Keep the full existing RPC payload, but save only the fields belonging to
+/// the selected settings section. Unsaved fields in another tab stay drafts.
+Map<String,dynamic> settingsSectionPayload(Map<String,dynamic> saved,Map<String,String> draft,{required bool defaultsOnly})=>{
+  for(final key in profileFields.keys)
+    key:serviceDefaultKeys.contains(key)==defaultsOnly?(draft[key]??'').trim():saved[key]??'',
+};
+
 const numberKinds = <String,String>{
   'quotation':'Quotation', 'invoice':'Invoice / Tax invoice', 'project':'Project', 'receipt':'Receipt voucher',
 };
@@ -45,7 +54,8 @@ class _CompanySettingsState extends State<CompanySettings> {
   final numbers={for(final key in numberKinds.keys) key:TextEditingController()};
   final form=GlobalKey<FormState>();
   final business=BusinessProfileDraft();
-  Map<String,dynamic> expectedBase={};
+  Map<String,dynamic> expectedBase={},savedParty={};
+  int servicesRefresh=0;
   final floor=<String,int>{};
   final existing=<String>{};
   late int year=DateTime.now().toUtc().add(const Duration(hours:4)).year;
@@ -71,6 +81,7 @@ class _CompanySettingsState extends State<CompanySettings> {
       if(!mounted)return;
       expectedBase={for(final key in profileFields.keys)key:profile[key]?.toString()??''};
       business.populate(party);
+      savedParty=Map<String,dynamic>.from(business.values);
       for(final entry in fields.entries){entry.value.text=expectedBase[entry.key] as String;}
       setState((){loading=false;ready=true;failed=false;});
       await loadSequences();
@@ -96,20 +107,22 @@ class _CompanySettingsState extends State<CompanySettings> {
       setState(()=>sequenceLoading=false);
     }catch(_){if(mounted&&run==sequenceGeneration)setState((){sequenceLoading=false;sequenceError='Could not load numbering. Retry.';});}
   }
-  Future<void> saveProfile() async {
+  Future<void> saveProfile({bool defaultsOnly=false}) async {
     if(busy || !ready || !(form.currentState?.validate()??false)) return;
-    final licenceError=business.licenceError;
+    final licenceError=defaultsOnly?null:business.licenceError;
     if(licenceError!=null){setState((){failed=true;message=licenceError;});return;}
-    final payload={for(final e in fields.entries)e.key:e.value.text.trim()};
+    final payload=settingsSectionPayload(expectedBase,{for(final e in fields.entries)e.key:e.value.text},defaultsOnly:defaultsOnly);
+    final party=defaultsOnly?savedParty:business.values;
     setState((){busy=true;message=null;});
     try{
-      final result=await saveBusinessProfile(companyId:widget.companyId,create:false,base:payload,party:business.values,expectedBase:expectedBase,revision:business.revision);
+      final result=await saveBusinessProfile(companyId:widget.companyId,create:false,base:payload,party:party,expectedBase:expectedBase,revision:business.revision);
       if(!mounted)return;
       expectedBase=Map<String,dynamic>.from(payload);
       business.revision=result['revision'] as int?;
+      savedParty=Map<String,dynamic>.from(party);
       widget.onSaved(result);
-      setState((){failed=false;message='Company details saved.';});
-      actionFeedback(context,'Company details saved successfully.');
+      setState((){failed=false;message=defaultsOnly?'Document defaults saved.':'Company details saved.';if(defaultsOnly)servicesRefresh++;});
+      actionFeedback(context,defaultsOnly?'Document defaults saved successfully.':'Company details saved successfully.');
     }catch(_){
       if(mounted)setState((){failed=true;message='Company profile save not confirmed. Reload if another user changed these details; check the values and permissions.';});
     }finally{if(mounted)setState(()=>busy=false);}
@@ -169,16 +182,31 @@ class _CompanySettingsState extends State<CompanySettings> {
     const SizedBox(height:18),
     EditorPanel(title:'Bank details',description:'Payment information printed on applicable documents.',child:fieldGrid(['bank_name','bank_account_name','bank_account_number','iban','bank_branch'])),
     const SizedBox(height:18),
-    EditorPanel(title:'Default quotation terms',description:'Used when creating new quotations. Existing issued documents are not changed.',child:profileField('quotation_terms')),
-    const SizedBox(height:18),
-    EditorPanel(title:'Document defaults',description:'Automatically filled in new quotations and standalone invoices. Linked invoices keep their quotation subject; invoice notes can be set separately. Existing documents are unchanged.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      profileField('quotation_subject'),const SizedBox(height:12),profileField('quotation_notes'),const SizedBox(height:16),
-      profileField('invoice_subject'),const SizedBox(height:12),profileField('invoice_notes'),const SizedBox(height:16),
-      profileField('additional_units'),const SizedBox(height:8),const Text('Example: PCS, SET, KG, M2. SQM, RM, NOS and L/S are always available.'),
-    ])),
-    const SizedBox(height:18),
-    Align(alignment:Alignment.centerRight,child:FilledButton.icon(onPressed:busy?null:saveProfile,icon:const Icon(Icons.save_outlined),label:const Text('Save company details'))),
+    Align(alignment:Alignment.centerRight,child:FilledButton.icon(onPressed:busy?null:()=>saveProfile(),icon:const Icon(Icons.save_outlined),label:const Text('Save company details'))),
   ]));
+  Widget servicesAndDefaults()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    ServicesPanel(key:ValueKey('services-${widget.companyId}-$servicesRefresh'),companyId:widget.companyId),
+    const SizedBox(height:18),
+    Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      EditorPanel(title:'Quotation defaults',description:'Automatically filled when creating a new quotation. You can edit each document before issuing it.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        profileField('quotation_subject'),const SizedBox(height:12),
+        profileField('quotation_notes'),const SizedBox(height:12),
+        profileField('quotation_terms'),
+      ])),
+      const SizedBox(height:18),
+      EditorPanel(title:'Invoice defaults',description:'Automatically filled in new standalone invoices. Linked invoices retain the quotation subject.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        profileField('invoice_subject'),const SizedBox(height:12),
+        profileField('invoice_notes'),
+      ])),
+      const SizedBox(height:18),
+      EditorPanel(title:'Additional units',description:'Available for services and new documents.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        profileField('additional_units'),const SizedBox(height:8),
+        const Text('Example: PCS, SET, KG, M2. SQM, RM, NOS and L/S are always available.'),
+      ])),
+      const SizedBox(height:18),
+      Align(alignment:Alignment.centerRight,child:FilledButton.icon(onPressed:busy?null:()=>saveProfile(defaultsOnly:true),icon:const Icon(Icons.save_outlined),label:const Text('Save document defaults'))),
+    ])),
+  ]);
   Widget sequenceCard(String key){
     final n=int.tryParse(numbers[key]!.text);
     final valid=n!=null&&n>0&&n<=999999999&&n>(floor[key]??0);
@@ -221,7 +249,7 @@ class _CompanySettingsState extends State<CompanySettings> {
       const SizedBox(height:18),
       if(section=='Company profile')profile()
       else if(section=='Document numbering')numbering()
-      else if(section=='Services & rates')ServicesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId)
+      else if(section=='Services & rates')servicesAndDefaults()
       else PrivateFilesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId),
     ]);
   }
