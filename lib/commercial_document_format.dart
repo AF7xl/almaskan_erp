@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'document_archive.dart';
 import 'quote_math.dart';
 import 'document_section_headers.dart';
+import 'document_design.dart';
 
 const documentRed=Color(0xFFC52527);
 final documentPdfRed=PdfColor.fromHex('#C52527');
@@ -45,7 +46,8 @@ const bankFields={'bank_account_name':'Account Name','bank_name':'Bank','bank_ac
 /// Document data shared by the on-screen preview and PDF export. No financial
 /// calculations are performed here; amounts come from the approved calculation.
 class CommercialDocument{
-  CommercialDocument(this.row,{required this.invoice});
+  CommercialDocument(this.row,{required this.invoice,this.design=DocumentDesign.classic});
+  final DocumentDesign design;
   final Map row;
   final bool invoice;
   Map get company=>row['company_snapshot'] as Map? ?? {};
@@ -147,16 +149,34 @@ Map<int,TableColumnWidth> previewColumnWidths(bool tax)=>tax?{
 };
 pw.TextStyle get _pdfBody=>const pw.TextStyle(fontSize:10.5,lineSpacing:2);
 pw.TextStyle get _pdfBold=>pw.TextStyle(fontSize:10.5,fontWeight:pw.FontWeight.bold,lineSpacing:2);
+pw.Widget _pdfLogo(CommercialDocument doc,DocumentAssets assets)=>assets.logo!=null
+  ?pw.Image(assets.logo!,width:doc.logoWidth,height:doc.logoHeight,fit:pw.BoxFit.contain)
+  :pw.SizedBox(height:38);
+
+pw.Widget _pdfTitle(CommercialDocument doc,{required bool left,bool center=false})=>pw.Column(
+  crossAxisAlignment:center?pw.CrossAxisAlignment.center:left?pw.CrossAxisAlignment.start:pw.CrossAxisAlignment.end,
+  children:[
+    pw.Text(doc.title,style:pw.TextStyle(fontSize:25,fontWeight:pw.FontWeight.bold,color:doc.design.accentTitle?doc.design.pdfAccent:null),
+      textAlign:center?pw.TextAlign.center:left?pw.TextAlign.left:pw.TextAlign.right),
+    pw.SizedBox(height:4),pw.Text(doc.numberLabel,style:const pw.TextStyle(fontSize:12),
+      textAlign:center?pw.TextAlign.center:left?pw.TextAlign.left:pw.TextAlign.right),
+  ],
+);
+
+pw.Widget _pdfBrandHeader(CommercialDocument doc,DocumentAssets assets){
+  if(doc.design.logoAlignment==DocumentLogoAlignment.center){
+    return pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.center,children:[
+      _pdfLogo(doc,assets),pw.SizedBox(height:8),_pdfTitle(doc,left:false,center:true),
+    ]);
+  }
+  final right=doc.design.logoAlignment==DocumentLogoAlignment.right;
+  final logo=pw.Expanded(child:pw.Align(alignment:right?pw.Alignment.topRight:pw.Alignment.topLeft,child:_pdfLogo(doc,assets)));
+  final title=pw.Expanded(child:_pdfTitle(doc,left:right));
+  return pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:right?[title,logo]:[logo,title]);
+}
+
 pw.Widget commercialHeader(CommercialDocument doc,DocumentAssets assets)=>pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
-  pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
-    pw.Expanded(child:pw.Align(alignment:pw.Alignment.topLeft,child:assets.logo!=null
-      ?pw.Image(assets.logo!,width:doc.logoWidth,height:doc.logoHeight,fit:pw.BoxFit.contain)
-      :pw.SizedBox(height:38))),
-    pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.end,children:[
-      pw.Text(doc.title,style:pw.TextStyle(fontSize:25,fontWeight:pw.FontWeight.bold),textAlign:pw.TextAlign.right),
-      pw.SizedBox(height:4),pw.Text(doc.numberLabel,style:const pw.TextStyle(fontSize:12),textAlign:pw.TextAlign.right),
-    ])),
-  ]),
+  _pdfBrandHeader(doc,assets),
   pw.SizedBox(height:doc.spacing(16,6)),
   pw.Text(docField(doc.company,'legal_name'),style:pw.TextStyle(fontSize:11.5,fontWeight:pw.FontWeight.bold)),
   pw.SizedBox(height:3),
@@ -196,14 +216,14 @@ List<pw.Widget> commercialBody(CommercialDocument doc,DocumentAssets assets)=>[
   if(docField(doc.row,'introduction').isNotEmpty)pw.Text(docField(doc.row,'introduction'),style:_pdfBody),
   if(doc.billingNote.isNotEmpty)pw.Text(doc.billingNote,style:_pdfBody),
   pw.Table(
-    border:const pw.TableBorder(horizontalInside:pw.BorderSide(color:PdfColors.grey300,width:.4),bottom:pw.BorderSide(color:PdfColors.grey800,width:.6)),
+    border:doc.design.bordered?pw.TableBorder.all(color:PdfColors.grey600,width:.5):const pw.TableBorder(horizontalInside:pw.BorderSide(color:PdfColors.grey300,width:.4),bottom:pw.BorderSide(color:PdfColors.grey800,width:.6)),
     columnWidths:pdfColumnWidths(doc.taxInvoice),
     children:[
-      pw.TableRow(repeat:false,decoration:pw.BoxDecoration(color:documentPdfRed),verticalAlignment:pw.TableCellVerticalAlignment.middle,children:[
+      pw.TableRow(repeat:false,decoration:pw.BoxDecoration(color:doc.design.filled?doc.design.pdfAccent:PdfColors.white),verticalAlignment:pw.TableCellVerticalAlignment.middle,children:[
         for(var i=0;i<doc.headers.length;i++)pw.Padding(
           padding:pw.EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),
           child:pw.Text(doc.headers[i],textAlign:i==1?pw.TextAlign.left:pw.TextAlign.center,
-            style:pw.TextStyle(color:PdfColors.white,fontWeight:pw.FontWeight.bold,fontSize:10)),
+            style:pw.TextStyle(color:doc.design.filled?PdfColors.white:doc.design.pdfAccent,fontWeight:pw.FontWeight.bold,fontSize:10)),
         ),
       ]),
       for(final r in doc.displayEntries)pw.TableRow(decoration:r.first.isEmpty?const pw.BoxDecoration(color:PdfColors.grey200):null,verticalAlignment:pw.TableCellVerticalAlignment.middle,children:[
@@ -298,18 +318,27 @@ class CommercialPreviewSheet extends StatelessWidget{
   final CommercialDocument doc;
   final Map<String,Uint8List> assets;
   static const bold=TextStyle(fontWeight:FontWeight.bold);
+  Widget logo()=>assets['logo']==null?const SizedBox(height:38):Image.memory(assets['logo']!,width:doc.logoWidth,height:doc.logoHeight,fit:BoxFit.contain);
+  Widget title({required bool left,bool center=false})=>Column(
+    crossAxisAlignment:center?CrossAxisAlignment.center:left?CrossAxisAlignment.start:CrossAxisAlignment.end,
+    children:[
+      Text(doc.title,textAlign:center?TextAlign.center:left?TextAlign.left:TextAlign.right,style:TextStyle(fontSize:25,fontWeight:FontWeight.bold,color:doc.design.accentTitle?doc.design.accent:null)),
+      const SizedBox(height:4),Text(doc.numberLabel,textAlign:center?TextAlign.center:left?TextAlign.left:TextAlign.right,style:const TextStyle(fontSize:12)),
+    ],
+  );
+  Widget brandHeader(){
+    if(doc.design.logoAlignment==DocumentLogoAlignment.center)return Column(children:[logo(),const SizedBox(height:8),title(left:false,center:true)]);
+    final right=doc.design.logoAlignment==DocumentLogoAlignment.right;
+    final logoWidget=Expanded(child:Align(alignment:right?Alignment.topRight:Alignment.topLeft,child:logo()));
+    final titleWidget=Expanded(child:title(left:right));
+    return Row(crossAxisAlignment:CrossAxisAlignment.start,children:right?[titleWidget,logoWidget]:[logoWidget,titleWidget]);
+  }
   @override
   Widget build(BuildContext context)=>Container(
     width:commercialContentWidth+48,color:Colors.white,padding:EdgeInsets.fromLTRB(24,doc.spacing(34,24),24,doc.spacing(24,18)),
     child:DefaultTextStyle(style:TextStyle(color:Colors.black,fontSize:10.5,height:doc.spacing(1.35,1.2)),child:Column(
       crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
-        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Expanded(child:Align(alignment:Alignment.topLeft,child:assets['logo']==null?const SizedBox(height:38):Image.memory(assets['logo']!,width:doc.logoWidth,height:doc.logoHeight,fit:BoxFit.contain))),
-          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
-            Text(doc.title,textAlign:TextAlign.right,style:const TextStyle(fontSize:25,fontWeight:FontWeight.bold)),
-            const SizedBox(height:4),Text(doc.numberLabel,textAlign:TextAlign.right,style:const TextStyle(fontSize:12)),
-          ])),
-        ]),
+        brandHeader(),
         SizedBox(height:doc.spacing(16,6)),Text(docField(doc.company,'legal_name'),style:const TextStyle(fontSize:11.5,fontWeight:FontWeight.bold)),
         const SizedBox(height:3),for(final l in doc.companyDetails)Padding(padding:EdgeInsets.only(top:doc.spacing(2,0)),child:Text(l)),
         SizedBox(height:doc.spacing(24,10)),
@@ -331,10 +360,10 @@ class CommercialPreviewSheet extends StatelessWidget{
         if(doc.billingNote.isNotEmpty)Text(doc.billingNote),
         Table(
           columnWidths:previewColumnWidths(doc.taxInvoice),defaultVerticalAlignment:TableCellVerticalAlignment.middle,
-          border:const TableBorder(horizontalInside:BorderSide(color:Color(0xFFE0E0E0),width:.4),bottom:BorderSide(color:Color(0xFF555555),width:.6)),
+          border:doc.design.bordered?TableBorder.all(color:const Color(0xFF757575),width:.5):const TableBorder(horizontalInside:BorderSide(color:Color(0xFFE0E0E0),width:.4),bottom:BorderSide(color:Color(0xFF555555),width:.6)),
           children:[
-            TableRow(decoration:const BoxDecoration(color:documentRed),children:[
-              for(var i=0;i<doc.headers.length;i++)Padding(padding:EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),child:Text(doc.headers[i],textAlign:i==1?TextAlign.left:TextAlign.center,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:10))),
+            TableRow(decoration:BoxDecoration(color:doc.design.filled?doc.design.accent:Colors.white),children:[
+              for(var i=0;i<doc.headers.length;i++)Padding(padding:EdgeInsets.symmetric(horizontal:6,vertical:doc.spacing(9,5)),child:Text(doc.headers[i],textAlign:i==1?TextAlign.left:TextAlign.center,style:TextStyle(color:doc.design.filled?Colors.white:doc.design.accent,fontWeight:FontWeight.bold,fontSize:10))),
             ]),
             for(final r in doc.displayEntries)TableRow(decoration:r.first.isEmpty?const BoxDecoration(color:Color(0xFFF0F0F0)):null,children:[
               for(var i=0;i<r.length;i++)Padding(
