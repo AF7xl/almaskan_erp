@@ -15,6 +15,7 @@ create table public.erp_project_lpos (
  description text not null check(length(description) between 1 and 1500),
  net_fils bigint not null check(net_fils between 1 and 1000000000000),
  vat_fils bigint not null check(vat_fils between 0 and 1000000000000),
+ items jsonb not null check(jsonb_typeof(items)='array'),
  status text not null check(status in ('recorded','cancelled')),
  created_by uuid not null,
  created_at timestamptz not null default now()
@@ -34,9 +35,9 @@ grant select on public.erp_project_lpos to authenticated;
 create policy lpo_register_read on public.erp_project_lpos for select to authenticated using(public.erp_current_live_admin_session(company_id));
 -- Immutable historical records. A revision/cancellation supersedes one prior
 -- record and is not a second purchase/revenue event.
-create function erp_private.save_simple_lpo(p_company integer,p_project uuid,p_id uuid,p_previous uuid,p_direction text,p_quote uuid,p_reference text,p_date date,p_counterparty text,p_description text,p_net bigint,p_vat bigint,p_cancel boolean)
+create function erp_private.save_simple_lpo(p_company integer,p_project uuid,p_id uuid,p_previous uuid,p_direction text,p_quote uuid,p_reference text,p_date date,p_counterparty text,p_description text,p_net bigint,p_vat bigint,p_cancel boolean,p_items jsonb default '[]'::jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $m20$
-declare old public.erp_project_lpos%rowtype; q public.erp_quotes%rowtype; result public.erp_project_lpos%rowtype; rev integer:=1; ref text; party text; descr text; next_status text; cust uuid; order_year integer; next_number bigint;
+declare old public.erp_project_lpos%rowtype; q public.erp_quotes%rowtype; result public.erp_project_lpos%rowtype; rev integer:=1; ref text; party text; descr text; next_status text; cust uuid; v_order_year integer; next_number bigint; item jsonb; qty numeric; rate numeric; unit_text text; item_desc text; line_fils bigint; sum_fils bigint:=0; normalized jsonb:='[]'::jsonb;
 begin
  perform erp_private.sme_project_check(p_company,p_project);
  -- Serialize LPO references across every project in the selected company.
@@ -61,18 +62,33 @@ begin
      select reference into ref from public.erp_project_lpos where id=p_id and company_id=p_company and project_id=p_project and direction='issued';
      if not found then
        if p_previous is not null then raise exception 'Revision must retain supplier order reference' using errcode='22023';end if;
-       order_year:=extract(year from p_date)::integer;
-       insert into public.erp_lpo_counters(company_id,order_year,last_number) values(p_company,order_year,1)
-       on conflict(company_id,order_year) do update set last_number=public.erp_lpo_counters.last_number+1 returning last_number into next_number;
-       ref:='LPO-'||order_year::text||'-'||lpad(next_number::text,greatest(4,length(next_number::text)),'0');
+       v_order_year:=extract(year from p_date)::integer;
+       insert into public.erp_lpo_counters(company_id,order_year,last_number) values(p_company,v_order_year,1)
+       on conflict on constraint erp_lpo_counters_pkey do update set last_number=public.erp_lpo_counters.last_number+1 returning last_number into next_number;
+       ref:='LPO-'||v_order_year::text||'-'||lpad(next_number::text,greatest(4,length(next_number::text)),'0');
      end if;
    elsif p_previous is null and not exists(select 1 from public.erp_project_lpos where id=p_id and company_id=p_company and project_id=p_project and direction='issued') then
      raise exception 'New supplier order number is generated automatically' using errcode='22023';
    end if;
  end if;
+ if jsonb_typeof(p_items) is distinct from 'array' or octet_length(p_items::text)>350000 or jsonb_array_length(p_items)>200 then raise exception 'Invalid LPO items' using errcode='22023';end if;
+ if p_direction='received' and jsonb_array_length(p_items)<>0 then raise exception 'Received orders use the original customer document' using errcode='22023';end if;
+ if p_direction='issued' and jsonb_array_length(p_items)<1 then raise exception 'Enter supplier order items' using errcode='22023';end if;
+ for item in select value from jsonb_array_elements(p_items) loop
+   if jsonb_typeof(item) is distinct from 'object' or item-'description'-'quantity'-'unit'-'rate'-'amount_fils'<>'{}'::jsonb then raise exception 'Invalid order item fields' using errcode='22023';end if;
+   item_desc:=btrim(coalesce(item->>'description',''));unit_text:=item->>'unit';
+   if length(item_desc) not between 1 and 1500 or unit_text is null or unit_text !~ '^[A-Z0-9][A-Z0-9 ./_-]{0,19}$' or unit_text<>btrim(unit_text) then raise exception 'Invalid order description or unit' using errcode='22023';end if;
+   qty:=erp_private.estimate_decimal(item->>'quantity',3,1000000);
+   rate:=erp_private.estimate_decimal(item->>'rate',2,10000000);
+   if qty<=0 or (unit_text in ('NOS','L/S') and qty<>trunc(qty)) then raise exception 'Invalid order quantity' using errcode='22023';end if;
+   line_fils:=round(qty*rate*100)::bigint;sum_fils:=sum_fils+line_fils;
+   if sum_fils>1000000000000 then raise exception 'Order exceeds amount limit' using errcode='22023';end if;
+   normalized:=normalized||jsonb_build_array(jsonb_build_object('description',item_desc,'quantity',qty,'unit',unit_text,'rate',rate,'amount_fils',line_fils));
+ end loop;
+ if p_direction='issued' and sum_fils<>p_net then raise exception 'Order item total mismatch' using errcode='22023';end if;
  select * into old from public.erp_project_lpos where id=p_id;
  if found then
-   if (old.company_id,old.project_id,old.previous_id,old.direction,old.quote_id,old.reference,old.order_date,old.counterparty,old.description,old.net_fils,old.vat_fils,old.status,old.created_by) is distinct from (p_company,p_project,p_previous,p_direction,p_quote,ref,p_date,party,descr,p_net,p_vat,next_status,auth.uid()) then raise exception 'LPO request reused with different data' using errcode='22023';end if;
+   if (old.company_id,old.project_id,old.previous_id,old.direction,old.quote_id,old.reference,old.order_date,old.counterparty,old.description,old.net_fils,old.vat_fils,old.items,old.status,old.created_by) is distinct from (p_company,p_project,p_previous,p_direction,p_quote,ref,p_date,party,descr,p_net,p_vat,normalized,next_status,auth.uid()) then raise exception 'LPO request reused with different data' using errcode='22023';end if;
    return to_jsonb(old);
  end if;
  if p_previous is not null then
@@ -80,7 +96,7 @@ begin
    if not found or old.status='cancelled' or old.quote_id is distinct from p_quote or exists(select 1 from public.erp_project_lpos where previous_id=p_previous) then raise exception 'Revise latest active order only' using errcode='22023';end if;
    rev:=old.revision+1;
    if p_direction='issued' and old.reference<>ref then raise exception 'Supplier order number cannot change' using errcode='22023';end if;
-   if p_cancel and (old.reference,old.order_date,old.counterparty,old.description,old.net_fils,old.vat_fils) is distinct from (ref,p_date,party,descr,p_net,p_vat) then raise exception 'Cancellation must preserve order details' using errcode='22023';end if;
+   if p_cancel and (old.reference,old.order_date,old.counterparty,old.description,old.net_fils,old.vat_fils,old.items) is distinct from (ref,p_date,party,descr,p_net,p_vat,normalized) then raise exception 'Cancellation must preserve order details' using errcode='22023';end if;
  elsif p_cancel then raise exception 'Select an existing order to cancel' using errcode='22023';end if;
  -- Active duplicate references: company+supplier/customer scope. Historical
  -- versions remain immutable. Reusing a cancelled reference requires review.
@@ -91,13 +107,13 @@ begin
      and not exists(select 1 from public.erp_project_lpos newer where newer.previous_id=l.id)
      and (p_direction='issued' or p.customer_id=cust)
  ) then raise exception 'LPO reference already exists' using errcode='22023';end if;
- insert into public.erp_project_lpos(id,company_id,project_id,direction,previous_id,revision,quote_id,reference,order_date,counterparty,description,net_fils,vat_fils,status,created_by)
+ insert into public.erp_project_lpos(id,company_id,project_id,direction,previous_id,revision,quote_id,reference,order_date,counterparty,description,net_fils,vat_fils,items,status,created_by)
  values(p_id,p_company,p_project,p_direction,p_previous,rev,p_quote,ref,p_date,party,descr,p_net,p_vat,next_status,auth.uid()) returning * into result;
  return to_jsonb(result);
 end $m20$;
-create function public.erp_save_simple_lpo(p_company integer,p_project uuid,p_id uuid,p_previous uuid,p_direction text,p_quote uuid,p_reference text,p_date date,p_counterparty text,p_description text,p_net bigint,p_vat bigint,p_cancel boolean)
+create function public.erp_save_simple_lpo(p_company integer,p_project uuid,p_id uuid,p_previous uuid,p_direction text,p_quote uuid,p_reference text,p_date date,p_counterparty text,p_description text,p_net bigint,p_vat bigint,p_cancel boolean,p_items jsonb default '[]'::jsonb)
 returns jsonb language sql security invoker set search_path=pg_catalog
-return erp_private.save_simple_lpo(p_company,p_project,p_id,p_previous,p_direction,p_quote,p_reference,p_date,p_counterparty,p_description,p_net,p_vat,p_cancel);
-revoke all on function erp_private.save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean),public.erp_save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean) from public,anon,authenticated,service_role;
-grant execute on function erp_private.save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean),public.erp_save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean) to authenticated;
+return erp_private.save_simple_lpo(p_company,p_project,p_id,p_previous,p_direction,p_quote,p_reference,p_date,p_counterparty,p_description,p_net,p_vat,p_cancel,p_items);
+revoke all on function erp_private.save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean,jsonb),public.erp_save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean,jsonb) from public,anon,authenticated,service_role;
+grant execute on function erp_private.save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean,jsonb),public.erp_save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean,jsonb) to authenticated;
 commit;
