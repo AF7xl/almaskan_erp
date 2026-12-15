@@ -21,7 +21,7 @@ separate review. Current date arithmetic adds one calendar month to each start
   unmanaged accounts unaffected. Trusted Asia/Dubai date. No record deletion.
 - Restricted own-status API, no arbitrary customer/company input.
   Customer subscription screen enabled by default in current source after
-  hosted backend deployment. Latest full app regression remains pending. UI never grants access.
+  hosted backend deployment. Full app regression run 49588230703 passed before the limited viewer changes. Latest app regression remains pending. UI never grants access.
 - Signed-token tests exercise trial, expired reads/writes and storage denial,
   renewal, legacy tenant continuity and revoked session. Review all service
   role Edge Function paths independently; a passing HTTP suite is not
@@ -32,25 +32,43 @@ separate review. Current date arithmetic adds one calendar month to each start
   one member, zero existing members blocked; no anonymous status RPC access.
   Security health remained green with three session policies, 22 audit
   triggers and all live e-invoicing flags locked.
-- New billing review hold candidate scripts/m22_billing_hold_candidate.sql
-  adds append-only operator decisions, scoped revision and request replay
-  checks, and non-destructive access restriction/reinstatement. Candidate
-  is not deployed pending signed-token integration CI. It is not a provider
-  refund or cancellation operation.
+- Migration 20261215163245_m22_billing_review_holds passed signed-token run 49588459087 and is deployed. Append-only operator decisions, scoped revisions and replay checks restrict/reinstate access without deleting records. Hosted hold count is zero; legacy members unaffected.
 - Expired customers must have an agreed secure export/offboarding process;
   avoid permanent data loss. Existing signed URLs, in-flight requests and
   worker jobs need separate expiry/revocation assessment.
 - scripts/m22_stripe_evidence.py is an offline review-only contract. The
-  adapter does NOT verify signatures or call Stripe (offline evidence unit tests passed in application run 49587526468). Future endpoint must
+  adapter does NOT verify signatures or call Stripe (offline evidence unit tests passed in application run 49587526468). The separate sandbox harness below does implement SDK verification. A future production endpoint must
   use official SDK with raw body, timestamp tolerance and correct secret;
   retrieve canonical payment in approved account; bind provider customer
   and subscription to trusted tenant record, validate plan/period/currency/
   amount and settlement; durable unique event and invoice receipt, transaction,
   retry/reconciliation, test/live isolation, refund/dispute handling, and
   operator review. Never activate from redirect, client metadata or invoice
-  marked paid outside the provider. No live endpoint or Checkout exists yet.
+  marked paid outside the provider. No live endpoint or customer-facing Checkout is enabled.
   References: https://docs.stripe.com/webhooks and
   https://docs.stripe.com/webhooks/signature.
+
+## Stripe sandbox engineering
+
+scripts/m22_stripe_sandbox.py uses the pinned official Python SDK (12.5.2)
+and an explicit API version 2024-10-28.acacia. The operator-only local harness
+can create recurring AED 399 test Checkout, verify signed raw webhook bytes
+and timestamp, retrieve canonical test invoice/price/subscription evidence,
+deduplicate events and invoices in an owner-private SQLite inbox, schedule
+test cancellation and issue an explicitly requested matching test refund.
+The refund and cancellation operations do not change ERP data. Payment
+failure, cancellation and refund/dispute notifications require review.
+The test secret-key prefix and provider response mode checks reject live mode.
+Run only with a dedicated synthetic test customer and price; do not reuse
+customer details or production credentials. The SDK and fixture tests
+passed in run 49591344828 and 49591658822. Actual Stripe network operations
+remain untested because no dedicated test account is configured.
+
+The harness is NOT an ERP payment endpoint. There is no automatic transfer
+from the local inbox into the production ledger, customer-facing Checkout,
+or durable production webhook worker. Production binding, provider settlement
+and period reconciliation and activation still require implementation and
+acceptance; never claim that sandbox fixtures prove live billing.
 
 ## Release
 Require complete CI and hosted acceptance, licensed business and owner
