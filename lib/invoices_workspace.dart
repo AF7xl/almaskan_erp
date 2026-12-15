@@ -66,10 +66,9 @@ Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,requ
   final settings=await Supabase.instance.client.from('erp_company').select(documentDefaultFields).eq('id',companyId).single();
   final services=kind=='tax_invoice'?<ServiceRow>[]:await loadServices(companyId,activeOnly:true);
   List<WordingOption> managed=[];
-  List<Map<String,dynamic>> wording=[];
-  try{managed=await loadManagedWording(companyId);}catch(_){wording=await loadDocumentWording(companyId,kind);}
+  try{managed=await loadManagedWording(companyId);}catch(_){if(context.mounted)actionFeedback(context,'Saved wording unavailable. You can still enter text manually.');}
   final noteOptions=wordingOptions([if(kind!='tax_invoice')settings['invoice_notes'],...managedWords(managed,kind=='tax_invoice'?'tax_notes':'invoice_notes')]);
-  final subjects=wordingOptions([if(kind=='tax_invoice')...['Advance Amount','Progress Payment','Final Payment']else settings['invoice_subject'],...managedWords(managed,kind=='tax_invoice'?'tax_subject':'invoice_subject'),...wording.map((r)=>r['subject'])]);
+  final subjects=wordingOptions([if(kind=='tax_invoice')...['Advance Amount','Progress Payment','Final Payment']else settings['invoice_subject'],...managedWords(managed,kind=='tax_invoice'?'tax_subject':'invoice_subject')]);
   final history=await _projectRows('erp_invoices',companyId,projectId);
   final credits=await _projectRows('erp_invoice_credits',companyId,projectId);
   final credited=credits.map((r)=>r['invoice_id']).toSet();
