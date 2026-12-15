@@ -99,6 +99,8 @@ begin
  or to_regprocedure('erp_private.session_incoming_vat(integer,uuid,text,bigint,text,boolean,boolean,boolean,boolean)') is not null
  or to_regprocedure('public.erp_session_incoming_expense(integer,uuid,text,text,text,jsonb,boolean)') is not null
  or to_regprocedure('erp_private.session_incoming_expense(integer,uuid,text,text,text,jsonb,boolean)') is not null
+ or to_regprocedure('public.erp_session_outgoing_review(integer,uuid,text,uuid,text,text,text,boolean)') is not null
+ or to_regprocedure('erp_private.session_outgoing_review(integer,uuid,text,uuid,text,text,text,boolean)') is not null
  then raise exception 'M17: temporary financial mutation candidate persisted';end if;
  if exists(select 1 from storage.buckets where public) then raise exception 'M17: public storage bucket in locked ERP';end if;
  raise notice 'M17_RELEASE_LOCK_SECURITY_BASELINE_PASS';
