@@ -30,7 +30,7 @@ const rpcPolicy=Object.freeze({
   erp_credit_store_validation:"user",erp_credit_claim:"user",erp_credit_mark_uncertain:"outcome"
  }),
  supplier:Object.freeze({
-  erp_incoming_accounting_access:"user",erp_list_supplier_payables:"user",
+  erp_incoming_accounting_access:"user",
   erp_review_incoming_vat:"user",erp_post_incoming_expense:"user",
   erp_record_supplier_payment:"user",erp_reverse_supplier_payment:"user"
  }),
