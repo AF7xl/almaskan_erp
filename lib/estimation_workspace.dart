@@ -81,7 +81,7 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
       if (!mounted) return;
       setState(() { estimates = rows; links = conversions; loading = false; ready = true; recordedMaterialCost=material; });
     } catch (_) {
-      if (mounted) setState(() { loading = false; message = 'Estimates unavailable. Retry after the database is ready.'; });
+      if (mounted) setState(() { loading = false; message = 'Could not load estimates. Refresh to try again.'; });
     }
   }
 
@@ -261,7 +261,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
       }
       Navigator.pop(context, true);
     } catch (_) {
-      if (mounted) setState(() => error = 'Save not confirmed. Retry the same request or return and refresh. Inputs are locked to prevent a conflicting duplicate.');
+      if (mounted) setState(() => error = 'Save not confirmed. Retry without changing the details, or return to the register and refresh.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
