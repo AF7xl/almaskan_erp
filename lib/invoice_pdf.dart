@@ -5,12 +5,17 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'commercial_document_format.dart';
 import 'document_design.dart';
+import 'document_design_store.dart';
 
-Future<void> saveInvoicePdf(BuildContext context,Map<String,dynamic> row)=>exportArchivedPdf(context,row,'invoice',row['invoice_number'] as String,() async{
+Future<void> saveInvoicePdf(BuildContext context,Map<String,dynamic> row) async{
+  final design=await issuedDocumentDesign(row,row['kind']?.toString()??'invoice');
+  if(!context.mounted)return;
+  await exportArchivedPdf(context,row,'invoice',row['invoice_number'] as String,() async{
   final assets=await DocumentAssets.fromSnapshot(row['company_snapshot'] as Map);
   final displayRow=await quotationWithCurrentContactDetails(row);
-  return buildInvoicePdf(displayRow,assets:assets);
-},allowUpdatedLayout:true);
+  return buildInvoicePdf(displayRow,assets:assets,design:design??DocumentDesign.classic);
+},allowUpdatedLayout:design==null);
+}
 
 Future<Uint8List> buildInvoicePdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets(),DocumentDesign design=DocumentDesign.classic}) async{
   final doc=CommercialDocument(row,invoice:true,design:design);
