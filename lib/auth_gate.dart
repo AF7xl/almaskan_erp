@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'live_workspace.dart';
 import 'erp_theme.dart';
+import 'mfa_challenge.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -20,6 +21,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   int request = 0;
   String? verifiedUserId;
   bool signingOut = false;
+  bool needsMfa=false;
+  Map<String,String> mfaFactors={};
   @override
   void initState() {
     super.initState();
@@ -42,10 +45,24 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     preserve=preserve&&user?.id==verifiedUserId;
     if (!mounted) return;
     if (!preserve || user == null) {
-      setState(() { verifiedUserId=null; member = null; companies = []; error = null; loading = user != null; });
+      setState(() { verifiedUserId=null; member = null; companies = []; needsMfa=false; mfaFactors={}; error = null; loading = user != null; });
     }
     if (user == null) return;
     try {
+      // Check fresh verified factors before exposing the workspace.
+      final fresh=(await client.auth.getUser()).user;
+      if(!mounted||generation!=request||client.auth.currentUser?.id!=user.id)return;
+      if(fresh?.id!=user.id)throw StateError('Session identity unavailable');
+      final factors=(fresh?.factors??[]).where((f)=>f.status.name=='verified').toList();
+      final assurance=client.auth.mfa.getAuthenticatorAssuranceLevel();
+      if(factors.isNotEmpty&&assurance.currentLevel?.name!='aal2'){
+        final supported=<String,String>{};
+        for(final f in factors.where((f)=>f.factorType.name=='totp')){
+          supported[f.id]=f.friendlyName??'Authenticator ${supported.length+1}';
+        }
+        setState((){member=null;companies=[];verifiedUserId=null;needsMfa=true;mfaFactors=supported;error=null;loading=false;});
+        return;
+      }
       final profile = await client.from('erp_members').select('display_name,role,active')
         .eq('user_id', user.id).maybeSingle();
       final valid = profile != null && profile['active'] == true &&
@@ -61,12 +78,12 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         member = valid && companyProfiles.isNotEmpty ? profile : null;
         verifiedUserId=member==null?null:user.id;
         companies = companyProfiles;
-        error=null;
+        needsMfa=false;mfaFactors={};error=null;
         loading = false;
       });
     } catch (_) {
       if (!mounted || generation != request) return;
-      setState(() { member = null; companies = []; error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
+      setState(() { member = null; companies = []; needsMfa=false; mfaFactors={}; error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
     }
   }
   @override
@@ -78,7 +95,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   Future<void> signOut() async {
     if(signingOut)return;
     request++;
-    setState((){signingOut=true;verifiedUserId=null;member=null;companies=[];error=null;loading=true;});
+    setState((){signingOut=true;verifiedUserId=null;member=null;companies=[];needsMfa=false;mfaFactors={};error=null;loading=true;});
     try {
       await client.auth.signOut();
       if(!mounted)return;
@@ -99,6 +116,13 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (client.auth.currentSession == null && error == null) return const LoginPage();
+    if(needsMfa)return MfaChallenge(key:ValueKey(client.auth.currentUser?.id),factors:mfaFactors,signOut:signOut,verify:(factor,code)async{
+      final identity=client.auth.currentUser?.id;
+      if(identity==null||!mfaFactors.containsKey(factor))throw StateError('Session changed');
+      await client.auth.mfa.challengeAndVerify(factorId:factor,code:code);
+      if(client.auth.currentUser?.id!=identity)throw StateError('Session changed');
+      await refresh();
+    });
     final profile = member;
     if (profile == null) {
       return Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
