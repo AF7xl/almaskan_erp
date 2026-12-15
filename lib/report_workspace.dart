@@ -65,7 +65,7 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
   final report=await loadFinancialReport(companyId,start,end);
   final lists=await Future.wait([
     all('erp_invoice_balances','id,outstanding_fils'),
-    all('erp_expenses','id,kind,unallocated_net_fils'),
+    all('erp_expenses','id,kind,unallocated_net_fils,is_void'),
     recentDocuments('erp_quotes','id,project_id,status,quote_number,subject,issued_at'),
     recentDocuments('erp_invoices','id,project_id,status,invoice_number,subject,issued_at,kind'),
     client.from('erp_receipts').select('id,receipt_number,amount_fils,created_at').eq('company_id',companyId).order('created_at',ascending:false).limit(2),
@@ -82,7 +82,7 @@ Future<ReportRow> loadDashboardReport(int companyId,String start,String end) asy
   ]..sort((a,b)=>b['at'].toString().compareTo(a['at'].toString()));
   return {...report,'monthly_submissions':monthlyDocumentCounts(end,lists[7],lists[8]),'missing_variation_lpos':lists[6].where((r)=>activeDocument(r,'erp_quotes')).toList(),'attention':{
     'unpaid_invoices':lists[0].where((i)=>reportFils(i['outstanding_fils'])>0).length,
-    'unallocated_expenses':lists[1].where((e)=>e['kind']=='material'&&reportFils(e['unallocated_net_fils'])>0).length,
+    'unallocated_expenses':lists[1].where((e)=>e['kind']=='material'&&e['is_void']!=true&&reportFils(e['unallocated_net_fils'])>0).length,
   },'activity':activity.take(2).toList()};
 }
 
