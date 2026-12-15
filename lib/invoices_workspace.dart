@@ -11,6 +11,7 @@ import 'document_editor_shell.dart';
 import 'document_section_headers.dart';
 import 'document_defaults.dart';
 import 'document_wording_field.dart';
+import 'managed_wording.dart';
 import 'service_catalog.dart';
 import 'service_description_field.dart';
 import 'document_register.dart';
@@ -64,8 +65,11 @@ Future<List<InvoiceRow>> _projectBalances(int companyId,String projectId) async{
 Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,required String projectId,required String kind,InvoiceRow? quote,InvoiceRow? draft,String projectLabel='',String customerLabel=''}) async {
   final settings=await Supabase.instance.client.from('erp_company').select(documentDefaultFields).eq('id',companyId).single();
   final services=kind=='tax_invoice'?<ServiceRow>[]:await loadServices(companyId,activeOnly:true);
-  final wording=await loadDocumentWording(companyId,kind);
-  final subjects=wordingOptions([if(kind=='tax_invoice')...['Advance Amount','Progress Payment','Final Payment']else settings['invoice_subject'],...wording.map((r)=>r['subject'])]);
+  List<WordingOption> managed=[];
+  List<Map<String,dynamic>> wording=[];
+  try{managed=await loadManagedWording(companyId);}catch(_){wording=await loadDocumentWording(companyId,kind);}
+  final noteOptions=wordingOptions([if(kind!='tax_invoice')settings['invoice_notes'],...managedWords(managed,kind=='tax_invoice'?'tax_notes':'invoice_notes')]);
+  final subjects=wordingOptions([if(kind=='tax_invoice')...['Advance Amount','Progress Payment','Final Payment']else settings['invoice_subject'],...managedWords(managed,kind=='tax_invoice'?'tax_subject':'invoice_subject'),...wording.map((r)=>r['subject'])]);
   final history=await _projectRows('erp_invoices',companyId,projectId);
   final credits=await _projectRows('erp_invoice_credits',companyId,projectId);
   final credited=credits.map((r)=>r['invoice_id']).toSet();
@@ -73,8 +77,8 @@ Future<bool> openInvoiceEditor(BuildContext context,{required int companyId,requ
   final prior=quote==null?<InvoiceRow>[]:history.where((r)=>r['quote_id']==quote['id']&&r['status']=='issued'&&!credited.contains(r['id'])).toList();
   final legacy=draft!=null&&const ['full','installment','items'].contains(draft['billing_mode']);
   return await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog:true,builder:(_)=>legacy&&quote!=null
-    ?InvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior,subjectSuggestions:subjects)
-    :SimpleInvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior,services:services,subjectSuggestions:subjects,defaultSubject:settings['invoice_subject'] as String? ?? '',defaultNotes:settings['invoice_notes'] as String? ?? '',extraUnits:parseDocumentUnits(settings['additional_units'] as String? ?? '')),
+    ?InvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior,subjectSuggestions:subjects,notesSuggestions:noteOptions)
+    :SimpleInvoiceEditor(companyId:companyId,projectId:projectId,kind:kind,quote:quote,draft:draft,projectLabel:projectLabel,customerLabel:customerLabel,history:prior,services:services,subjectSuggestions:subjects,notesSuggestions:noteOptions,defaultSubject:settings['invoice_subject'] as String? ?? '',defaultNotes:settings['invoice_notes'] as String? ?? '',extraUnits:parseDocumentUnits(settings['additional_units'] as String? ?? '')),
   ))??false;
 }
 
@@ -309,14 +313,14 @@ class _BillingItem{
 }
 typedef InvoiceDraftSaver=Future<void> Function(String id,InvoiceRow payload);
 class InvoiceEditor extends StatefulWidget{
-  const InvoiceEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.quote,required this.history,this.draft,this.projectLabel='',this.customerLabel='',this.subjectSuggestions=const [],this.draftSaver});
+  const InvoiceEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.quote,required this.history,this.draft,this.projectLabel='',this.customerLabel='',this.subjectSuggestions=const [],this.notesSuggestions=const [],this.draftSaver});
   final int companyId;
   final String projectId,kind;
   final InvoiceRow quote;
   final List<InvoiceRow> history;
   final InvoiceRow? draft;
   final String projectLabel,customerLabel;
-  final List<String> subjectSuggestions;
+  final List<String> subjectSuggestions,notesSuggestions;
   final InvoiceDraftSaver? draftSaver;
   @override
   State<InvoiceEditor> createState()=>_InvoiceEditorState();
@@ -585,7 +589,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
       busy:busy,dirty:dirty,onCancel:cancel,onReview:review,onSave:save,saveLabel:'Save',idleLabel:'Not saved',error:error,
       main:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         details(),const SizedBox(height:20),methods(),const SizedBox(height:20),lineItems(),const SizedBox(height:20),
-        EditorPanel(title:'Notes',description:'Optional information for the customer.',child:field(notes,'Notes',maxLines:4)),
+        EditorPanel(title:'Notes',description:'Optional information for the customer.',child:DocumentWordingField(controller:notes,suggestions:widget.notesSuggestions,label:'Notes',maxLines:4,enabled:!busy,onChanged:()=>setState((){}))),
       ]),
       summary:summary(),
     ),
@@ -624,13 +628,13 @@ class _SimpleInvoiceLine{
 
 /// New invoice workflow. Legacy incomplete saves retain their original editor.
 class SimpleInvoiceEditor extends StatefulWidget{
-  const SimpleInvoiceEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.history,this.quote,this.draft,this.projectLabel='',this.customerLabel='',this.defaultSubject='',this.defaultNotes='',this.extraUnits=const [],this.services=const [],this.subjectSuggestions=const [],this.draftSaver});
+  const SimpleInvoiceEditor({super.key,required this.companyId,required this.projectId,required this.kind,required this.history,this.quote,this.draft,this.projectLabel='',this.customerLabel='',this.defaultSubject='',this.defaultNotes='',this.extraUnits=const [],this.services=const [],this.subjectSuggestions=const [],this.notesSuggestions=const [],this.draftSaver});
   final int companyId;
   final String projectId,kind,projectLabel,customerLabel;
   final String defaultSubject,defaultNotes;
   final List<String> extraUnits;
   final List<ServiceRow> services;
-  final List<String> subjectSuggestions;
+  final List<String> subjectSuggestions,notesSuggestions;
   final InvoiceRow? quote,draft;
   final List<InvoiceRow> history;
   final InvoiceDraftSaver? draftSaver;
@@ -863,6 +867,6 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   @override
   Widget build(BuildContext context)=>PopScope(canPop:false,onPopInvokedWithResult:(didPop,result){if(!didPop)cancel();},child:DocumentEditorShell(
     title:tax?'New tax invoice':'New invoice',subtitle:widget.projectLabel,busy:busy,dirty:dirty,error:error,onCancel:cancel,onReview:review,onSave:save,saveLabel:'Save',idleLabel:'Not saved',
-    main:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[details(),const SizedBox(height:18),if(tax)taxFields()else items(),if(!tax)...[const SizedBox(height:18),EditorPanel(title:'Notes',child:field(notes,'Notes'))]]),summary:summary(),
+    main:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[details(),const SizedBox(height:18),if(tax)taxFields()else items(),const SizedBox(height:18),EditorPanel(title:'Notes',child:DocumentWordingField(controller:notes,suggestions:widget.notesSuggestions,label:'Notes',maxLines:3,enabled:!busy,onChanged:()=>setState(()=>error=null)))]),summary:summary(),
   ));
 }
