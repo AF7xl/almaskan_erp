@@ -11,6 +11,26 @@ void main(){
     'items':[{'description':'Gypsum board','quantity':5,'unit':'NOS','rate':20,'amount_fils':10000}],
     'net_fils':10000,'vat_fils':500,
   };
+  test('issued VAT automatically follows quotation rounding',(){
+    expect(supplierLpoVat(10000),500);
+    expect(supplierLpoVat(45780500),2289025);
+    expect(supplierLpoVat(9),0);
+    expect(supplierLpoVat(10),1);
+    expect(supplierLpoVat(null),isNull);
+    expect(supplierLpoVat(-1),isNull);
+  });
+  test('commercial layout uses LPO identity and retains historical amounts',(){
+    final doc=SupplierLpoDocument({...order(),'project_name':'Test project'});
+    expect(doc.title,'Local Purchase Order');
+    expect(doc.numberLabel,'# LPO-2026-0001');
+    expect(doc.date,'15 Dec 2026');
+    expect(doc.meta, [('LPO Date','15 Dec 2026'),('Revision','1'),('Project','Test project')]);
+    expect(doc.headers,['#','Description','Qty','Unit','Rate','Amount']);
+    expect(doc.entries.single,['1','Gypsum board','5','NOS','20.00','100.00']);
+    expect(doc.totals,[('SUBTOTAL','100.00'),('VAT (5%)','5.00'),('TOTAL AMOUNT (AED)','105.00')]);
+    final old=SupplierLpoDocument({...order(),'vat_fils':0});
+    expect(old.totals,[('SUBTOTAL','100.00'),('VAT','0.00'),('TOTAL AMOUNT (AED)','100.00')]);
+  });
   test('builds PDF from saved supplier order snapshot',() async{
     final bytes=await buildSupplierLpoPdf(order());
     expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
