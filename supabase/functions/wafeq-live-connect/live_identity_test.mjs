@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {validLiveKey,expectedTin,readLiveAuthorization,allowedScopedRpc} from "./live_identity.mjs";
+import {validLiveKey,expectedTin,readLiveAuthorization,allowedScopedRpc,boundedProviderJson} from "./live_identity.mjs";
 const attempt={expected_tin:"1990000001",external_id:"almaskan-live-demo"};
 const token={access_token:"wat_live_fixture",external_id:attempt.external_id,tin:attempt.expected_tin,taxpayer_id:"txpay_demo",grant_id:"tgr_demo",scope:"invoices:read taxpayer:read"};
 test("production mode cannot accept a test key or unconfirmed TIN",()=>{
@@ -49,4 +49,18 @@ test("M17 scoped RPC policies deny cross-company, forged user, unknown RPC and u
  assert.equal(allowedScopedRpc("outgoing","erp_live_finish_submission",args,1,user),false);
  assert.equal(allowedScopedRpc("credit","erp_credit_mark_uncertain",{p_company:2},1,user),false);
  assert.equal(allowedScopedRpc("outgoing","erp_live_claim_submission",args,1,"invalid"),false);
+});
+
+test("M17 provider JSON parser bounds bytes and cancels oversized streaming bodies",async()=>{
+ const valid=JSON.stringify({name:"شركة",status:"queued"});
+ assert.deepEqual(await boundedProviderJson(new Response(valid),new TextEncoder().encode(valid).length),JSON.parse(valid));
+ await assert.rejects(boundedProviderJson(new Response(valid),valid.length));
+ await assert.rejects(boundedProviderJson(new Response("{}",{headers:{"content-length":"999"}}),32));
+ await assert.rejects(boundedProviderJson(new Response('{"status":'),32));
+ await assert.rejects(boundedProviderJson(new Response(new Uint8Array([0x22,0xff,0x22])),32));
+ await assert.rejects(boundedProviderJson(new Response(null),32));
+ let cancelled=false;
+ const stream=new ReadableStream({start(controller){controller.enqueue(new Uint8Array(10));controller.enqueue(new Uint8Array(10));},cancel(){cancelled=true;}});
+ await assert.rejects(boundedProviderJson(new Response(stream),16));
+ assert.equal(cancelled,true);
 });
