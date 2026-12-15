@@ -44,6 +44,11 @@ jobs:
       - name: Build web
         if: always()
         run: flutter build web --release
+      - name: Compile standalone synthetic demo and check isolation
+        run: |
+          rm -rf build/web
+          flutter build web --release --target lib/demo_main.dart
+          python3 scripts/check_public_demo.py build/web
   windows-release:
     runs-on: windows-2022
     timeout-minutes: 40
