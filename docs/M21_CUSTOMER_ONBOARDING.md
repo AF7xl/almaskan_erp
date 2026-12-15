@@ -34,7 +34,9 @@ After legal and M18 hosted release acceptance:
    business details, document numbering, PDF branding and opening balances
    with customer approval. No real tax invoices before appropriate acceptance.
 
-## Team access (candidate, not deployed)
+## Team access (deployed operator-only foundation)
+
+Local integration run 49584279332 passed the real Auth invitation and team lifecycle tests. Hosted migration 20261215160943_m21_controlled_team_lifecycle was applied and checked: two original companies, one member, no team records or commands, both private tables RLS-enabled and no client execution grants. The canonical replay remains subject to the next CI result.
 
 The operator must independently verify approval from the registered,
 active owner. The team function is not an owner-facing API and cannot
@@ -52,7 +54,7 @@ companies are excluded from this controlled team workflow.
 ## Acceptance and cost gate
 
 - Canonical migration replay and local team/invite test must pass.
-- Widget tests and both release builds must pass.
+- Previous Windows build passed. Flutter analysis reported three style lints and the invitation widget test tapped an offscreen sign-out control. These were corrected; require a passing current Flutter run, including the demo build, before closing engineering acceptance.
 - Verify hosted email delivery, invitation links and redirects with a
   synthetic account only after a dedicated test environment is approved.
 - Do not invite real customers, enable public signup, purchase services,
