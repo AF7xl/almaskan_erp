@@ -404,4 +404,20 @@ assert not get("erp_quotes","id=eq."+tq["id"],b)
 assert rpc("erp_financial_report",{"p_company":1,"p_start":"2026-12-15","p_end":"2026-12-15"},c) is None
 print("M18_THIRD_TENANT_ISOLATION_PASS")
 
+# Audit metadata is generated in the same transaction, not by clients.
+events=get("erp_audit_events","company_id=eq.3&entity=eq.erp_quotes&record_key=eq."+tq["id"]+"&order=occurred_at.asc",c)
+assert [e["operation"] for e in events]==["INSERT","UPDATE"]
+assert all(e["actor_id"]==c_id and e["actor_kind"]=="authenticated" for e in events)
+assert not get("erp_audit_events","company_id=eq.3",b)
+assert not get("erp_audit_events","company_id=eq.1",c)
+deny(lambda:add("erp_audit_events",{"company_id":3,"entity":"erp_quotes","record_key":tq["id"],"operation":"DELETE","actor_kind":"system"},c))
+deny(lambda:request("/rest/v1/erp_audit_events?id=eq."+events[0]["id"],method="PATCH",data={"operation":"DELETE"},token=c))
+deny(lambda:request("/rest/v1/erp_audit_events?id=eq."+events[0]["id"],method="DELETE",token=c))
+# Rejected transactions do not create successful audit records.
+assert len(get("erp_audit_events","company_id=eq.3&entity=eq.erp_projects",c))==1
+request("/auth/v1/logout?scope=local",token=c)
+assert not get("erp_audit_events","company_id=eq.3",c)
+print("M18_APPEND_ONLY_AUDIT_HTTP_PASS")
+
+
 print("M19_ESTIMATION_AND_QUOTE_CONVERSION_HTTP_PASS")
