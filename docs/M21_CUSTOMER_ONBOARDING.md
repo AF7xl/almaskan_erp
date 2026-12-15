@@ -1,9 +1,9 @@
 # M21 — Controlled customer onboarding and team access
 
 Scope: first ten companies, founder-managed activation; no self-service signup.
-The ERP still supports only the administrator role. Do not grant this role to
-a user who should only see projects, expenses or other limited modules.
-Granular role permissions and the operator dashboard are follow-on work.
+The ERP supports administrators and a limited read-only project viewer role.
+Do not grant administrator access to employees who need only project status.
+Further departmental editing roles and the operator dashboard remain follow-on work.
 
 ## Company activation (deployed foundation)
 
@@ -51,13 +51,30 @@ Do not use a team admin as a read-only or limited role. Do not add a user
 already belonging to another ERP tenant. Existing internal users and
 companies are excluded from this controlled team workflow.
 
+## Limited project viewer (deployed backend)
+
+Migration 20261215163705_m21_limited_project_viewer passed signed-token tests
+in run 49590865106. Operator-managed add, suspend and reactivate commands
+are revisioned and replay-safe. Viewer accounts receive no ordinary ERP
+membership or company access grants; a fixed own-workspace endpoint returns
+only project number, name and status (up to 500 company projects). Direct
+finance, customer, project-table, administrative and cross-company access
+is denied; subscription expiry and billing review restrict the viewer too.
+Existing sessions remain revoked after reactivation. An ordinary onboarding
+or team command cannot escalate a viewer to admin.
+
+The restricted Flutter workspace is enabled in current source after backend
+deployment. Final canonical replay and latest app build must be checked.
+This is one narrow employee role, not a general permission editor or
+per-project assignment system. Hosted viewer count remains zero.
+
 ## Acceptance and cost gate
 
 - Core M21 engineering acceptance passed: database runs 49585873594 and 49586777818; Flutter run 49585645044 passed analysis, widget tests, PDF checks, web, Windows and demo builds.
-- M22 now requires an explicitly authorized trial or paid period for newly managed tenants. The canonical M21 regression was updated to exercise that transition; final replay remains pending.
+- M22 now requires an explicitly authorized trial or paid period for newly managed tenants. The canonical M21 regression exercising that transition passed in run 49588459087 and 49590865106.
 - Verify hosted email delivery, invitation links and redirects with a
   synthetic account only after a dedicated test environment is approved.
 - Do not invite real customers, enable public signup, purchase services,
   or create subscriptions until separately approved.
-- Operator dashboard, granular roles, billing and owner-transfer/exit
+- Operator dashboard, additional departmental roles, billing and owner-transfer/exit
   procedures remain separate work. No provider fees incurred by this code.
