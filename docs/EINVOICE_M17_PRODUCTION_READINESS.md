@@ -1,0 +1,35 @@
+# M17 — Production readiness and compliance
+
+Status: locked engineering candidate; no authority to activate live e-invoicing. Audit date: 2026-12-15. Baseline source commit: 74b658c4f8e405fb3587e5b409a6f2eb9331b969.
+
+## 17.1 Security and release baseline
+
+- M14–16 application and database validation passed at baseline. Hosted migration versions and repository migration filenames match (73 each); this is a version inventory, not a byte-for-byte schema diff.
+- Hosted source comparison: wafeq-live-connect v12 (10 deployed files) and wafeq-live-tracking-worker v4 (2 deployed files) matched repository bytes. Sandbox source comparison not completed in this pass.
+- Hosted SQL: all seven release switches false, zero live submissions, credit issuances, incoming documents/postings and incoming/outgoing grants. pg_cron not installed. No public storage buckets.
+- No public table without RLS, no client-accessible public SECURITY DEFINER functions or non-invoker views, no anonymous ERP RPC/table/column grants. No direct service-role writes on locked live/credit/incoming fiscal tables. Private evidence lacks client access, except intended company/customer profile access and narrow accounting projection of posted credit totals.
+- Supabase advisor: 31 informational RLS/no-policy findings on intentionally restricted tables; one WARN: leaked-password protection disabled. Review actual plan/settings and enable when supported; do not bypass the warning with a fabricated pass. https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection
+- scripts/audit_locked_release.sql asserts the locked baseline and is executed in CI after transactional fixture rollback. It intentionally fails if a live gate opens; revise with independently approved production-specific invariant tests when activation is authorized.
+
+## Remaining release gates (all must be evidenced, not just marked complete)
+
+17.2 Runtime authorization: design narrow purpose-specific runtime roles/RPC entry points; bind verified identity and current membership/session, test revoked/disabled users, prevent forged service payloads, review every table and column grant. Existing runtime uses service-role credentials; privileged workflow RPCs are still revoked. Don't simply grant all or make definer wrappers public. Establish separate independent review and approval workflows, with real evidence and reviewer identities.
+
+17.3 UAE scope and ASP contract: verify the company's legal/tax scope, actual applicable deadlines and current accredited ASP status; contract, subscription and separate outgoing/inbound consent. Current MoF October 2026 updates include temporary tax-group exclusions, so keep special cases blocked until classified by a competent reviewer. Check actual PINT-AE and provider envelopes, identities, grant scopes, idempotency, receipt, reporting, XML, rejection and revocation behavior. Passing fixtures does not certify compliance. ERP is not an accredited ASP.
+
+17.4 Data durability and privacy: verify hosting and applicable UAE retention/data-location obligations, archival integrity, least privilege, documented retention/deletion, secure backups and a restore drill on an isolated environment. Verify RPO/RTO with actual measurements; keep backup copies private. No production data copied out during this audit.
+
+17.5 Operational reliability: configure secret-gated workers only after explicit approval and least-privilege runtime acceptance; measure queue/scan capacity, monitor failed/uncertain outcomes, missed scheduler runs and provider outages. Never blindly resend. Verify inbound billing consent and scan completeness; persistent unsupported-document handling still needed.
+
+17.6 Financial limitations and reconciliation: supported pilot scope is AED standard-rated quote-linked outgoing invoices, linked standard-rate credit notes, and standard-rate incoming invoices with independently matched evidence. Do not authorize tax groups, special VAT, external historical corrections, contract rebilling, incoming credit notes, unmatched legacy expenses or unsupported documents until explicitly implemented/reviewed. Confirm accounting controls with an authorized accountant. Input VAT review is not an automatic claim or tax filing.
+
+17.7 Controlled release: document independent approval, named company and exact supported scope, rollback owner and kill switches, pilot acceptance criteria, incident contact and training. Production flags remain false and schedules disabled until approved. Disabling release never deletes evidence or reverses legal documents. Real provider tests, charges and transmissions require separate authorization.
+
+## Sources checked
+
+- UAE MoF e-invoicing initiative and legislation: https://mof.gov.ae/en/about-us/initiatives/einvoicing/
+- Updated tax-group exclusions: https://mof.gov.ae/en/news/ministry-of-finance-amends-electronic-invoicing-regulations-to-ease-the-burden-on-businesses/
+- Updated ASP accreditation framework: https://mof.gov.ae/en/news/ministry-of-finance-issues-decision-on-accreditation-of-einvoicing-service-providers-under-updated-regulatory-framework/
+- Wafeq live onboarding: https://wafeq-e-invoicing-asp.readme.io/docs/go-live
+- Wafeq authentication: https://wafeq-e-invoicing-asp.readme.io/docs/authentication
+- Supabase security: https://supabase.com/docs/guides/security/product-security

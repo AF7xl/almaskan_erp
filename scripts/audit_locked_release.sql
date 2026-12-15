@@ -1,0 +1,55 @@
+-- M17 pre-release security baseline. Read-only; never enables live operations.
+-- Run against the disposable migrated database and, with owner authorization,
+-- the locked hosted candidate. Deliberately fails if any live gate is enabled.
+do $audit$
+declare failures text[];
+begin
+ if public.erp_live_submission_release_enabled() is distinct from false
+ or public.erp_live_credit_draft_enabled() is distinct from false
+ or public.erp_live_credit_issue_enabled() is distinct from false
+ or public.erp_live_credit_posting_enabled() is distinct from false
+ or public.erp_incoming_onboarding_enabled() is distinct from false
+ or public.erp_incoming_release_enabled() is distinct from false
+ or public.erp_incoming_accounting_enabled() is distinct from false then
+  raise exception 'M17: live release gate open in locked candidate';
+ end if;
+ select array_agg(c.relname order by c.relname) into failures from pg_class c join pg_namespace n on n.oid=c.relnamespace
+ where n.nspname='public' and c.relkind in ('r','p') and not c.relrowsecurity;
+ if failures is not null then raise exception 'M17: public tables without RLS: %',failures;end if;
+ select array_agg(c.relname order by c.relname) into failures from pg_class c join pg_namespace n on n.oid=c.relnamespace
+ where n.nspname='public' and c.relkind='v' and not coalesce(c.reloptions @> array['security_invoker=true'],false)
+ and (has_table_privilege('anon',c.oid,'select') or has_table_privilege('authenticated',c.oid,'select') or exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped and (has_column_privilege('anon',c.oid,a.attnum,'select') or has_column_privilege('authenticated',c.oid,a.attnum,'select'))));
+ if failures is not null then raise exception 'M17: client-accessible non-invoker views: %',failures;end if;
+ select array_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text) into failures from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='public' and p.prosecdef and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute'));
+ if failures is not null then raise exception 'M17: exposed privileged public functions: %',failures;end if;
+ select array_agg(c.relname order by c.relname) into failures from pg_class c join pg_namespace n on n.oid=c.relnamespace
+ where n.nspname='public' and c.relname like 'erp_%' and c.relkind in ('r','p','v')
+ and (has_table_privilege('anon',c.oid,'select,insert,update,delete,truncate,references,trigger') or exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped and has_column_privilege('anon',c.oid,a.attnum,'select,insert,update,references')));
+ if failures is not null then raise exception 'M17: anonymous ERP table privileges: %',failures;end if;
+ select array_agg(p.oid::regprocedure::text) into failures from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='public' and p.proname like 'erp_%' and has_function_privilege('anon',p.oid,'execute');
+ if failures is not null then raise exception 'M17: anonymous ERP RPC privileges: %',failures;end if;
+ -- Profiles have their own authenticated RLS workflows. Credit postings have
+ -- narrow tenant-scoped SELECT only for canonical accounting views.
+ select array_agg(c.relname order by c.relname) into failures from pg_class c join pg_namespace n on n.oid=c.relnamespace
+ where n.nspname='public' and c.relkind in ('r','p') and c.relname ~ '^erp_(einvoice_|incoming_|wafeq_|live_independent|supplier_payment)'
+ and c.relname not in ('erp_einvoice_company_profiles','erp_einvoice_customer_profiles')
+ and (has_table_privilege('authenticated',c.oid,'insert,update,delete,truncate,references,trigger')
+ or exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped
+ and (has_column_privilege('authenticated',c.oid,a.attnum,'insert,update,references')
+ or (has_column_privilege('authenticated',c.oid,a.attnum,'select') and not (c.relname='erp_einvoice_credit_postings' and a.attname in ('draft_id','company_id','invoice_id','project_id','credit_note_number','credit_date','net_fils','vat_fils','total_fils'))))));
+ if failures is not null then raise exception 'M17: unexpected client access to private fiscal evidence: %',failures;end if;
+ select array_agg(c.relname order by c.relname) into failures from pg_class c join pg_namespace n on n.oid=c.relnamespace
+ where n.nspname='public' and c.relkind in ('r','p') and c.relname ~ '^erp_(einvoice_live_|einvoice_credit_|incoming_|live_independent|supplier_payment)'
+ and (has_table_privilege('service_role',c.oid,'insert,update,delete,truncate,trigger') or exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped and has_column_privilege('service_role',c.oid,a.attnum,'insert,update')));
+ if failures is not null then raise exception 'M17: direct runtime write grants on locked fiscal tables: %',failures;end if;
+ select array_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text) into failures from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='public' and p.proname ~ '^erp_(live_|incoming_|credit_|post_einvoice|post_incoming|review_incoming|record_supplier|reverse_supplier|prepare_live_credit|abandon_live_credit|finish_credit|claim_credit|record_credit|enqueue_credit|verify_credit_xml)'
+ and (has_function_privilege('authenticated',p.oid,'execute') or has_function_privilege('anon',p.oid,'execute')
+ or (p.oid<>to_regprocedure('public.erp_incoming_setup_status(integer,uuid)') and has_function_privilege('service_role',p.oid,'execute')));
+ if failures is not null then raise exception 'M17: locked workflow RPC privileges: %',failures;end if;
+ if exists(select 1 from storage.buckets where public) then raise exception 'M17: public storage bucket in locked ERP';end if;
+ raise notice 'M17_RELEASE_LOCK_SECURITY_BASELINE_PASS';
+end $audit$;
+select 'M17_RELEASE_LOCK_SECURITY_BASELINE_PASS' as result;
