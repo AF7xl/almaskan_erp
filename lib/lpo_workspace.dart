@@ -441,8 +441,7 @@ class _LpoEditorState extends State<_LpoEditor> {
         Text('${received?'VAT':'VAT (5%)'}: AED ${v == null ? '—' : quoteMoney(v)}'),
         const Divider(),
         Text('Total: AED ${n == null || v == null ? '—' : quoteMoney(n + v)}', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 12),
-        const Text('This records a commercial order, not a tax invoice, actual expense or payment. No document is transmitted automatically.'),
+
       ])),
     );
   }
