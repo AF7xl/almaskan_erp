@@ -180,6 +180,8 @@ class _EstimateEditor extends StatefulWidget {
 class _EstimateEditorState extends State<_EstimateEditor> {
   late String subject, markup;
   late List<Map<String, String>> rows;
+  List<CostTemplate> templates=[];
+  bool templatesLoading=true,templatesUnavailable=false;
   final requestId = _estimateId();
   bool busy = false;
   bool attempted = false;
@@ -199,17 +201,31 @@ class _EstimateEditorState extends State<_EstimateEditor> {
       for (final item in source['lines'] as List)
         {...newLine(), for (final entry in (item as Map).entries) entry.key.toString(): entry.value.toString()},
     ];
+    loadTemplates();
   }
 
-  Future<void> addFromTemplate() async{
+  Future<void> loadTemplates() async{
+    if(!mounted)return;
+    setState((){templatesLoading=true;templatesUnavailable=false;});
+    try{
+      final result=await loadCompanyCostTemplates(widget.companyId);
+      if(mounted)setState((){templates=result;templatesLoading=false;});
+    }catch(_){
+      if(mounted)setState((){templates=[];templatesLoading=false;templatesUnavailable=true;});
+    }
+  }
+
+  Future<void> saveLineTemplate(int index) async{
     if(busy||attempted)return;
-    final selected=await openCostTemplates(context,widget.companyId,pick:true);
-    if(selected==null||!mounted)return;
-    setState((){
-      final line=templateBoqLine(selected);
-      final empty=rows.length==1&&rows.first.entries.every((e)=>newLine()[e.key]==e.value);
-      if(empty){rows[0]=line;}else if(rows.length<200){rows.add(line);}
-    });
+    final saved=await saveBoqItemAsTemplate(context,widget.companyId,rows[index]);
+    if(saved==true&&mounted)await loadTemplates();
+  }
+
+  void selectTemplate(int index,CostTemplate template){
+    if(busy||attempted)return;
+    // Replace this row only: ObjectKey resets the dependent form field
+    // initial values, preserving the user's quantity and section.
+    setState(()=>rows[index]=applyCostTemplate(rows[index],template));
   }
 
   EstimateTotals? get totals => calculateEstimate([
@@ -275,15 +291,23 @@ class _EstimateEditorState extends State<_EstimateEditor> {
           field('Profit markup on cost (%)', markup, (v) => markup = v, numeric: true, maxLength: 12),
         ])),
         const SizedBox(height: 16),
-        Align(alignment:Alignment.centerLeft,child:FilledButton.icon(
-          onPressed:busy||attempted||rows.length>=200?null:addFromTemplate,
-          icon:const Icon(Icons.library_add_outlined),label:const Text('Add from cost template'))),
+        if(templatesLoading)const LinearProgressIndicator(),
+        if(templatesUnavailable)Row(children:[
+          const Expanded(child:Text('Cost suggestions unavailable. You can still enter costs manually.')),
+          TextButton(onPressed:busy||attempted?null:loadTemplates,child:const Text('Retry')),
+        ]),
         const SizedBox(height:12),
         for (var i = 0; i < rows.length; i++) ...[
           KeyedSubtree(key: ObjectKey(rows[i]), child: EditorPanel(title: 'BOQ item ${i + 1}', child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             field('Section / heading (optional)', rows[i]['section']!, (v) => rows[i]['section'] = v, maxLength: 200),
             const SizedBox(height: 12),
-            field('Work description', rows[i]['description']!, (v) => rows[i]['description'] = v),
+            if(busy||attempted||templatesLoading||templatesUnavailable)
+              field('Work description', rows[i]['description']!, (v) => rows[i]['description'] = v)
+            else CostTemplateDescriptionField(
+              value:rows[i]['description']!,templates:templates,
+              onChanged:(v)=>setState(()=>rows[i]['description']=v),
+              onSelected:(template)=>selectTemplate(i,template),
+            ),
             const SizedBox(height: 12),
             Wrap(spacing: 12, runSpacing: 12, children: [
               SizedBox(width: 132, child: field('Quantity', rows[i]['quantity']!, (v) => rows[i]['quantity'] = v, numeric: true, maxLength: 14)),
@@ -300,7 +324,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
             if (t != null) Padding(padding: const EdgeInsets.only(top: 12),
               child: Text('Line cost: ${_aed(t.lines[i].costFils)} · Proposed selling rate: ${_aed(t.lines[i].sellingRateFils)} · Selling amount: ${_aed(t.lines[i].sellingFils)}')),
             Align(alignment: Alignment.centerRight, child: Wrap(spacing:8,runSpacing:4,children:[
-              TextButton.icon(onPressed:busy||attempted?null:()=>saveBoqItemAsTemplate(context,widget.companyId,rows[i]),
+              TextButton.icon(onPressed:busy||attempted?null:()=>saveLineTemplate(i),
                 icon:const Icon(Icons.save_outlined),label:const Text('Save as cost template')),
               TextButton.icon(onPressed: busy || attempted || rows.length == 1 ? null : () => setState(() => rows.removeAt(i)),
                 icon: const Icon(Icons.delete_outline), label: const Text('Remove item')),
