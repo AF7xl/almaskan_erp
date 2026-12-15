@@ -1,4 +1,6 @@
 import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import 'private_files.dart' show validFileHeader;
 import 'package:flutter/material.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -33,6 +35,15 @@ Map<String,dynamic> designOrderSample(Map company)=> {
   'net_fils':10000,'vat_fils':500,
 };
 
+/// A bounded header banner, not a full-page image. Validate size before decode.
+bool validLetterheadPreview(Uint8List bytes){
+  if(bytes.length<33||bytes.length>2097152||!validFileHeader(bytes,'png'))return false;
+  final data=ByteData.sublistView(bytes);
+  if(data.getUint32(8)!=13||String.fromCharCodes(bytes.sublist(12,16))!='IHDR')return false;
+  final w=data.getUint32(16),h=data.getUint32(20);
+  return w>=300&&w<=3000&&h>=30&&h<=1000&&w>=3*h&&w<=12*h;
+}
+
 class DocumentDesignerPanel extends StatefulWidget{
   const DocumentDesignerPanel({super.key,required this.companyId});
   final int companyId;
@@ -45,6 +56,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
   Map<String,Map<String,dynamic>> saved={};
   Map<String,dynamic> company={'legal_name':'Your Company LLC','address':'United Arab Emirates'};
   Map<String,Uint8List> assets={};
+  Uint8List? letterhead;
   bool loading=true,busy=false,storageReady=false;
   String? error;
   @override
@@ -72,10 +84,24 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
   }
   CommercialDocument get sample=>kind=='lpo'?SupplierLpoDocument(designOrderSample(company),design:design):CommercialDocument(designSample(kind,company),invoice:kind=='invoice'||kind=='tax_invoice',design:design);
   Future<Uint8List> render() async{
-    final pdfAssets=assets['logo']==null?const DocumentAssets():DocumentAssets(logo:pw.MemoryImage(assets['logo']!));
+    final pdfAssets=DocumentAssets(logo:assets['logo']==null?null:pw.MemoryImage(assets['logo']!),letterhead:letterhead==null?null:pw.MemoryImage(letterhead!));
     if(kind=='lpo')return buildSupplierLpoPdf(designOrderSample(company),assets:pdfAssets,design:design);
     final row=designSample(kind,company);
     return kind=='invoice'||kind=='tax_invoice'?buildInvoicePdf(row,assets:pdfAssets,design:design):buildQuotationPdf(row,assets:pdfAssets,design:design);
+  }
+  Future<void> pickLetterhead() async{
+    setState((){busy=true;error=null;});
+    try{
+      final picked=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['png'],withData:true);
+      if(picked==null||!mounted)return;
+      final bytes=picked.files.single.bytes;
+      if(bytes==null||!validLetterheadPreview(bytes)){
+        setState(()=>error='Choose a PNG header banner under 2 MB, 300–3000 px wide, with a width-to-height ratio between 3:1 and 12:1.');
+        return;
+      }
+      setState(()=>letterhead=bytes);
+    }catch(_){if(mounted)setState(()=>error='Unable to open header image.');}
+    finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> previewPdf() async{
     setState((){busy=true;error=null;});
@@ -84,7 +110,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> save() async{
-    if(busy||!storageReady)return;
+    if(busy||!storageReady||letterhead!=null)return;
     setState((){busy=true;error=null;});
     try{
       final bytes=await render();
@@ -113,8 +139,15 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     Text('Brand colour',style:Theme.of(context).textTheme.titleMedium),
     Wrap(spacing:8,children:[for(final p in DocumentDesign.presets)ChoiceChip(avatar:CircleAvatar(backgroundColor:p.accent),label:Text(p.preset.name),selected:design.accentHex==p.accentHex,onSelected:busy||loading?null:(_)=>setState(()=>design=design.withAccent(p.accentHex)))]),
     const SizedBox(height:16),
+    const Text('Letterhead experiment (preview only). The image occupies a fixed header area and never covers document text.'),
     Wrap(spacing:8,runSpacing:8,children:[
-      FilledButton.icon(onPressed:busy||loading||!storageReady?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
+      OutlinedButton.icon(onPressed:busy||loading?null:pickLetterhead,icon:const Icon(Icons.image_outlined),label:Text(letterhead==null?'Try PNG letterhead':'Replace preview letterhead')),
+      if(letterhead!=null)TextButton(onPressed:busy?null:()=>setState(()=>letterhead=null),child:const Text('Remove preview image')),
+    ]),
+    if(letterhead!=null)const Text('The image is local only. Remove it before saving the reusable design.'),
+    const SizedBox(height:16),
+    Wrap(spacing:8,runSpacing:8,children:[
+      FilledButton.icon(onPressed:busy||loading||!storageReady||letterhead!=null?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
       OutlinedButton.icon(onPressed:busy||loading?null:previewPdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export actual sample PDF')),
       TextButton(onPressed:busy||loading?null:()=>setState(()=>design=DocumentDesign.classic),child:const Text('Reset to classic')),
       TextButton(onPressed:busy||loading?null:load,child:const Text('Refresh')),
@@ -122,6 +155,6 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     const SizedBox(height:16),
     const Text('Layout preview · actual page breaks appear in the exported sample PDF.'),
     const SizedBox(height:8),
-    LayoutBuilder(builder:(context,c)=>FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.topCenter,child:CommercialPreviewSheet(doc:sample,assets:assets))),
+    LayoutBuilder(builder:(context,c)=>FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.topCenter,child:CommercialPreviewSheet(doc:sample,assets:{...assets,if(letterhead!=null)'letterhead':letterhead!}))),
   ]));
 }
