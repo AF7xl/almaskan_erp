@@ -20,6 +20,28 @@ class DocumentDesign {
   static const corporate=DocumentDesign._(DocumentPreset.corporate,0x23594B,DocumentLogoAlignment.left,DocumentTableStyle.bordered,true);
   static const traditional=DocumentDesign._(DocumentPreset.traditional,0x694927,DocumentLogoAlignment.center,DocumentTableStyle.bordered,true);
   static const presets=[classic,modern,minimal,corporate,traditional];
+  static const palette=<String,int>{
+    'Red':0xC52527,
+    'Maroon':0x812C39,
+    'Burgundy':0x701D45,
+    'Navy':0x214F79,
+    'Royal blue':0x2448AD,
+    'Indigo':0x4338A1,
+    'Slate blue':0x3F5670,
+    'Forest green':0x23594B,
+    'Emerald':0x08754D,
+    'Teal':0x087276,
+    'Olive':0x536127,
+    'Charcoal':0x333333,
+    'Black':0x151515,
+    'Slate':0x475569,
+    'Brown':0x694927,
+    'Bronze':0x8B552C,
+    'Rust':0xA03B20,
+    'Purple':0x71368A,
+    'Plum':0x613957,
+    'Deep pink':0xA22960,
+  };
   /// The permitted brand colour must be dark enough for white header text.
   static bool validAccent(int hex){
     if(hex<0||hex>0xFFFFFF)return false;
