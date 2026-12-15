@@ -645,3 +645,26 @@ try:
 except ApiError as exc:
     assert exc.status in (401,403)
 print('M17_LIVE_SESSION_AUTHORIZATION_PASS')
+
+# M17: stale, still-signed JWTs must not preserve company access or membership.
+# These accounts and mutations exist exclusively in the disposable local stack.
+scope_token=provision(f"ci-session-scope-{suffix}@example.com",secrets.token_urlsafe(24),[1,2])
+scope_uid=request('/auth/v1/user',token=scope_token)['id']
+assert request(session_rpc,'POST',{'p_company':1},token=scope_token) is True
+assert request(session_rpc,'POST',{'p_company':2},token=scope_token) is True
+removed=rest('erp_company_access','DELETE',admin=True,query='user_id=eq.'+scope_uid+'&company_id=eq.2')
+assert len(removed)==1
+assert request(session_rpc,'POST',{'p_company':2},token=scope_token) is False
+assert request(session_rpc,'POST',{'p_company':1},token=scope_token) is True
+disabled=rest('erp_members','PATCH',{'active':False},admin=True,query='user_id=eq.'+scope_uid)
+assert len(disabled)==1
+assert request(session_rpc,'POST',{'p_company':1},token=scope_token) is False
+assert request(session_rpc,'POST',{'p_company':2},token=scope_token) is False
+for invalid_company in (None,0,-1,2147483647):
+    assert request(session_rpc,'POST',{'p_company':invalid_company},token=a) is False
+# Ensure the genuine token remains valid but a modified signature is rejected.
+jwt_parts=a.split('.')
+jwt_parts[2]=('A' if jwt_parts[2][0]!='A' else 'B')+jwt_parts[2][1:]
+deny(lambda:request(session_rpc,'POST',{'p_company':1},token='.'.join(jwt_parts)))
+assert request(session_rpc,'POST',{'p_company':1},token=a) is True
+print('M17_LIVE_SESSION_SCOPE_REVOCATION_PASS')
