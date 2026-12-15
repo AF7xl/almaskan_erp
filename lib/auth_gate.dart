@@ -116,13 +116,13 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (client.auth.currentSession == null && error == null) return const LoginPage();
-    if(needsMfa)return MfaChallenge(key:ValueKey(client.auth.currentUser?.id),factors:mfaFactors,signOut:signOut,verify:(factor,code)async{
+    if(needsMfa){return MfaChallenge(key:ValueKey(client.auth.currentUser?.id),factors:mfaFactors,signOut:signOut,verify:(factor,code)async{
       final identity=client.auth.currentUser?.id;
       if(identity==null||!mfaFactors.containsKey(factor))throw StateError('Session changed');
       await client.auth.mfa.challengeAndVerify(factorId:factor,code:code);
       if(client.auth.currentUser?.id!=identity)throw StateError('Session changed');
       await refresh();
-    });
+    });}
     final profile = member;
     if (profile == null) {
       return Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
