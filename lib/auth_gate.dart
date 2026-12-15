@@ -6,6 +6,7 @@ import 'erp_theme.dart';
 import 'mfa_challenge.dart';
 import 'invite_password_setup.dart';
 import 'subscription_page.dart';
+import 'project_viewer_page.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -24,6 +25,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   String? verifiedUserId;
   String? setupUserId;
   Map<String,dynamic>? subscriptionStatus;
+  Map<String,dynamic>? viewerWorkspace;
   bool signingOut = false;
   bool needsMfa=false;
   Map<String,String> mfaFactors={};
@@ -44,7 +46,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       onError: (Object e) {
         if (!mounted) return;
         request++;
-        setState(() { member = null; companies = []; subscriptionStatus=null; setupUserId = null; loading = false; error = 'Session unavailable. Retry or sign out.'; });
+        setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; setupUserId = null; loading = false; error = 'Session unavailable. Retry or sign out.'; });
       });
     refresh();
   }
@@ -55,7 +57,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     preserve=preserve&&user?.id==verifiedUserId;
     if (!mounted) return;
     if (!preserve || user == null) {
-      setState(() { verifiedUserId=null; setupUserId=null; subscriptionStatus=null; member = null; companies = []; needsMfa=false; mfaFactors={}; error = null; loading = user != null; });
+      setState(() { verifiedUserId=null; setupUserId=null; subscriptionStatus=null; viewerWorkspace=null; member = null; companies = []; needsMfa=false; mfaFactors={}; error = null; loading = user != null; });
     }
     if (user == null) return;
     try {
@@ -70,7 +72,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         for(final f in factors.where((f)=>f.factorType.name=='totp')){
           supported[f.id]=f.friendlyName??'Authenticator ${supported.length+1}';
         }
-        setState((){member=null;companies=[];subscriptionStatus=null;verifiedUserId=null;setupUserId=null;needsMfa=true;mfaFactors=supported;error=null;loading=false;});
+        setState((){member=null;companies=[];subscriptionStatus=null; viewerWorkspace=null;verifiedUserId=null;setupUserId=null;needsMfa=true;mfaFactors=supported;error=null;loading=false;});
         return;
       }
       Map<String,dynamic>? billing;
@@ -83,7 +85,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         if (billing!=null && !{'trial','active','grace'}.contains(billing['state'])) {
           setState(() {
             member=null; companies=[]; verifiedUserId=null; setupUserId=null;
-            subscriptionStatus=billing; needsMfa=false; mfaFactors={};
+            subscriptionStatus=billing; viewerWorkspace=null; needsMfa=false; mfaFactors={};
             error=null; loading=false;
           });
           return;
@@ -91,6 +93,14 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       }
       final profile = await client.from('erp_members').select('display_name,role,active')
         .eq('user_id', user.id).maybeSingle();
+      Map<String,dynamic>? viewer;
+      if (profile==null && const bool.fromEnvironment('ERP_PROJECT_VIEWER')) {
+        final result=await client.rpc('erp_my_project_viewer_workspace');
+        if (result!=null) {
+          viewer=Map<String,dynamic>.from(result as Map);
+        }
+        if (!mounted || generation!=request || client.auth.currentUser?.id!=user.id) return;
+      }
       final valid = profile != null && profile['active'] == true &&
           profile['role'] == 'admin';
       final companyProfiles = valid ? await client.from('erp_company')
@@ -108,14 +118,15 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         verifiedUserId=member==null?null:user.id;
         companies = companyProfiles;
         subscriptionStatus=billing;
-        setupUserId=profile==null && fresh?.emailConfirmedAt!=null &&
+        viewerWorkspace=viewer;
+        setupUserId=viewer==null && profile==null && fresh?.emailConfirmedAt!=null &&
           const bool.fromEnvironment('ERP_INVITE_SETUP') ? user.id : null;
         needsMfa=false;mfaFactors={};error=null;
         loading = false;
       });
     } catch (_) {
       if (!mounted || generation != request) return;
-      setState(() { member = null; companies = []; subscriptionStatus=null; setupUserId=null; needsMfa=false; mfaFactors={}; error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
+      setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; setupUserId=null; needsMfa=false; mfaFactors={}; error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
     }
   }
   @override
@@ -127,7 +138,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   Future<void> signOut() async {
     if(signingOut)return;
     request++;
-    setState((){signingOut=true;verifiedUserId=null;setupUserId=null;subscriptionStatus=null;member=null;companies=[];needsMfa=false;mfaFactors={};error=null;loading=true;});
+    setState((){signingOut=true;verifiedUserId=null;setupUserId=null;subscriptionStatus=null; viewerWorkspace=null;member=null;companies=[];needsMfa=false;mfaFactors={};error=null;loading=true;});
     try {
       await client.auth.signOut();
       if(!mounted)return;
@@ -159,6 +170,10 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     final billing = subscriptionStatus;
     if (profile == null && billing != null && error == null) {
       return SubscriptionPage(status: billing, onRefresh: () => refresh(), onSignOut: signOut);
+    }
+    final viewer = viewerWorkspace;
+    if (profile == null && viewer != null && error == null) {
+      return ProjectViewerPage(workspace: viewer, onRefresh: () => refresh(), onSignOut: signOut);
     }
     final setupIdentity = setupUserId;
     if (profile == null && setupIdentity != null && error == null &&
