@@ -42,6 +42,13 @@ def request(path, method="POST", data=None, token=None, admin=False):
             raw = response.read()
             return json.loads(raw) if raw else None
     except urllib.error.HTTPError as exc:
+        # Only synthetic disposable CI response; include SQLSTATE for diagnosis.
+        raw = exc.read(4096)
+        try:
+            detail = json.loads(raw)
+            print("Local HTTP rejection:", exc.code, detail.get("code"), detail.get("message"))
+        except (ValueError, AttributeError):
+            pass
         raise ApiError(exc.code) from None
 
 def deny(fn, statuses=(401, 403)):
@@ -134,9 +141,12 @@ deny(lambda: rpc("erp_save_simple_lpo",{**lpo,"p_id":str(uuid.uuid4()),"p_refere
 deny(lambda: rpc("erp_save_simple_lpo",{**lpo,"p_project":second["id"],"p_id":str(uuid.uuid4())},a))
 revised=rpc("erp_save_simple_lpo",{**lpo,"p_id":str(uuid.uuid4()),"p_previous":lid,"p_description":"Updated scope reference"},a)
 assert revised["revision"]==2
-supplier={**lpo,"p_id":str(uuid.uuid4()),"p_direction":"issued","p_quote":None,"p_reference":"","p_counterparty":"CI Supplier","p_description":"Supply materials","p_net":10000,"p_vat":500}
+supplier={**lpo,"p_id":str(uuid.uuid4()),"p_direction":"issued","p_quote":None,"p_reference":"","p_counterparty":"CI Supplier","p_description":"Supply materials","p_net":10000,"p_vat":500,"p_items":[{"description":"Gypsum board","quantity":"5","unit":"NOS","rate":"20.00"}]}
 issued=rpc("erp_save_simple_lpo",supplier,a)
 assert issued["reference"]=="LPO-2026-0001"
+assert issued["items"][0]["amount_fils"]==10000
+deny(lambda: rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_net":10001},a),(400,))
+deny(lambda: rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_items":[]},a),(400,))
 assert rpc("erp_save_simple_lpo",supplier,a)==issued
 assert rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4())},a)["reference"]=="LPO-2026-0002"
 cancelled=rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_previous":issued["id"],"p_reference":issued["reference"],"p_cancel":True},a)
