@@ -33,7 +33,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       // Password setup stays on the same restricted screen after saving.
       // No ERP access is granted by an Auth user update.
       if (state.event == AuthChangeEvent.userUpdated && setupUserId != null &&
-          client.auth.currentUser?.id == setupUserId) return;
+          client.auth.currentUser?.id == setupUserId) {
+        return;
+      }
       // Token refresh does not change the authenticated identity. Avoid destroying open forms.
       refresh(preserve: state.event == AuthChangeEvent.tokenRefreshed && member != null);
     },
