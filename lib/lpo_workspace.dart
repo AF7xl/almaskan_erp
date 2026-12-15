@@ -4,6 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'document_editor_shell.dart';
 import 'quote_math.dart';
 import 'lpo_pdf.dart';
+import 'document_design.dart';
+import 'document_design_store.dart';
 import 'pdf_export_dialog.dart';
 import 'private_files.dart';
 
@@ -201,8 +203,9 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
           issuer['document_assets']=await client.rpc('erp_current_document_assets',params:{'p_company':widget.companyId});
         }
       }
+      final design=await issuedDocumentDesign(row,'lpo');
       final assets=await supplierLpoLogo(issuer);
-      final bytes=await buildSupplierLpoPdf({...row,'issuer_snapshot':issuer,'project_name':project['name']},assets:assets);
+      final bytes=await buildSupplierLpoPdf({...row,'issuer_snapshot':issuer,'project_name':project['name']},assets:assets,design:design??DocumentDesign.classic);
       if(mounted)await showPdfExport(context,documentPdfFilename(row['reference'].toString(),project['name']?.toString()),bytes);
     }catch(_){
       if(mounted)setState(()=>message='Unable to export this supplier order.');
