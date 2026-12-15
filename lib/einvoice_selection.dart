@@ -5,6 +5,11 @@ import 'einvoice_readiness.dart';
 import 'einvoice_conversion_panel.dart';
 import 'record_actions.dart';
 
+List<List<T>> einvoiceChunks<T>(List<T> items,{int size=100}){
+  if(size<=0)throw ArgumentError.value(size);
+  return [for(var i=0;i<items.length;i+=size)items.sublist(i,i+size<items.length?i+size:items.length)];
+}
+
 const eInvoiceFields='id,company_id,invoice_number,status,kind,billing_mode,issued_at,supply_date,company_snapshot,customer_snapshot,net_fils,vat_fils,total_fils,lines';
 
 /// Local preparation only. No provider calls or financial mutations.
@@ -26,13 +31,32 @@ String? eInvoiceSelectionBlock(EInvoiceReadiness row){
 Future<List<Map<String,dynamic>>> loadEInvoiceCandidates(int companyId,{List<String>? ids}) async{
   if(ids!=null&&ids.isEmpty)return [];
   final client=Supabase.instance.client;
-  var query=client.from('erp_invoices').select(eInvoiceFields).eq('company_id',companyId).eq('status','issued');
-  if(ids!=null)query=query.inFilter('id',ids);
-  final rows=await query.order('issued_at',ascending:false).order('id').limit(100);
+  final rows=<Map<String,dynamic>>[];
+  // Batch exact IDs and page the general register rather than silently
+  // truncating it to the latest 100 invoices.
+  final List<List<String>?> chunks=ids==null?[null]:einvoiceChunks(ids.toSet().toList());
+  for(final chunk in chunks){
+    for(var offset=0;;offset+=100){
+      var query=client.from('erp_invoices').select(eInvoiceFields).eq('company_id',companyId).eq('status','issued');
+      if(chunk!=null)query=query.inFilter('id',chunk);
+      final page=await query.order('issued_at',ascending:false).order('id').range(offset,offset+99);
+      rows.addAll(page);
+      if(page.length<100)break;
+    }
+  }
   if(rows.isEmpty)return [];
-  final keys=rows.map((r)=>r['id'].toString()).toList();
-  final creditRows=await client.from('erp_invoice_credits').select('invoice_id').eq('company_id',companyId).inFilter('invoice_id',keys);
-  final credited=creditRows.map((r)=>r['invoice_id'].toString()).toSet();
+  rows.sort((a,b){
+    final date=b['issued_at'].toString().compareTo(a['issued_at'].toString());
+    return date!=0?date:a['id'].toString().compareTo(b['id'].toString());
+  });
+  final credited=<String>{};
+  for(final keys in einvoiceChunks(rows.map((r)=>r['id'].toString()).toList())){
+    for(var offset=0;;offset+=100){
+      final page=await client.from('erp_invoice_credits').select('id,invoice_id').eq('company_id',companyId).inFilter('invoice_id',keys).order('id').range(offset,offset+99);
+      credited.addAll(page.map((r)=>r['invoice_id'].toString()));
+      if(page.length<100)break;
+    }
+  }
   final removed=await loadRemovedRecords(companyId,'erp_invoices');
   return [for(final r in rows){...r,'_einvoice_credited':credited.contains(r['id'].toString()),'_einvoice_removed':removed.contains(r['id'].toString())}];
 }
