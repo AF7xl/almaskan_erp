@@ -19,6 +19,14 @@ create table public.erp_project_lpos (
  created_by uuid not null,
  created_at timestamptz not null default now()
 );
+create table public.erp_lpo_counters (
+ company_id integer not null references public.erp_company(id),
+ order_year integer not null,
+ last_number bigint not null check(last_number>0),
+ primary key(company_id,order_year)
+);
+alter table public.erp_lpo_counters enable row level security;
+revoke all on public.erp_lpo_counters from public,anon,authenticated,service_role;
 create index erp_project_lpos_scope on public.erp_project_lpos(company_id,project_id,created_at desc);
 alter table public.erp_project_lpos enable row level security;
 revoke all on public.erp_project_lpos from public,anon,authenticated,service_role;
@@ -28,7 +36,7 @@ create policy lpo_register_read on public.erp_project_lpos for select to authent
 -- record and is not a second purchase/revenue event.
 create function erp_private.save_simple_lpo(p_company integer,p_project uuid,p_id uuid,p_previous uuid,p_direction text,p_quote uuid,p_reference text,p_date date,p_counterparty text,p_description text,p_net bigint,p_vat bigint,p_cancel boolean)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $m20$
-declare old public.erp_project_lpos%rowtype; q public.erp_quotes%rowtype; result public.erp_project_lpos%rowtype; rev integer:=1; ref text; party text; descr text; next_status text; cust uuid;
+declare old public.erp_project_lpos%rowtype; q public.erp_quotes%rowtype; result public.erp_project_lpos%rowtype; rev integer:=1; ref text; party text; descr text; next_status text; cust uuid; order_year integer; next_number bigint;
 begin
  perform erp_private.sme_project_check(p_company,p_project);
  -- Serialize LPO references across every project in the selected company.
@@ -48,7 +56,19 @@ begin
  else
    if p_quote is not null then raise exception 'Supplier orders do not link a sales quotation' using errcode='22023';end if;
    party:=btrim(coalesce(p_counterparty,''));
-   if length(party) not between 1 and 300 or length(ref) not between 1 and 120 then raise exception 'Supplier name and reference required' using errcode='22023';end if;
+   if length(party) not between 1 and 300 or length(ref)>120 then raise exception 'Supplier name required' using errcode='22023';end if;
+   if ref='' then
+     select reference into ref from public.erp_project_lpos where id=p_id and company_id=p_company and project_id=p_project and direction='issued';
+     if not found then
+       if p_previous is not null then raise exception 'Revision must retain supplier order reference' using errcode='22023';end if;
+       order_year:=extract(year from p_date)::integer;
+       insert into public.erp_lpo_counters(company_id,order_year,last_number) values(p_company,order_year,1)
+       on conflict(company_id,order_year) do update set last_number=public.erp_lpo_counters.last_number+1 returning last_number into next_number;
+       ref:='LPO-'||order_year::text||'-'||lpad(next_number::text,greatest(4,length(next_number::text)),'0');
+     end if;
+   elsif p_previous is null and not exists(select 1 from public.erp_project_lpos where id=p_id and company_id=p_company and project_id=p_project and direction='issued') then
+     raise exception 'New supplier order number is generated automatically' using errcode='22023';
+   end if;
  end if;
  select * into old from public.erp_project_lpos where id=p_id;
  if found then
@@ -59,6 +79,7 @@ begin
    select * into old from public.erp_project_lpos where id=p_previous and company_id=p_company and project_id=p_project and direction=p_direction;
    if not found or old.status='cancelled' or old.quote_id is distinct from p_quote or exists(select 1 from public.erp_project_lpos where previous_id=p_previous) then raise exception 'Revise latest active order only' using errcode='22023';end if;
    rev:=old.revision+1;
+   if p_direction='issued' and old.reference<>ref then raise exception 'Supplier order number cannot change' using errcode='22023';end if;
    if p_cancel and (old.reference,old.order_date,old.counterparty,old.description,old.net_fils,old.vat_fils) is distinct from (ref,p_date,party,descr,p_net,p_vat) then raise exception 'Cancellation must preserve order details' using errcode='22023';end if;
  elsif p_cancel then raise exception 'Select an existing order to cancel' using errcode='22023';end if;
  -- Active duplicate references: company+supplier/customer scope. Historical
