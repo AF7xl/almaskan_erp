@@ -76,54 +76,7 @@ EstimateTotals? calculateEstimate(List<EstimateLine> inputs, String markup) {
     final quantity = decimalScaled(line.quantity, 3);
     final unit = line.unit.trim();
     if (line.description.trim().isEmpty || line.description.trim().length > 1500 ||
-        !RegExp(r'^[A-Z0-9][A-Z0-9 ./_-]{0,19}
-        quoteLineFils(line.quantity, '0', unit) == null || quantity == null) {
-      return null;
-    }
-    final rates = <int>[];
-    for (final input in line.costInputs) {
-      final rate = decimalScaled(input, 2);
-      if (rate == null || rate < 0 || rate > 1000000000) {
-        return null;
-      }
-      rates.add(rate);
-    }
-    final costRate = rates.fold(0, (a, b) => a + b);
-    if (costRate > 1000000000) {
-      return null;
-    }
-    final sellingRate = roundRatio(
-      BigInt.from(costRate) * BigInt.from(10000 + basisPoints),
-      BigInt.from(10000),
-    );
-    if (sellingRate > 1000000000) {
-      return null;
-    }
-    // Round each cost category by line, so category totals reconcile exactly.
-    final costs = rates.map((rate) => roundRatio(
-      BigInt.from(quantity) * BigInt.from(rate), BigInt.from(1000),
-    )).toList(growable: false);
-    final selling = roundRatio(
-      BigInt.from(quantity) * BigInt.from(sellingRate), BigInt.from(1000),
-    );
-    totalSelling += selling;
-    totalCost += costs.fold(0, (a, b) => a + b);
-    if (totalSelling > amountLimit || totalCost > amountLimit) {
-      return null;
-    }
-    for (var i = 0; i < totals.length; i++) {
-      totals[i] += costs[i];
-    }
-    results.add(EstimatedLine(
-      source: line,
-      costs: List.unmodifiable(costs),
-      sellingRateFils: sellingRate,
-      sellingFils: selling,
-    ));
-  }
-  return EstimateTotals(List.unmodifiable(results), List.unmodifiable(totals));
-}
-).hasMatch(unit) ||
+        !RegExp(r'^[A-Z0-9][A-Z0-9 ./_-]{0,19}$').hasMatch(unit) ||
         quoteLineFils(line.quantity, '0', unit) == null || quantity == null) {
       return null;
     }
