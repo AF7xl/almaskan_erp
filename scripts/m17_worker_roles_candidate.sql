@@ -153,9 +153,15 @@ begin
  or has_function_privilege('anon','erp_worker_candidate.erp_incoming_finish_sync(integer,uuid,uuid,uuid,jsonb)','execute')
  then raise exception 'Worker privilege mismatch: erp_incoming_finish_sync'; end if;
  if exists(select 1 from pg_roles where rolname in ('m17_tracking_worker_candidate','m17_incoming_worker_candidate') and (rolcanlogin or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb)) then raise exception 'Unsafe worker role attributes';end if;
- if exists(select 1 from pg_auth_members a join pg_roles r on r.oid=a.roleid where r.rolname in ('m17_tracking_worker_candidate','m17_incoming_worker_candidate')) then raise exception 'Unexpected worker role member';end if;
+ -- PG16+ automatically grants ADMIN to the non-superuser creator.
+ -- Allow that fixture-owner grant only; no application or worker membership.
+ if exists(select 1 from pg_auth_members a join pg_roles r on r.oid=a.roleid where r.rolname in ('m17_tracking_worker_candidate','m17_incoming_worker_candidate') and (a.member<>(select oid from pg_roles where rolname=current_user) or not a.admin_option or a.inherit_option)) then raise exception 'Unexpected worker role member';end if;
+ if exists(select 1 from pg_auth_members a join pg_roles r on r.oid=a.member where r.rolname in ('m17_tracking_worker_candidate','m17_incoming_worker_candidate')) then raise exception 'Worker inherits an external role';end if;
  if exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p','v') and c.relname like 'erp_%' and (has_table_privilege('m17_tracking_worker_candidate',c.oid,'select,insert,update,delete,truncate') or has_table_privilege('m17_incoming_worker_candidate',c.oid,'select,insert,update,delete,truncate'))) then raise exception 'Worker has direct ERP table privileges';end if;
 end $m17$;
+-- Explicit SET permission only for the disposable fixture executor.
+-- No inherited privilege; both grants roll back with the test.
+grant m17_tracking_worker_candidate,m17_incoming_worker_candidate to current_user with inherit false,set true;
 set local role m17_tracking_worker_candidate;
 do $m17$
 begin
