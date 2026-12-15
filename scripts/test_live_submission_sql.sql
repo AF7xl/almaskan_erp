@@ -426,8 +426,49 @@ returns jsonb language sql security invoker set search_path=pg_catalog
 return erp_private.session_supplier_reversal(p_company,p_payment,p_reason,p_confirmed);
 revoke all on function public.erp_session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean),public.erp_session_supplier_reversal(integer,uuid,text,boolean) from public,anon,authenticated,service_role;
 grant execute on function public.erp_session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean),public.erp_session_supplier_reversal(integer,uuid,text,boolean) to authenticated;
+create function erp_private.session_incoming_review(p_company integer,p_document uuid,p_hash text,p_decision text,p_reason text,p_project uuid,p_confirmed boolean)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $m17$
+begin
+ if p_confirmed is distinct from true or public.erp_current_live_admin_session(p_company) is distinct from true then raise exception 'Current authorized confirmation required' using errcode='42501';end if;
+ return public.erp_incoming_review(p_company,auth.uid(),p_document,p_hash,p_decision,p_reason,p_project);
+end $m17$;
+revoke all on function erp_private.session_incoming_review(integer,uuid,text,text,text,uuid,boolean) from public,anon,authenticated,service_role;
+grant execute on function erp_private.session_incoming_review(integer,uuid,text,text,text,uuid,boolean) to authenticated;
+create function public.erp_session_incoming_review(p_company integer,p_document uuid,p_hash text,p_decision text,p_reason text,p_project uuid,p_confirmed boolean)
+returns jsonb language sql security invoker set search_path=pg_catalog
+return erp_private.session_incoming_review(p_company,p_document,p_hash,p_decision,p_reason,p_project,p_confirmed);
+revoke all on function public.erp_session_incoming_review(integer,uuid,text,text,text,uuid,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.erp_session_incoming_review(integer,uuid,text,text,text,uuid,boolean) to authenticated;
+
+create function erp_private.session_incoming_vat(p_company integer,p_document uuid,p_hash text,p_recoverable bigint,p_reference text,p_supply boolean,p_period boolean,p_payment boolean,p_confirmed boolean)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $m17$
+begin
+ if p_confirmed is distinct from true or public.erp_current_live_admin_session(p_company) is distinct from true then raise exception 'Current authorized confirmation required' using errcode='42501';end if;
+ return public.erp_review_incoming_vat(p_company,auth.uid(),p_document,p_hash,p_recoverable,p_reference,p_supply,p_period,p_payment);
+end $m17$;
+revoke all on function erp_private.session_incoming_vat(integer,uuid,text,bigint,text,boolean,boolean,boolean,boolean) from public,anon,authenticated,service_role;
+grant execute on function erp_private.session_incoming_vat(integer,uuid,text,bigint,text,boolean,boolean,boolean,boolean) to authenticated;
+create function public.erp_session_incoming_vat(p_company integer,p_document uuid,p_hash text,p_recoverable bigint,p_reference text,p_supply boolean,p_period boolean,p_payment boolean,p_confirmed boolean)
+returns jsonb language sql security invoker set search_path=pg_catalog
+return erp_private.session_incoming_vat(p_company,p_document,p_hash,p_recoverable,p_reference,p_supply,p_period,p_payment,p_confirmed);
+revoke all on function public.erp_session_incoming_vat(integer,uuid,text,bigint,text,boolean,boolean,boolean,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.erp_session_incoming_vat(integer,uuid,text,bigint,text,boolean,boolean,boolean,boolean) to authenticated;
+
+create function erp_private.session_incoming_expense(p_company integer,p_document uuid,p_hash text,p_kind text,p_description text,p_allocations jsonb,p_confirmed boolean)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $m17$
+begin
+ if p_confirmed is distinct from true or public.erp_current_live_admin_session(p_company) is distinct from true then raise exception 'Current authorized confirmation required' using errcode='42501';end if;
+ return public.erp_post_incoming_expense(p_company,auth.uid(),p_document,p_hash,p_kind,p_description,p_allocations);
+end $m17$;
+revoke all on function erp_private.session_incoming_expense(integer,uuid,text,text,text,jsonb,boolean) from public,anon,authenticated,service_role;
+grant execute on function erp_private.session_incoming_expense(integer,uuid,text,text,text,jsonb,boolean) to authenticated;
+create function public.erp_session_incoming_expense(p_company integer,p_document uuid,p_hash text,p_kind text,p_description text,p_allocations jsonb,p_confirmed boolean)
+returns jsonb language sql security invoker set search_path=pg_catalog
+return erp_private.session_incoming_expense(p_company,p_document,p_hash,p_kind,p_description,p_allocations,p_confirmed);
+revoke all on function public.erp_session_incoming_expense(integer,uuid,text,text,text,jsonb,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.erp_session_incoming_expense(integer,uuid,text,text,text,jsonb,boolean) to authenticated;
 do $$
-declare u uuid; v uuid; attempt uuid:=gen_random_uuid(); doc uuid; h text; e jsonb; r jsonb; eid uuid; payment uuid; req uuid:=gen_random_uuid(); day date; project uuid; xml text; leased jsonb; lease uuid; session_claims jsonb; session_payment uuid; session_req uuid:=gen_random_uuid();
+declare u uuid; v uuid; attempt uuid:=gen_random_uuid(); doc uuid; h text; e jsonb; r jsonb; eid uuid; payment uuid; req uuid:=gen_random_uuid(); day date; project uuid; xml text; leased jsonb; lease uuid; session_claims jsonb; reviewer_claims jsonb; session_payment uuid; session_req uuid:=gen_random_uuid();
 begin
  select reviewed_by into strict u from public.erp_einvoice_local_reviews;
  select id into strict v from auth.users where email like 'ci-independent-%@example.com';
@@ -444,14 +485,49 @@ begin
  e:=public.erp_incoming_parse_xml(xml,$meta${"document_id":"inv_ci_xml","invoice_number":"CI-IN-XML","status":"received","invoice_type_code":"380","currency":"AED","seller_id":"0235:1990000002","buyer_id":"0235:1990000001","total":"1050.00"}$meta$::jsonb,'199000000100003');
  r:=public.erp_incoming_ingest(1,u,attempt,e);doc:=(r->>'id')::uuid;
  select evidence_sha256,issue_date into strict h,day from public.erp_incoming_documents where id=doc;
- perform public.erp_incoming_review(1,u,doc,h,'approved_for_accounting_review','Synthetic review');
+ -- Exercise all three incoming mutations using session-derived actors.
+ select jsonb_build_object('sub',u,'session_id',s.id,'role','authenticated','is_anonymous',false) into strict session_claims from auth.sessions s where s.user_id=u order by s.created_at desc limit 1;
+ select jsonb_build_object('sub',v,'session_id',s.id,'role','authenticated','is_anonymous',false) into strict reviewer_claims from auth.sessions s where s.user_id=v order by s.created_at desc limit 1;
+ perform set_config('request.jwt.claims',session_claims::text,true);
+ execute 'set local role authenticated';
  begin
-  perform public.erp_review_incoming_vat(1,u,doc,h,0,'Synthetic tax evidence',true,false,false);
-  raise exception 'Self review accepted';
- exception when insufficient_privilege then null;
- end;
- perform public.erp_review_incoming_vat(1,v,doc,h,0,'Synthetic tax evidence',true,false,false);
- r:=public.erp_post_incoming_expense(1,u,doc,h,'material','Synthetic project supplies',jsonb_build_array(jsonb_build_object('project_id',project,'net_fils',100000)));
+   perform public.erp_session_incoming_review(1,doc,h,'approved_for_accounting_review','Synthetic review',null,false);
+   raise exception 'Unconfirmed review accepted';
+ exception when insufficient_privilege then null;end;
+ begin
+   perform public.erp_session_incoming_review(2,doc,h,'approved_for_accounting_review','Synthetic review',null,true);
+   raise exception 'Foreign review accepted';
+ exception when insufficient_privilege then null;end;
+ perform public.erp_session_incoming_review(1,doc,h,'approved_for_accounting_review','Synthetic review',null,true);
+ begin
+   perform public.erp_session_incoming_vat(1,doc,h,0,'Synthetic tax evidence',true,false,false,true);
+   raise exception 'Self review accepted';
+ exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claims',reviewer_claims::text,true);
+ begin
+   perform public.erp_session_incoming_vat(1,doc,h,0,'Synthetic tax evidence',true,false,false,false);
+   raise exception 'Unconfirmed VAT review accepted';
+ exception when insufficient_privilege then null;end;
+ perform public.erp_session_incoming_vat(1,doc,h,0,'Synthetic tax evidence',true,false,false,true);
+ execute 'reset role';
+ update public.erp_members set active=false where user_id=u;
+ perform set_config('request.jwt.claims',session_claims::text,true);
+ execute 'set local role authenticated';
+ begin
+   perform public.erp_session_incoming_expense(1,doc,h,'material','Synthetic project supplies','[]',true);
+   raise exception 'Disabled actor posted expense';
+ exception when insufficient_privilege then null;end;
+ execute 'reset role';
+ update public.erp_members set active=true where user_id=u;
+ execute 'set local role authenticated';
+ r:=public.erp_session_incoming_expense(1,doc,h,'material','Synthetic project supplies',jsonb_build_array(jsonb_build_object('project_id',project,'net_fils',100000)),true);
+ execute 'reset role';
+ if not exists(select 1 from public.erp_incoming_reviews where document_id=doc and reviewed_by=u)
+ or not exists(select 1 from public.erp_incoming_vat_reviews where document_id=doc and reviewed_by=v)
+ or not exists(select 1 from public.erp_incoming_postings where document_id=doc and posted_by=u)
+ then raise exception 'Incorrect session-bound accounting actor';end if;
+ perform set_config('request.jwt.claims','{}',true);
+ raise notice 'M17_SESSION_BOUND_INCOMING_ACCOUNTING_PASS';
  eid:=(r->>'expense_id')::uuid;
  if r->>'status' is distinct from 'posted' or not exists(select 1 from public.erp_expenses where id=eid and gross_fils=105000 and recoverable_vat_fils=0 and unallocated_net_fils=0) then raise exception 'Expense posting failed';end if;
  if public.erp_post_incoming_expense(1,u,doc,h,'material','Synthetic project supplies','[]')->>'expense_id' is distinct from eid::text then raise exception 'Posting retry duplicated';end if;
