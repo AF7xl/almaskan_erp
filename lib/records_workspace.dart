@@ -20,7 +20,7 @@ typedef Record = Map<String, dynamic>;
 const projectStatuses = <String,String>{
   'enquiry':'Enquiry','ongoing':'Ongoing','on_hold':'On hold','completed':'Completed','cancelled':'Cancelled',
 };
-const smeModulesEnabled = bool.fromEnvironment('ERP_SME_MODULES');
+const smeModulesEnabled = bool.fromEnvironment('ERP_SME_MODULES', defaultValue: true);
 const projectTabs = ['Overview',if(smeModulesEnabled)'Estimation & BOQ','Quotations',if(smeModulesEnabled)'LPOs','Variations','Invoices','Tax invoices','Payments','Material expenses','Drawings & documents'];
 
 String newRecordId() {
