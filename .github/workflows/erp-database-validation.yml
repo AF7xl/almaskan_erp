@@ -7,7 +7,6 @@ on:
       - 'scripts/local_erp_test.py'
       - 'scripts/test_live_submission_sql.sql'
       - 'scripts/audit_locked_release.sql'
-      - 'scripts/m17_session_bound_register_candidate.sql'
       - 'scripts/m17_session_register_http_test.py'
       - '.github/workflows/erp-database-validation.yml'
   workflow_dispatch:
@@ -27,24 +26,8 @@ jobs:
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/local_erp_test.py
       - name: Transactional live submission fixtures (disposable database only)
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/test_live_submission_sql.sql
-      - name: Session-bound fiscal register candidate (rollback only)
-        run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m17_session_bound_register_candidate.sql
-      - name: Session-bound fiscal register signed JWT HTTP tests (disposable only)
-        shell: bash
-        run: |
-          set -euo pipefail
-          cleanup() {
-            docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
-          begin;
-          drop function if exists public.erp_session_live_register(integer,text);
-          drop function if exists erp_private.session_live_register(integer,text);
-          notify pgrst, 'reload schema';
-          commit;
-          SQL
-          }
-          trap cleanup EXIT
-          docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 -v install_for_http=1 < scripts/m17_session_bound_register_candidate.sql
-          npx --yes supabase@2.118.0 status -o json | python3 scripts/m17_session_register_http_test.py
+      - name: Migrated session-bound fiscal register signed JWT HTTP tests
+        run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m17_session_register_http_test.py
       - name: Production candidate security baseline after fixture rollback
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/audit_locked_release.sql
       - name: Stop local test stack
