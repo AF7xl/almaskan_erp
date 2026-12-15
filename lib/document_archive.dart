@@ -27,7 +27,8 @@ bool isPdfBytes(Uint8List bytes)=>bytes.length>=5&&bytes[0]==37&&bytes[1]==80&&b
 
 // Preserves the first successfully exported client-rendered copy. Storage policy
 // prohibits authenticated replacement/deletion. It is not a server attestation.
-Future<void> exportArchivedPdf(BuildContext context,Map row,String kind,String number,Future<Uint8List> Function() render,{bool allowUpdatedLayout=false}) async{
+Future<void> exportArchivedPdf(BuildContext context,Map row,String kind,String number,Future<Uint8List> Function() render,{bool allowUpdatedLayout=false,String? filenameLabel}) async{
+  final filename=documentPdfFilename(number,filenameLabel??documentSnapshotLabel(row));
   final storage=Supabase.instance.client.storage.from('erp-issued-pdfs');
   final folder='${row['company_id']}/$kind',file='${row['id']}.pdf',path='$folder/$file';
   final existing=await storage.list(path:folder,searchOptions:SearchOptions(search:file,limit:100));
@@ -39,7 +40,7 @@ Future<void> exportArchivedPdf(BuildContext context,Map row,String kind,String n
       final generated=await render();
       if(!isPdfBytes(generated)||generated.length>15728640)throw StateError('Invalid PDF');
       if(!context.mounted)return;
-      await showPdfExport(context,number,generated);
+      await showPdfExport(context,filename,generated);
       return;
     }
     bytes=await storage.download(path);
@@ -56,5 +57,5 @@ Future<void> exportArchivedPdf(BuildContext context,Map row,String kind,String n
   }
   if(!isPdfBytes(bytes))throw StateError('Archived PDF invalid');
   if(!context.mounted)return;
-  await showPdfExport(context,number,bytes);
+  await showPdfExport(context,filename,bytes);
 }
