@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'document_editor_shell.dart';
 import 'quote_math.dart';
+import 'lpo_pdf.dart';
+import 'pdf_export_dialog.dart';
+import 'private_files.dart';
 
 typedef LpoRow = Map<String, dynamic>;
 
@@ -102,6 +105,19 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
     }
   }
 
+  Future<void> exportOrder(LpoRow row) async {
+    if(busy||!ready)return;
+    setState((){busy=true;message=null;});
+    try{
+      final bytes=await buildSupplierLpoPdf(row);
+      if(mounted)await showPdfExport(context,'${row['reference']}-R${row['revision']}.pdf',bytes);
+    }catch(_){
+      if(mounted)setState(()=>message='Unable to export this supplier order.');
+    }finally{
+      if(mounted)setState(()=>busy=false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final superseded = orders.map((r) => r['previous_id']).whereType<String>().toSet();
@@ -137,12 +153,17 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
             if (!superseded.contains(row['id']) && row['status'] == 'recorded')
               Wrap(spacing: 8, runSpacing: 8, children: [
                 OutlinedButton(onPressed: busy || !ready ? null : () => edit(row), child: const Text('Revise')),
+                if(row['direction']=='issued') OutlinedButton.icon(onPressed:busy||!ready?null:()=>exportOrder(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export LPO PDF')),
                 TextButton(onPressed: busy || !ready ? null : () => cancel(row), child: const Text('Cancel order')),
               ]),
           ]))),
         ],
         const SizedBox(height: 12),
         const Text('Order values are informational only. Partial orders do not authorize additional billing. Supplier order commitments are not actual expenses.'),
+        const SizedBox(height:16),
+        if(direction=='received'&&ready) ExpansionTile(title:const Text('Original LPO documents'),subtitle:const Text('Shared private project documents. Include the LPO reference in the filename.'),children:[
+          PrivateFilesPanel(key:ValueKey('lpo-files-${widget.companyId}-${widget.projectId}'),companyId:widget.companyId,projectId:widget.projectId),
+        ]),
       ]));
   }
 }
