@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'commercial_document_format.dart';
+import 'document_design.dart';
 
 Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote)=>exportArchivedPdf(context,quote,'quote',quote['quote_number'] as String,() async {
   final assets=await DocumentAssets.fromSnapshot(quote['company_snapshot'] as Map);
@@ -11,8 +12,8 @@ Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote)=>e
   return buildQuotationPdf(row,assets:assets);
 },allowUpdatedLayout:true);
 
-Future<Uint8List> buildQuotationPdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets()}) async{
-  final doc=CommercialDocument(row,invoice:false);
+Future<Uint8List> buildQuotationPdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets(),DocumentDesign design=DocumentDesign.classic}) async{
+  final doc=CommercialDocument(row,invoice:false,design:design);
   final normal=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Regular.ttf'));
   final bold=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Bold.ttf'));
   final pdf=pw.Document(theme:pw.ThemeData.withFont(base:normal,bold:bold));
