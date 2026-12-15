@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'document_editor_shell.dart';
 import 'estimate_math.dart';
+import 'cost_templates.dart';
 import 'quote_math.dart';
 import 'report_export.dart';
 
@@ -129,6 +130,8 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
         Wrap(spacing: 8, runSpacing: 8, children: [
           FilledButton.icon(onPressed: busy || loading || !ready ? null : () => edit(),
             icon: const Icon(Icons.add), label: const Text('New estimate')),
+          OutlinedButton.icon(onPressed:busy||loading||!ready?null:()=>openCostTemplates(context,widget.companyId),
+            icon:const Icon(Icons.library_books_outlined),label:const Text('Cost templates')),
           OutlinedButton.icon(onPressed: busy || loading ? null : load,
             icon: const Icon(Icons.refresh), label: const Text('Refresh')),
         ]),
@@ -198,6 +201,17 @@ class _EstimateEditorState extends State<_EstimateEditor> {
     ];
   }
 
+  Future<void> addFromTemplate() async{
+    if(busy||attempted)return;
+    final selected=await openCostTemplates(context,widget.companyId,pick:true);
+    if(selected==null||!mounted)return;
+    setState((){
+      final line=templateBoqLine(selected);
+      final empty=rows.length==1&&rows.first.entries.every((e)=>newLine()[e.key]==e.value);
+      if(empty){rows[0]=line;}else if(rows.length<200){rows.add(line);}
+    });
+  }
+
   EstimateTotals? get totals => calculateEstimate([
     for (final r in rows) EstimateLine(description: r['description']!, quantity: r['quantity']!,
       unit: r['unit']!, material: r['material']!, labour: r['labour']!,
@@ -261,6 +275,10 @@ class _EstimateEditorState extends State<_EstimateEditor> {
           field('Profit markup on cost (%)', markup, (v) => markup = v, numeric: true, maxLength: 12),
         ])),
         const SizedBox(height: 16),
+        Align(alignment:Alignment.centerLeft,child:FilledButton.icon(
+          onPressed:busy||attempted||rows.length>=200?null:addFromTemplate,
+          icon:const Icon(Icons.library_add_outlined),label:const Text('Add from cost template'))),
+        const SizedBox(height:12),
         for (var i = 0; i < rows.length; i++) ...[
           KeyedSubtree(key: ObjectKey(rows[i]), child: EditorPanel(title: 'BOQ item ${i + 1}', child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             field('Section / heading (optional)', rows[i]['section']!, (v) => rows[i]['section'] = v, maxLength: 200),
