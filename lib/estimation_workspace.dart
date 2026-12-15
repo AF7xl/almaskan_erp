@@ -175,7 +175,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
     markup = '${bps ~/ 100}.${(bps % 100).toString().padLeft(2, '0')}';
     rows = source == null ? [newLine()] : [
       for (final item in source['lines'] as List)
-        {for (final entry in (item as Map).entries) entry.key.toString(): entry.value.toString()},
+        {...newLine(), for (final entry in (item as Map).entries) entry.key.toString(): entry.value.toString()},
     ];
   }
 
@@ -233,7 +233,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
     return DocumentEditorShell(
       title: widget.source == null ? 'New project estimate' : 'New estimate revision',
       subtitle: widget.projectLabel, busy: busy, error: error, dirty: true,
-      saveLabel: 'Save estimate', onCancel: () => Navigator.pop(context, false),
+      saveLabel: 'Save estimate', onCancel: () => Navigator.pop(context, attempted),
       onSave: save,
       main: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         EditorPanel(title: 'Estimate details', child: Column(children: [
