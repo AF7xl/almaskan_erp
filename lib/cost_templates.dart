@@ -28,6 +28,81 @@ Map<String,String> templateBoqLine(CostTemplate row)=> {
 };
 int templateUnitCost(CostTemplate row)=>templateCostKeys.fold<int>(0,(sum,k)=>sum+(row['${k}_fils'] as num).toInt());
 
+/// Search only the active templates loaded for this company. No costs are
+/// applied until the user deliberately selects a matching suggestion.
+Iterable<CostTemplate> matchingCostTemplates(List<CostTemplate> templates,String input){
+  final words=input.trim().toLowerCase().split(RegExp(r'\s+')).where((w)=>w.isNotEmpty).toList();
+  if(words.isEmpty)return const <CostTemplate>[];
+  final matches=templates.where((t){
+    if(t['archived']==true)return false;
+    final text='${t['name']} ${t['description']} ${t['unit']}'.toLowerCase();
+    return words.every(text.contains);
+  }).toList();
+  final query=words.join(' ');
+  matches.sort((a,b){
+    int rank(CostTemplate t)=>t['name'].toString().toLowerCase().startsWith(query)?0:1;
+    final byRank=rank(a).compareTo(rank(b));
+    return byRank!=0?byRank:a['name'].toString().toLowerCase().compareTo(b['name'].toString().toLowerCase());
+  });
+  return matches.take(8);
+}
+
+Map<String,String> applyCostTemplate(Map<String,String> existing,CostTemplate template)=> {
+  ...templateBoqLine(template),
+  'quantity':existing['quantity']??'1',
+  'section':existing['section']??'',
+};
+
+Future<List<CostTemplate>> loadCompanyCostTemplates(int companyId) async{
+  final result=<CostTemplate>[];
+  final client=Supabase.instance.client;
+  for(var offset=0;;offset+=200){
+    final page=await client.from('erp_cost_templates').select().eq('company_id',companyId)
+      .eq('archived',false).order('name').order('id').range(offset,offset+199);
+    result.addAll(page);
+    if(page.length<200)break;
+  }
+  return result;
+}
+
+/// Native keyboard navigation and selection, with work name and cost visible
+/// in each option. Arbitrary work descriptions remain valid manual inputs.
+class CostTemplateDescriptionField extends StatelessWidget{
+  const CostTemplateDescriptionField({super.key,required this.value,required this.templates,required this.onChanged,required this.onSelected});
+  final String value;
+  final List<CostTemplate> templates;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<CostTemplate> onSelected;
+  @override
+  Widget build(BuildContext context)=>LayoutBuilder(builder:(context,constraints)=>Autocomplete<CostTemplate>(
+    initialValue:TextEditingValue(text:value),
+    displayStringForOption:(t)=>t['description'].toString(),
+    optionsBuilder:(v)=>matchingCostTemplates(templates,v.text),
+    onSelected:onSelected,
+    fieldViewBuilder:(context,controller,focusNode,submit)=>TextFormField(
+      controller:controller,focusNode:focusNode,maxLength:1500,
+      decoration:const InputDecoration(labelText:'Work description',hintText:'Type to find a saved cost template',counterText:''),
+      onChanged:onChanged,onFieldSubmitted:(_)=>submit(),
+    ),
+    optionsViewBuilder:(context,select,options)=>Align(alignment:Alignment.topLeft,
+      child:Material(elevation:5,borderRadius:BorderRadius.circular(8),clipBehavior:Clip.antiAlias,
+        child:ConstrainedBox(constraints:BoxConstraints(maxWidth:constraints.maxWidth,maxHeight:280),
+          child:ListView.builder(padding:EdgeInsets.zero,shrinkWrap:true,itemCount:options.length,itemBuilder:(context,i){
+            final t=options.elementAt(i);
+            return ListTile(
+              selected:AutocompleteHighlightedOption.of(context)==i,
+              title:Text(t['name'].toString()),
+              subtitle:Text('${t['description']} · AED ${quoteMoney(templateUnitCost(t))} / ${t['unit']}',maxLines:2,overflow:TextOverflow.ellipsis),
+              onTap:()=>select(t),
+            );
+          }),
+        ),
+      ),
+    ),
+  ));
+}
+
+
 Future<CostTemplate?> openCostTemplates(BuildContext context,int companyId,{bool pick=false})=>showDialog<CostTemplate>(
   context:context,builder:(_)=>_TemplateLibrary(companyId:companyId,pick:pick));
 
@@ -54,13 +129,7 @@ class _TemplateLibraryState extends State<_TemplateLibrary>{
   Future<void> load() async{
     setState((){loading=true;error=null;});
     try{
-      final result=<CostTemplate>[];
-      for(var offset=0;;offset+=200){
-        final page=await client.from('erp_cost_templates').select().eq('company_id',widget.companyId)
-          .eq('archived',false).order('name').order('id').range(offset,offset+199);
-        result.addAll(page);
-        if(page.length<200)break;
-      }
+      final result=await loadCompanyCostTemplates(widget.companyId);
       if(mounted)setState((){rows=result;loading=false;});
     }catch(_){
       if(mounted)setState((){rows=[];loading=false;error='Cost templates unavailable. Refresh after the database is ready.';});
