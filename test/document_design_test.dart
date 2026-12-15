@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'dart:convert';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:almaskan_erp/document_archive.dart';
+import 'package:almaskan_erp/payment_pdf.dart';
 import 'dart:typed_data';
 import 'package:almaskan_erp/document_designer_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,12 +74,19 @@ void main(){
       'items':[{'description':'Gypsum board','quantity':5,'unit':'NOS','rate':20,'amount_fils':10000}],
       'net_fils':10000,'vat_fils':500,
     };
+    final banner=base64Decode('iVBORw0KGgoAAAANSUhEUgAAAlgAAABkAQAAAAByOnOOAAAAHklEQVR42u3BMQEAAADCoPVPbQwfoAAAAAAAAAB4GB2wAAHeyYHiAAAAAElFTkSuQmCC');
+    expect(validLetterheadPreview(banner),isTrue);
+    final bannerAssets=DocumentAssets(letterhead:pw.MemoryImage(banner));
+    final receipt={'company_snapshot':q['company_snapshot'],'customer_snapshot':q['customer_snapshot'],'receipt_number':'RV-26-001','received_date':'2026-12-15','amount_fils':105000,'method':'cash'};
     for(final design in DocumentDesign.presets){
       final fixtures={
         'quote':await buildQuotationPdf(q,design:design),
         'invoice':await buildInvoicePdf(inv,design:design),
         'tax':await buildInvoicePdf(tax,design:design),
         'lpo':await buildSupplierLpoPdf(order,design:design),
+        'letterhead':await buildQuotationPdf(q,design:design,assets:bannerAssets),
+        'receipt':await buildReceiptVoucher(receipt,[{'invoice_number':'INV-26-001','amount_fils':100000}],design:design),
+        'statement':await buildOutstandingStatementPdf(q['company_snapshot'] as Map,q['customer_snapshot'] as Map,'Synthetic Project','2026-12-15',[{'invoice_number':'INV-26-001','project':'Synthetic Project','invoice_fils':105000,'received_fils':50000,'balance_fils':55000}],design:design),
       };
       for(final entry in fixtures.entries){
         expect(String.fromCharCodes(entry.value.take(5)),'%PDF-');
