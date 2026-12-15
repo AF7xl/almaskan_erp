@@ -47,8 +47,8 @@ begin
    perform erp_private.record_saas_paid_month(gen_random_uuid(),1,'synthetic-unmanaged',39900,date '2027-02-28');
    raise exception 'Accepted unmanaged tenant';
  exception when invalid_parameter_value then null; end;
- if erp_private.record_saas_paid_month(renewal,a,renewal_ref,39900,date '2027-02-28')<>date '2027-03-28'
-   or erp_private.saas_subscription_state(a,date '2027-02-28')<>'active'
+ if erp_private.record_saas_paid_month(renewal,a,renewal_ref,39900,date '2027-02-28')<>date '2027-03-28' then raise exception 'Renewal end mismatch'; end if;
+ if erp_private.saas_subscription_state(a,date '2027-02-28')<>'active'
    or erp_private.saas_subscription_state(a,date '2027-03-28')<>'expired'
    or (select count(*) from erp_private.saas_subscription_periods)<>2 then raise exception 'Renewal mismatch'; end if;
  raise notice 'M22_SUBSCRIPTION_LEDGER_REPLAY_ISOLATION_PASS';
