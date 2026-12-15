@@ -20,6 +20,14 @@ List<LpoRow> visibleLpoOrders(List<LpoRow> orders,String direction,{bool history
       (!superseded.contains(r['id'])&&r['status']=='recorded'))).toList();
 }
 
+/// Supplier references stay constant across revisions. Match history belongs to
+/// the order family, not only its latest immutable row.
+List<LpoRow> supplierOrderMatches(LpoRow order,List<LpoRow> orders,List<LpoRow> matches){
+  if(order['direction']!='issued')return [];
+  final ids=orders.where((r)=>r['direction']=='issued'&&r['company_id']==order['company_id']&&r['project_id']==order['project_id']&&r['reference']==order['reference']).map((r)=>r['id']).toSet();
+  return matches.where((m)=>ids.contains(m['lpo_id'])).toList();
+}
+
 String _newLpoId() {
   final r = Random.secure();
   final b = List<int>.generate(16, (_) => r.nextInt(256));
@@ -143,7 +151,7 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
 
   Future<void> matchExpense(LpoRow order) async {
     if(busy||!ready)return;
-    final existing=expenseMatches.where((m)=>m['lpo_id']==order['id']).toList();
+    final existing=supplierOrderMatches(order,orders,expenseMatches);
     if(existing.any((m)=>!matchCurrent(m))){
       setState(()=>message='An expense linked to this order has changed. Review the original records before making additional matches.');
       return;
@@ -249,14 +257,14 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
             Text('Net AED ${quoteMoney(row['net_fils'] as int)} · VAT AED ${quoteMoney(row['vat_fils'] as int)}'),
             Text('Total AED ${quoteMoney((row['net_fils'] as int) + (row['vat_fils'] as int))}'),
             Text(superseded.contains(row['id']) ? 'Superseded' : row['status'] == 'cancelled' ? 'Cancelled' : 'Recorded'),
-            for(final m in expenseMatches.where((m)=>m['lpo_id']==row['id']))
+            for(final m in supplierOrderMatches(row,orders,expenseMatches).where((m)=>!showHistory||m['lpo_id']==row['id']))
               Text('Expense match: AED ${quoteMoney(m['matched_net_fils'] as int)} net · ${matchCurrent(m)?'Recorded version verified':'Changed — review required'}'),
             if (!superseded.contains(row['id']) && row['status'] == 'recorded')
               Wrap(spacing: 8, runSpacing: 8, children: [
                 OutlinedButton(onPressed: busy || !ready ? null : () => edit(row), child: const Text('Revise')),
                 if(row['direction']=='issued') ...[
                   OutlinedButton.icon(onPressed:busy||!ready?null:()=>exportOrder(row),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export LPO PDF')),
-                  OutlinedButton.icon(onPressed:busy||!ready?null:()=>matchExpense(row),icon:const Icon(Icons.link),label:const Text('Match expense')),
+                  OutlinedButton.icon(onPressed:busy||!ready||supplierOrderMatches(row,orders,expenseMatches).fold<int>(0,(s,m)=>s+(m['matched_net_fils'] as int))>=(row['net_fils'] as int)?null:()=>matchExpense(row),icon:const Icon(Icons.link),label:const Text('Match expense')),
                 ],
                 TextButton(onPressed: busy || !ready ? null : () => cancel(row), child: const Text('Cancel order')),
               ]),
