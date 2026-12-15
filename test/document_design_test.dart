@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:almaskan_erp/document_designer_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/commercial_document_format.dart';
 import 'package:almaskan_erp/document_design.dart';
@@ -19,6 +21,19 @@ void main(){
     'subtotal_fils':500000,'net_fils':500000,'vat_fils':25000,'total_fils':525000,
     'notes':'Synthetic note','terms':'Payment within 30 days',
   };
+  test('letterhead header is bounded before decoding',(){
+    Uint8List pngHeader(int w,int h){
+      final bytes=Uint8List(33);
+      bytes.setRange(0,8,[137,80,78,71,13,10,26,10]);
+      final d=ByteData.sublistView(bytes);
+      d.setUint32(8,13);bytes.setRange(12,16,'IHDR'.codeUnits);
+      d.setUint32(16,w);d.setUint32(20,h);return bytes;
+    }
+    expect(validLetterheadPreview(pngHeader(1200,200)),isTrue);
+    expect(validLetterheadPreview(pngHeader(1200,1200)),isFalse);
+    expect(validLetterheadPreview(pngHeader(30000,10000)),isFalse);
+    expect(validLetterheadPreview(Uint8List(0)),isFalse);
+  });
   test('unknown and invalid snapshots use original design',(){
     expect(DocumentDesign.fromSnapshot(null),same(DocumentDesign.classic));
     expect(DocumentDesign.fromSnapshot({'version':2}),same(DocumentDesign.classic));
