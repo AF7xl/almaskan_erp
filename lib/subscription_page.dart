@@ -21,7 +21,7 @@ class SubscriptionPage extends StatelessWidget {
       _ => 'Subscription unavailable',
     };
     final date = DateTime.tryParse(status['access_ends_before']?.toString() ?? '');
-    final lastDay = date == null ? null : date.subtract(const Duration(days: 1));
+    final lastDay = date?.subtract(const Duration(days: 1));
     final label = lastDay == null ? null :
       '${lastDay.day.toString().padLeft(2, '0')}/${lastDay.month.toString().padLeft(2, '0')}/${lastDay.year}';
     return Scaffold(
