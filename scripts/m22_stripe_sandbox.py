@@ -4,6 +4,7 @@ Use a dedicated Stripe test account/customer/price. The local SQLite inbox
 contains synthetic identifiers only. It is not a production payment ledger.
 """
 import argparse
+from contextlib import closing
 import json
 import os
 import re
@@ -183,9 +184,32 @@ def checkout(stripe,customer,price,request):
         raise ValueError("Unexpected Checkout response")
     return url
 
+def refund_test(stripe,invoice,customer,subscription,price,request):
+    evidence=invoice_evidence(invoice,customer,subscription,price)
+    intent_id=identifier(invoice.get("payment_intent"),"pi_")
+    intent=stripe.PaymentIntent.retrieve(intent_id)
+    if (intent.get("id")!=intent_id or intent.get("livemode") is not False
+        or intent.get("customer")!=customer or intent.get("status")!="succeeded"
+        or intent.get("currency")!="aed" or intent.get("amount_received")!=AMOUNT):
+        raise ValueError("Payment intent mismatch")
+    charge_id=identifier(intent.get("latest_charge"),"ch_")
+    charge=stripe.Charge.retrieve(charge_id)
+    if (charge.get("id")!=charge_id or charge.get("livemode") is not False
+        or charge.get("customer")!=customer or charge.get("payment_intent")!=intent_id
+        or charge.get("paid") is not True or charge.get("captured") is not True
+        or charge.get("currency")!="aed" or charge.get("amount_captured")!=AMOUNT
+        or type(charge.get("amount_refunded")) is not int or charge["amount_refunded"]!=0):
+        raise ValueError("Refund requires unrefunded matching sandbox charge; review retries in dashboard")
+    result=stripe.Refund.create(payment_intent=intent_id,amount=AMOUNT,
+        idempotency_key="erp-sandbox-refund-"+request)
+    if result.get("amount")!=AMOUNT or result.get("currency")!="aed" or result.get("payment_intent")!=intent_id:
+        raise ValueError("Unexpected refund response")
+    return {"invoice":evidence["invoice"],"refund":identifier(result.get("id"),"re_"),
+        "status":result.get("status")}
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["checkout","listen","cancel-at-period-end","refund-review"])
+    parser.add_argument("action",choices=["checkout","listen","cancel-at-period-end","refund-review","refund-test"])
     parser.add_argument("--request")
     parser.add_argument("--invoice")
     args=parser.parse_args()
@@ -206,10 +230,14 @@ def main():
             raise ValueError("Cancellation not confirmed")
         print("SANDBOX_CANCELLATION_SCHEDULED")
         return
-    if args.action=="refund-review":
+    if args.action in ("refund-review","refund-test"):
         invoice=stripe.Invoice.retrieve(identifier(args.invoice,"in_"))
-        print(json.dumps(invoice_evidence(invoice,customer,subscription,price)))
-        print("REVIEW ONLY: no refund issued")
+        evidence=invoice_evidence(invoice,customer,subscription,price)
+        if args.action=="refund-review":
+            print(json.dumps(evidence))
+            print("REVIEW ONLY: no refund issued")
+            return
+        print(json.dumps(refund_test(stripe,invoice,customer,subscription,price,request_key(args.request))))
         return
     secret=os.environ.get("STRIPE_TEST_WEBHOOK_SECRET","")
     if not secret.startswith("whsec_"):
@@ -239,9 +267,8 @@ def main():
                 self.send_error(400,"Invalid sandbox webhook")
                 return
             try:
-                with open_inbox(path) as conn:
+                with closing(open_inbox(path)) as conn:
                     handle_event(stripe,conn,event,customer,subscription,price)
-                    conn.close()
             except Exception:
                 self.send_error(503,"Sandbox evidence requires retry or review")
                 return
