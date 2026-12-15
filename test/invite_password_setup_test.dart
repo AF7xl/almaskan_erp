@@ -29,8 +29,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(saves, ['synthetic-password-123']);
     expect(find.textContaining('administrator must activate'), findsOneWidget);
+    await tester.ensureVisible(find.text('Check company activation'));
     await tester.tap(find.text('Check company activation'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Sign out'));
     await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
     expect(refreshes, 1);
     expect(signOuts, 1);
   });
