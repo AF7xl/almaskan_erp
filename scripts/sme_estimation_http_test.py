@@ -184,6 +184,20 @@ deny(lambda: request("/rest/v1/erp_project_lpos?id=eq."+lid,method="PATCH",data=
 assert not get("erp_invoices","project_id=eq."+pid,a)
 assert get("erp_quotes","id=eq."+qid,a)[0]["net_fils"]==525000
 print("M20_SIMPLE_LPO_REGISTER_HTTP_PASS")
+# Test receipt and invoice design capture after the existing no-billing check.
+add("erp_document_designs",{"company_id":1,"kind":"invoice","preset":"corporate","accent":2316619,"revision":1},a)
+draft=add("erp_invoices",{"company_id":1,"project_id":pid,"quote_id":qid,"kind":"invoice","billing_mode":"full","subject":"CI design invoice"},a)
+assert not get("erp_document_design_snapshots","document_id=eq."+draft["id"],a)
+invoice=request("/rest/v1/erp_invoices?id=eq."+draft["id"],method="PATCH",data={"status":"issued"},token=a)[0]
+assert get("erp_document_design_snapshots","document_id=eq."+invoice["id"],a)[0]["design"]=={"version":1,"preset":"corporate","accent":2316619}
+assert invoice["net_fils"]==525000
+add("erp_document_designs",{"company_id":1,"kind":"receipt","preset":"minimal","accent":3355443,"revision":1},a)
+receipt=add("erp_receipts",{"company_id":1,"customer_id":customer["id"],"received_date":"2026-12-15","amount_fils":10000,"method":"cash"},a)
+assert get("erp_document_design_snapshots","document_id=eq."+receipt["id"],a)[0]["design"]=={"version":1,"preset":"minimal","accent":3355443}
+assert not get("erp_document_design_snapshots","document_id=eq."+receipt["id"],b)
+assert receipt["amount_fils"]==10000
+print("M20A_INVOICE_RECEIPT_DESIGN_PASS")
+
 
 # Company-wide reusable cost templates; estimates copy, not reference, rates.
 tid=str(uuid.uuid4())
