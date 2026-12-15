@@ -38,7 +38,8 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   final selectedInvoices=<String>{};
   DateTimeRange? dates;
   void setup(){
-    future=widget.loader(widget.companyId);
+    // Load invoice history only when the outgoing tab is opened.
+    future=Future.value(<Map<String,dynamic>>[]);
     connection=WafeqSandboxController(companyId:widget.companyId,call:widget.connectionCall);
     connection.refresh();
   }
@@ -49,7 +50,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     super.didUpdateWidget(oldWidget);
     if(oldWidget.companyId!=widget.companyId||oldWidget.connectionCall!=widget.connectionCall){
       connection.dispose();tab=0;invoicePage=0;search.clear();filter='all';dates=null;selectedInvoices.clear();setup();
-    }else if(oldWidget.loader!=widget.loader){invoicePage=0;selectedInvoices.clear();future=widget.loader(widget.companyId);}
+    }else if(oldWidget.loader!=widget.loader){invoicePage=0;selectedInvoices.clear();future=tab==2?widget.loader(widget.companyId):Future.value(<Map<String,dynamic>>[]);}
   }
   @override
   void dispose(){search.dispose();connection.dispose();super.dispose();}
