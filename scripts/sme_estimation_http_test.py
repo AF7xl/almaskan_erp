@@ -330,6 +330,39 @@ deny(lambda:rpc("erp_save_cost_template",tpl,a))
 assert not get("erp_cost_templates","id=eq."+tid,a)
 assert not get("erp_project_estimates","id=eq."+eid,a)
 request("/rest/v1/erp_members?user_id=eq."+a_id,method="PATCH",data={"active":True},admin=True)
+# M18: active session can access core ERP, but the same signed token
+# must lose access immediately after its session is revoked.
+assert get("erp_members","user_id=eq."+a_id,a)
+assert get("erp_company_access","company_id=eq.1",a)
+assert get("erp_customers","id=eq."+customer["id"],a)
+assert get("erp_quotes","id=eq."+qid,a)
+assert header_request("authenticated/erp-company-assets/"+header_path,a)==banner
 request("/auth/v1/logout?scope=local",token=a)
 deny(lambda: rpc("erp_convert_project_estimate",conv,a))
+def no_rows_or_denied(table,query):
+    try:
+        assert not get(table,query,a),table
+    except ApiError as exc:
+        assert exc.status in (401,403),exc
+for table,query in [
+    ("erp_members","user_id=eq."+a_id),
+    ("erp_company_access","company_id=eq.1"),
+    ("erp_company","id=eq.1"),
+    ("erp_customers","id=eq."+customer["id"]),
+    ("erp_projects","id=eq."+pid),
+    ("erp_quotes","id=eq."+qid),
+    ("erp_invoices","company_id=eq.1"),
+    ("erp_expenses","company_id=eq.1"),
+    ("erp_invoice_balances","company_id=eq.1"),
+    ("erp_receipt_balances","company_id=eq.1"),
+    ("erp_document_designs","company_id=eq.1"),
+]:
+    no_rows_or_denied(table,query)
+deny(lambda:add("erp_customers",{"company_id":1,"name":"Revoked session write"},a))
+deny(lambda:header_request("authenticated/erp-company-assets/"+header_path,a),(400,401,403,404))
+deny(lambda:header_request("erp-company-assets/1/letterhead/"+str(uuid.uuid4())+".png",a,"POST",banner),(400,401,403,404))
+deny(lambda:header_request("erp-project-files/1/"+pid+"/"+str(uuid.uuid4())+"_m18.png",a,"POST",banner),(400,401,403,404))
+assert get("erp_company","id=eq.2",b)
+assert not get("erp_company","id=eq.1",b)
+print("M18_REVOKED_SESSION_ERP_HTTP_PASS")
 print("M19_ESTIMATION_AND_QUOTE_CONVERSION_HTTP_PASS")
