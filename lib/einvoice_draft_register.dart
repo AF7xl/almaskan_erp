@@ -78,7 +78,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
       const SizedBox(height:8),
       ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('Technical details'),children:[SelectableText('Evidence fingerprint: ${text(row['content_sha256'])}')]),
       const SizedBox(height:8),
-      const Text('Historical evidence only. Not approved, not ASP validated, and sending disabled.'),
+      const Text('Saved review only. Approval and sending are not available.'),
       if(row['source_state']=='version_matches'&&row['id'] is String)...[
         const SizedBox(height:12),
         _LocalDraftPreflight(companyId:widget.companyId,draftId:row['id'] as String,call:widget.recheck),
@@ -92,7 +92,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
   Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Text('Outgoing e-invoice draft register',style:Theme.of(context).textTheme.titleLarge),
     const SizedBox(height:6),
-    const Text('Saved immutable draft history for the selected company. Latest 50 drafts. No production submission or approval.'),
+    const Text('Your latest 50 saved drafts. No invoices have been sent from this register.'),
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
       SizedBox(width:280,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Search invoice or customer',prefixIcon:Icon(Icons.search)))),
@@ -146,7 +146,7 @@ class _LocalDraftPreflightState extends State<_LocalDraftPreflight>{
     String result;
     try{
       final r=await widget.call(widget.companyId,widget.draftId);
-      result=r['send_enabled']!=false?'Unverified response — blocked.':r['status']=='local_evidence_matches'?'Local evidence matches. External identity, tax and history review still required.':'Local recheck blocked: ${r['reason']??'unknown reason'}. Rebuild and review.';
+      result=r['send_enabled']!=false?'Unverified response — blocked.':r['status']=='local_evidence_matches'?'Saved invoice matches the draft. Business, tax and billing checks are still required.':'Local recheck blocked: ${r['reason']??'unknown reason'}. Rebuild and review.';
     }catch(_){result='Local recheck unavailable. Retry before continuing.';}
     if(mounted)setState((){message=result;busy=false;});
   }
