@@ -75,7 +75,7 @@ Future<Uint8List> buildSupplierLpoPdf(Map<String,dynamic> order,{DocumentAssets 
   final normal=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Regular.ttf'));
   final bold=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Bold.ttf'));
   final pdf=pw.Document(theme:pw.ThemeData.withFont(base:normal,bold:bold));
-  final logoOnly=DocumentAssets(logo:assets.logo);
+  final logoOnly=DocumentAssets(logo:assets.logo,letterhead:assets.letterhead);
   pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.fromLTRB(24,34,24,25),maxPages:100,
     header:(c)=>c.pageNumber==1?commercialHeader(doc,logoOnly):pw.SizedBox(),
     footer:(c)=>pw.Column(children:[pw.Divider(color:PdfColors.grey600),pw.Text('Page ${c.pageNumber} of ${c.pagesCount}',style:const pw.TextStyle(fontSize:8))]),
