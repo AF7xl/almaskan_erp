@@ -34,13 +34,17 @@ class _InvitePasswordSetupState extends State<InvitePasswordSetup> {
     setState(() { _busy = true; _message = null; });
     try {
       await widget.save(_password.text);
-      if (mounted) setState(() {
-        _message = 'Password saved. Your company administrator must activate your access.';
-      });
+      if (mounted) {
+        setState(() {
+          _message = 'Password saved. Your company administrator must activate your access.';
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() {
-        _message = 'Unable to save password. Check the requirements or request a new invitation.';
-      });
+      if (mounted) {
+        setState(() {
+          _message = 'Unable to save password. Check the requirements or request a new invitation.';
+        });
+      }
     } finally {
       if (mounted) {
         _password.clear();
