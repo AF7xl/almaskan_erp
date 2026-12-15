@@ -37,7 +37,7 @@ class SupplierLpoDocument extends CommercialDocument{
       'lines':[for(var i=0;i<items.length;i++) {
         ...items[i],'line_no':i+1,'gross_fils':items[i]['amount_fils'],
       }],
-      'notes':'Local purchase order - not a tax invoice.',
+      'notes':'',
     };
   }
   @override
