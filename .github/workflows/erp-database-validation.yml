@@ -21,6 +21,7 @@ on:
       - 'scripts/sme_estimation_http_test.py'
       - 'scripts/m21_controlled_onboarding_candidate.sql'
       - 'scripts/m21_onboarding_http_test.py'
+      - 'scripts/m21_team_lifecycle_candidate.sql'
       - '.github/workflows/erp-database-validation.yml'
   workflow_dispatch:
 concurrency:
@@ -65,8 +66,8 @@ jobs:
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m18_project_quarantine_candidate.sql
       - name: Test quarantine upload boundary and clean promotion fixture
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m18_project_quarantine_http_test.py
-      - name: Stage controlled customer onboarding in disposable database
-        run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m21_controlled_onboarding_candidate.sql
+      - name: Stage controlled team lifecycle in disposable database
+        run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m21_team_lifecycle_candidate.sql
       - name: Verify atomic onboarding, replay and tenant isolation
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m21_onboarding_http_test.py
       - name: Stop local test stack
