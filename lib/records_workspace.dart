@@ -10,6 +10,7 @@ import 'report_workspace.dart';
 import 'report_export.dart';
 import 'quote_math.dart';
 import 'estimation_workspace.dart';
+import 'lpo_workspace.dart';
 import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'record_actions.dart';
@@ -20,7 +21,7 @@ const projectStatuses = <String,String>{
   'enquiry':'Enquiry','ongoing':'Ongoing','on_hold':'On hold','completed':'Completed','cancelled':'Cancelled',
 };
 const smeModulesEnabled = bool.fromEnvironment('ERP_SME_MODULES');
-const projectTabs = ['Overview',if(smeModulesEnabled)'Estimation & BOQ','Quotations','Variations','Invoices','Tax invoices','Payments','Material expenses','Drawings & documents'];
+const projectTabs = ['Overview',if(smeModulesEnabled)'Estimation & BOQ','Quotations',if(smeModulesEnabled)'LPOs','Variations','Invoices','Tax invoices','Payments','Material expenses','Drawings & documents'];
 
 String newRecordId() {
   final r=Random.secure();
@@ -348,6 +349,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       const SizedBox(height:18),
       if(project)...[
         if(activeTab=='Drawings & documents') PrivateFilesPanel(key:ValueKey(id),companyId:companyId,projectId:id)
+        else if(activeTab=='LPOs') LpoWorkspace(key:ValueKey('$companyId-$id-lpo'),companyId:companyId,projectId:id,projectLabel:'${row['project_number']} · ${row['name']}',customerLabel:customerName(row['customer_id']),legacyReference:row['lpo_number']?.toString()??'')
         else if(activeTab=='Estimation & BOQ') EstimationWorkspace(key:ValueKey('$companyId-$id-estimate'),companyId:companyId,projectId:id,projectLabel:'${row['project_number']} · ${row['name']}')
         else if(activeTab=='Quotations'||activeTab=='Variations') QuotationsWorkspace(key:ValueKey('$id-$activeTab'),companyId:companyId,projectId:id,kind:activeTab=='Quotations'?'quotation':'variation',projectLabel:'${row['project_number']} · ${row['name']}',customerLabel:customerName(row['customer_id']))
         else if(activeTab=='Invoices'||activeTab=='Tax invoices') InvoicesWorkspace(key:ValueKey('$id-$activeTab'),companyId:companyId,projectId:id,kind:activeTab=='Invoices'?'invoice':'tax_invoice',projectLabel:'${row['project_number']} · ${row['name']}',customerLabel:customerName(row['customer_id']))
