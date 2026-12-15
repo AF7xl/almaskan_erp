@@ -33,6 +33,34 @@ void main(){
     final row=example()..['lines']=[null,42]..['customer_snapshot']='invalid'..['net_fils']=1.5;
     expect(EInvoiceReadiness(row).gaps,isNotEmpty);
   });
+  testWidgets('outgoing register searches beyond 100 invoices and bounds the displayed page',(tester) async{
+    tester.view.physicalSize=const Size(1400,1000);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final records=[for(var i=0;i<125;i++){...example(),'id':'large-$i','invoice_number':'LARGE-$i'}];
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
+      companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'not_connected'},loader:(id) async=>records,
+    )))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('erp-einvoice-number-large-0')),findsOneWidget);
+    expect(find.byKey(const ValueKey('erp-einvoice-number-large-50')),findsNothing);
+    expect(find.text('Page 1 of 3'),findsOneWidget);
+    await tester.ensureVisible(find.text('Next page'));
+    await tester.tap(find.text('Next page'));
+    await tester.pumpAndSettle();
+    expect(find.text('Page 2 of 3'),findsOneWidget);
+    expect(find.byKey(const ValueKey('erp-einvoice-number-large-50')),findsOneWidget);
+    await tester.ensureVisible(find.byType(TextField).first);
+    await tester.enterText(find.byType(TextField).first,'LARGE-124');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('erp-einvoice-number-large-124')),findsOneWidget);
+    expect(find.text('Page 2 of 3'),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('readiness screen filters unexpected foreign company rows and has no submit control',(tester) async{
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(
       companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'not_connected'},loader:(id) async=>[example(),{...example(),'id':'foreign','company_id':2,'invoice_number':'FOREIGN-ONLY'}],
