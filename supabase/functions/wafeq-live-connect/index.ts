@@ -1,4 +1,4 @@
-import {scopesForMode,validLiveKey,expectedTin,readLiveAuthorization,allowedScopedRpc} from "./live_identity.mjs";
+import {scopesForMode,validLiveKey,expectedTin,readLiveAuthorization,allowedScopedRpc,boundedProviderJson} from "./live_identity.mjs";
 import {compareRegisteredSeller,readReachability,checkLocalArchive} from "./live_preflight.mjs";
 import {createLiveWorkflow} from "./live_workflow.mjs";
 import {createCreditWorkflow} from "./credit_workflow.mjs";
@@ -65,7 +65,7 @@ async function stillAuthorized(req:Request,user:string,company:number,row:any,id
 async function registeredSeller(row:any,identity:any){
   const response=await fetch("https://api.wafeq.com/ae/v1/settings/profile",{method:"GET",redirect:"error",signal:AbortSignal.timeout(10000),headers:providerHeaders(row)});
   if(response.status!==200){await response.body?.cancel();return "unconfirmed";}
-  return compareRegisteredSeller(await response.json(),identity.company,identity.profile);
+  return compareRegisteredSeller(await boundedProviderJson(response),identity.company,identity.profile);
 }
 const validUuid=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
 async function checkDraft(req:Request,user:string,company:number,row:any,draftId:unknown){
@@ -94,7 +94,7 @@ async function checkDraft(req:Request,user:string,company:number,row:any,draftId
   // Only the buyer's electronic address is looked up, never the invoice.
   const r=await fetch("https://api.wafeq.com/ae/v1/recipients/"+encodeURIComponent(local.participant)+"/reachability",{method:"GET",redirect:"error",signal:AbortSignal.timeout(10000),headers:providerHeaders(row)});
   let buyer="unknown";
-  if(r.status===200)buyer=readReachability(await r.json(),local.participant);
+  if(r.status===200)buyer=readReachability(await boundedProviderJson(r),local.participant);
   else await r.body?.cancel();
   if(!await recheck()||!await stillAuthorized(req,user,company,row,identity))return stop("local_evidence_changed");
   if(buyer!=="reachable")return stop(buyer==="not_reachable"?"buyer_not_reachable":"buyer_lookup_unconfirmed",{seller_status:seller,buyer_status:buyer});
@@ -117,7 +117,7 @@ async function handleIncomingCallback(q:URLSearchParams,hash:string){
   if(q.has("error")||codes.length!==1||!codes[0]||codes[0].length>4096||!await activeAccess(row.initiator,row.company_id)||await companyTin(row.company_id)!==row.expected_tin){await finish(null);return page("Inbound authorization declined or identity changed.",400);}
   const r=await fetch(TOKEN,{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:new URLSearchParams({grant_type:"authorization_code",client_id:clientId,client_secret:clientSecret,code:codes[0],redirect_uri:callback,code_verifier:row.pkce_verifier})});
   if(!r.ok){await r.body?.cancel();await finish(null);return page("Inbound authorization failed. Review Wafeq.",400);}
-  const verified=readLiveAuthorization(await r.json(),row);
+  const verified=readLiveAuthorization(await boundedProviderJson(r),row);
   if(!verified||!await activeAccess(row.initiator,row.company_id)||await companyTin(row.company_id)!==row.expected_tin){await finish(null);return page("Inbound permissions or identity did not match.",400);}
   return await finish(verified)===true?page("Inbound grant recorded. Return to ERP and refresh. Automatic retrieval remains disabled."):page("Inbound grant could not be recorded. Review Wafeq.",400);
  }catch{try{await finish(null);}catch{/* no provider data logged */}return page("Inbound authorization unavailable.",503);}
@@ -138,7 +138,7 @@ async function handleCallback(req:Request){
     if(q.has("error")||codes.length!==1||!codes[0]||codes[0].length>4096||!await activeAccess(row.initiator,row.company_id)||await companyTin(row.company_id)!==row.expected_tin){await fail();return page("Authorization declined, expired or company identity changed.",400);}
     const r=await fetch(TOKEN,{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:new URLSearchParams({grant_type:"authorization_code",client_id:clientId,client_secret:clientSecret,code:codes[0],redirect_uri:callback,code_verifier:row.pkce_verifier})});
     if(!r.ok){await r.body?.cancel();await fail();return page("Live authorization failed. Review your Wafeq portal.",400);}
-    const verified=readLiveAuthorization(await r.json(),row);
+    const verified=readLiveAuthorization(await boundedProviderJson(r),row);
     if(!verified||!await activeAccess(row.initiator,row.company_id)||await companyTin(row.company_id)!==row.expected_tin){await fail();return page("Live taxpayer identity or permissions did not match. Review the grant in Wafeq.",400);}
     const saved=await finish({status:"authorized",...verified,approved_scopes:scopesForMode(row.requested_mode)});
     return saved.length===1?page("Live authorization recorded. Return to ERP and refresh. Sending is disabled."):page("Authorization expired. Review your Wafeq grant.",400);
