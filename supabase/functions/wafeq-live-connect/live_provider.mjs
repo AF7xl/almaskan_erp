@@ -2,7 +2,7 @@
 // A separately authorized write grant and independently evaluated release
 // gate are required. Never omit the taxpayer or grant headers.
 import {bodyHash,originalKey} from "./live_submission_machine.mjs";
-import {validLiveKey} from "./live_identity.mjs";
+import {validLiveKey,boundedProviderJson} from "./live_identity.mjs";
 const root="https://api.wafeq.com/ae/v1";
 const obj=v=>v!==null&&typeof v==="object"&&!Array.isArray(v)?v:null;
 const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -53,8 +53,7 @@ export function createLiveProvider({key,fetcher=fetch,resolveGrant,releaseGate})
    try{
      const r=await fetcher(root+path,{method,headers,redirect:"error",signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body})});
      if(![200,202].includes(r.status)){await r.body?.cancel();return {http:r.status,body:null};}
-     const raw=await r.text();if(raw.length>262144)return {http:0,body:null};
-     return {http:r.status,body:JSON.parse(raw)};
+     return {http:r.status,body:await boundedProviderJson(r)};
    }catch{return {http:0,body:null};}
  }
  return {
