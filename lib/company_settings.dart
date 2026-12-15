@@ -7,6 +7,7 @@ import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'document_defaults.dart';
 import 'managed_wording.dart';
+import 'document_designer_panel.dart';
 import 'business_profile_fields.dart';
 
 const profileFields = <String,String>{
@@ -37,7 +38,7 @@ String numberPreview(String kind,int year,int number) =>
 
 typedef ProfileLoader=Future<Map<String,dynamic>> Function(int companyId);
 typedef SequenceLoader=Future<List<Map<String,dynamic>>> Function(int companyId,int year);
-const settingsSections=['Company profile','Document numbering','Services & rates','Branding'];
+const settingsSections=['Company profile','Document numbering','Services & rates','Branding','Document designer'];
 
 class CompanySettings extends StatefulWidget {
   const CompanySettings({super.key,required this.companyId,required this.onSaved,this.profileLoader,this.sequenceLoader});
@@ -278,6 +279,7 @@ class _CompanySettingsState extends State<CompanySettings> {
       if(section=='Company profile')profile()
       else if(section=='Document numbering')numbering()
       else if(section=='Services & rates')servicesAndDefaults()
+      else if(section=='Document designer')DocumentDesignerPanel(key:ValueKey(widget.companyId),companyId:widget.companyId)
       else PrivateFilesPanel(key:ValueKey(widget.companyId),companyId:widget.companyId),
     ]);
   }
