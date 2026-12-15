@@ -11,6 +11,37 @@ void main(){
     expect(pdfFilename('CON'),isNull);
     expect(pdfFilename('bad:name'),isNull);
   });
+  test('document filenames preserve the official number and add a safe project name',(){
+    expect(documentPdfFilename('QTN-26-02','Villa project'),'QTN-26-02-VILLA PROJECT.pdf');
+    expect(documentPdfFilename('INV-26-03','Villa project'),'INV-26-03-VILLA PROJECT.pdf');
+    expect(documentPdfFilename('TAX-26-01','Villa project'),'TAX-26-01-VILLA PROJECT.pdf');
+    expect(documentPdfFilename('LPO-2026-0001','Villa project'),'LPO-2026-0001-VILLA PROJECT.pdf');
+    expect(documentPdfFilename('SOA-2026-12-15','Customer LLC'),'SOA-2026-12-15-CUSTOMER LLC.pdf');
+    expect(documentPdfFilename('QTN-26-02.pdf','Floor 1 / Villa: A'),'QTN-26-02-FLOOR 1 _ VILLA_ A.pdf');
+    expect(documentPdfFilename('QTN-26-02',null),'QTN-26-02.pdf');
+    final long=documentPdfFilename('QTN-26-02',List.filled(200,'A').join());
+    expect(long.startsWith('QTN-26-02-'),isTrue);
+    expect(long.length,lessThanOrEqualTo(184));
+    expect(pdfFilename(long),long);
+  });
+  test('snapshot label prefers project, then customer, including credit note snapshots',(){
+    const row={'project_snapshot':{'name':'Villa'},'customer_snapshot':{'name':'ABC'}};
+    expect(documentSnapshotLabel(row),'Villa');
+    expect(documentSnapshotLabel({'invoice_snapshot':row}),'Villa');
+    expect(documentSnapshotLabel({'customer_snapshot':{'name':'ABC'}}),'ABC');
+    expect(documentSnapshotLabel({}),'');
+  });
+  testWidgets('Save As shows contextual default and accepts editing',(tester) async{
+    String? name;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(context)=>TextButton(
+      onPressed:()=>showPdfExport(context,documentPdfFilename('QTN-26-02','Villa project'),Uint8List(1),folderPicker:true,saver:(n,b) async{name=n;return n;}),
+      child:const Text('Export'),
+    )))));
+    await tester.tap(find.text('Export'));await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,'QTN-26-02-VILLA PROJECT.pdf');
+    await tester.tap(find.text('Save As'));await tester.pumpAndSettle();
+    expect(name,'QTN-26-02-VILLA PROJECT.pdf');
+  });
   testWidgets('successful save displays confirmation with actual filename',(tester) async{
     String? name;
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(context)=>TextButton(
