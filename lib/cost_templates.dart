@@ -132,7 +132,7 @@ class _TemplateLibraryState extends State<_TemplateLibrary>{
       final result=await loadCompanyCostTemplates(widget.companyId);
       if(mounted)setState((){rows=result;loading=false;});
     }catch(_){
-      if(mounted)setState((){rows=[];loading=false;error='Cost templates unavailable. Refresh after the database is ready.';});
+      if(mounted)setState((){rows=[];loading=false;error='Could not load cost templates. Refresh to try again.';});
     }
   }
   Future<void> edit([CostTemplate? row]) async{
