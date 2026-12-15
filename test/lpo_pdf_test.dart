@@ -22,6 +22,7 @@ void main(){
   test('commercial layout uses LPO identity and retains historical amounts',(){
     final doc=SupplierLpoDocument({...order(),'project_name':'Test project'});
     expect(doc.title,'Local Purchase Order');
+    expect(doc.row['notes'],'');
     expect(doc.numberLabel,'# LPO-2026-0001');
     expect(doc.date,'15 Dec 2026');
     expect(doc.meta, [('LPO Date','15 Dec 2026'),('Revision','1'),('Project','Test project')]);
