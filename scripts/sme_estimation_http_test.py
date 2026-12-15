@@ -119,6 +119,33 @@ assert q["status"]=="draft" and q["net_fils"]==525000 and q["section_headers"]==
 assert "material" not in q["lines"][0] and "labour" not in q["lines"][0]
 assert get("erp_estimate_quote_links","estimate_id=eq."+rev["id"],a)[0]["quote_id"]==qid
 assert not get("erp_estimate_quote_links","estimate_id=eq."+rev["id"],b)
+# LPOs are informational orders, not billing events.
+request("/rest/v1/erp_quotes?id=eq."+qid,method="PATCH",data={"status":"issued"},token=a)
+request("/rest/v1/erp_quotes?id=eq."+qid,method="PATCH",data={"status":"approved"},token=a)
+lid=str(uuid.uuid4())
+lpo={"p_company":1,"p_project":pid,"p_id":lid,"p_previous":None,"p_direction":"received","p_quote":qid,"p_reference":"CI-CUSTOMER-001","p_date":"2026-12-15","p_counterparty":"","p_description":"Approved ceiling works","p_net":525000,"p_vat":26250,"p_cancel":False}
+received=rpc("erp_save_simple_lpo",lpo,a)
+assert received["id"]==lid and received["counterparty"]=="CI SME customer" and received["revision"]==1
+assert rpc("erp_save_simple_lpo",lpo,a)==received
+deny(lambda: rpc("erp_save_simple_lpo",lpo,b))
+deny(lambda: rpc("erp_save_simple_lpo",lpo,admin=True),(401,403,404))
+deny(lambda: rpc("erp_save_simple_lpo",{**lpo,"p_id":str(uuid.uuid4())},a),(400,))
+deny(lambda: rpc("erp_save_simple_lpo",{**lpo,"p_id":str(uuid.uuid4()),"p_reference":"CI-CUSTOMER-002","p_net":525001},a),(400,))
+deny(lambda: rpc("erp_save_simple_lpo",{**lpo,"p_project":second["id"],"p_id":str(uuid.uuid4())},a))
+revised=rpc("erp_save_simple_lpo",{**lpo,"p_id":str(uuid.uuid4()),"p_previous":lid,"p_description":"Updated scope reference"},a)
+assert revised["revision"]==2
+supplier={**lpo,"p_id":str(uuid.uuid4()),"p_direction":"issued","p_quote":None,"p_reference":"","p_counterparty":"CI Supplier","p_description":"Supply materials","p_net":10000,"p_vat":500}
+issued=rpc("erp_save_simple_lpo",supplier,a)
+assert issued["reference"]=="LPO-2026-0001"
+assert rpc("erp_save_simple_lpo",supplier,a)==issued
+assert rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4())},a)["reference"]=="LPO-2026-0002"
+cancelled=rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_previous":issued["id"],"p_reference":issued["reference"],"p_cancel":True},a)
+assert cancelled["status"]=="cancelled" and cancelled["revision"]==2
+assert not get("erp_project_lpos","project_id=eq."+pid,b)
+deny(lambda: request("/rest/v1/erp_project_lpos?id=eq."+lid,method="PATCH",data={"net_fils":0},token=a),(401,403,404))
+assert not get("erp_invoices","project_id=eq."+pid,a)
+assert get("erp_quotes","id=eq."+qid,a)[0]["net_fils"]==525000
+print("M20_SIMPLE_LPO_REGISTER_HTTP_PASS")
 request("/rest/v1/erp_members?user_id=eq."+a_id,method="PATCH",data={"active":False},admin=True)
 deny(lambda: rpc("erp_save_project_estimate",args,a))
 assert not get("erp_project_estimates","id=eq."+eid,a)
