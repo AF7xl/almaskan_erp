@@ -23,11 +23,13 @@ void main(){
     await tester.tap(find.text('Verify'));
     expect(attempts,0);
     await tester.enterText(find.byKey(const ValueKey('mfa-code')),'012345');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Verify'));await tester.pumpAndSettle();
     expect(attempts,1);
     expect(find.textContaining('Verification failed'),findsOneWidget);
     expect(tester.widget<TextField>(find.byKey(const ValueKey('mfa-code'))).controller!.text,isEmpty);
     await tester.enterText(find.byKey(const ValueKey('mfa-code')),'012345');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Verify'));await tester.pumpAndSettle();
     expect(attempts,2);
     expect(find.textContaining('Verification failed'),findsNothing);
