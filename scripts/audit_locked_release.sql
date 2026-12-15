@@ -88,20 +88,30 @@ begin
  or (select prosecdef from pg_proc where oid=to_regprocedure('public.erp_session_live_register(integer,text)'))
  or not (select prosecdef from pg_proc where oid=to_regprocedure('erp_private.session_live_register(integer,text)'))
  then raise exception 'M17: invalid migrated register ACL boundary';end if;
- -- The payment/reversal authorization prototype must remain fixture-only.
- if to_regprocedure('public.erp_session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean)') is not null
- or to_regprocedure('public.erp_session_supplier_reversal(integer,uuid,text,boolean)') is not null
- or to_regprocedure('erp_private.session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean)') is not null
- or to_regprocedure('erp_private.session_supplier_reversal(integer,uuid,text,boolean)') is not null
- or to_regprocedure('public.erp_session_incoming_review(integer,uuid,text,text,text,uuid,boolean)') is not null
- or to_regprocedure('erp_private.session_incoming_review(integer,uuid,text,text,text,uuid,boolean)') is not null
- or to_regprocedure('public.erp_session_incoming_vat(integer,uuid,text,bigint,text,boolean,boolean,boolean,boolean)') is not null
- or to_regprocedure('erp_private.session_incoming_vat(integer,uuid,text,bigint,text,boolean,boolean,boolean,boolean)') is not null
- or to_regprocedure('public.erp_session_incoming_expense(integer,uuid,text,text,text,jsonb,boolean)') is not null
- or to_regprocedure('erp_private.session_incoming_expense(integer,uuid,text,text,text,jsonb,boolean)') is not null
- or to_regprocedure('public.erp_session_outgoing_review(integer,uuid,text,uuid,text,text,text,boolean)') is not null
+ -- The five deployed mutation paths must exist, but have zero runtime grants.
+ select array_agg(f.signature order by f.signature) into failures
+ from (values ('public.erp_session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean)',false),
+('erp_private.session_supplier_payment(integer,uuid,uuid,bigint,date,text,boolean)',true),
+('public.erp_session_supplier_reversal(integer,uuid,text,boolean)',false),
+('erp_private.session_supplier_reversal(integer,uuid,text,boolean)',true),
+('public.erp_session_incoming_review(integer,uuid,text,text,text,uuid,boolean)',false),
+('erp_private.session_incoming_review(integer,uuid,text,text,text,uuid,boolean)',true),
+('public.erp_session_incoming_vat(integer,uuid,text,bigint,text,boolean,boolean,boolean,boolean)',false),
+('erp_private.session_incoming_vat(integer,uuid,text,bigint,text,boolean,boolean,boolean,boolean)',true),
+('public.erp_session_incoming_expense(integer,uuid,text,text,text,jsonb,boolean)',false),
+('erp_private.session_incoming_expense(integer,uuid,text,text,text,jsonb,boolean)',true)) as f(signature,private_definer)
+ left join pg_proc p on p.oid=to_regprocedure(f.signature)
+ where p.oid is null or p.prosecdef is distinct from f.private_definer
+ or has_function_privilege('anon',p.oid,'execute')
+ or has_function_privilege('authenticated',p.oid,'execute')
+ or has_function_privilege('service_role',p.oid,'execute');
+ if failures is not null then raise exception 'M17: staged accounting endpoint missing or unlocked: %',failures;end if;
+ -- Outgoing review creation and worker capabilities remain fixture-only.
+ if to_regprocedure('public.erp_session_outgoing_review(integer,uuid,text,uuid,text,text,text,boolean)') is not null
  or to_regprocedure('erp_private.session_outgoing_review(integer,uuid,text,uuid,text,text,text,boolean)') is not null
- then raise exception 'M17: temporary financial mutation candidate persisted';end if;
+ or to_regnamespace('erp_worker_candidate') is not null
+ or exists(select 1 from pg_roles where rolname in ('m17_tracking_worker_candidate','m17_incoming_worker_candidate'))
+ then raise exception 'M17: temporary approval or worker candidate persisted';end if;
  if exists(select 1 from storage.buckets where public) then raise exception 'M17: public storage bucket in locked ERP';end if;
  raise notice 'M17_RELEASE_LOCK_SECURITY_BASELINE_PASS';
 end $audit$;
