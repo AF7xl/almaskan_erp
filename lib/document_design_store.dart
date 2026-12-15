@@ -45,3 +45,9 @@ Future<DocumentAssets> withIssuedLetterhead(DocumentAssets assets,DocumentDesign
   if(path==null)return assets;
   return DocumentAssets(logo:assets.logo,stamp:assets.stamp,signature:assets.signature,letterhead:pw.MemoryImage(await readLetterhead(path,companyId)));
 }
+
+Future<DocumentDesign?> draftDocumentDesign(int companyId,String kind) async{
+  if(!documentDesignExportsEnabled)return null;
+  final result=await Supabase.instance.client.from('erp_document_designs').select().eq('company_id',companyId).eq('kind',kind).maybeSingle();
+  return result==null?DocumentDesign.classic:DocumentDesign.fromSnapshot({'version':1,...result});
+}
