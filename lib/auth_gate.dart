@@ -94,7 +94,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       final profile = await client.from('erp_members').select('display_name,role,active')
         .eq('user_id', user.id).maybeSingle();
       Map<String,dynamic>? viewer;
-      if (profile==null && const bool.fromEnvironment('ERP_PROJECT_VIEWER')) {
+      if (profile==null && const bool.fromEnvironment('ERP_PROJECT_VIEWER', defaultValue: true)) {
         final result=await client.rpc('erp_my_project_viewer_workspace');
         if (result!=null) {
           viewer=Map<String,dynamic>.from(result as Map);
