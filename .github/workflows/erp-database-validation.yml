@@ -11,6 +11,7 @@ on:
       - 'scripts/m17_synthetic_restore_drill.sh'
       - 'scripts/m17_worker_roles_candidate.sql'
       - 'scripts/sme_estimation_candidate.sql'
+      - 'scripts/sme_lpo_candidate.sql'
       - 'scripts/sme_estimation_http_test.py'
       - '.github/workflows/erp-database-validation.yml'
   workflow_dispatch:
@@ -40,7 +41,9 @@ jobs:
         run: bash scripts/m17_synthetic_restore_drill.sh
       - name: Install SME estimation candidate (disposable database only)
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/sme_estimation_candidate.sql
-      - name: SME estimation and quote conversion signed JWT acceptance
+      - name: Install SME simple LPO candidate (disposable database only)
+        run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/sme_lpo_candidate.sql
+      - name: SME estimation, quote conversion and LPO signed JWT acceptance
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/sme_estimation_http_test.py
       - name: Stop local test stack
         if: always()
