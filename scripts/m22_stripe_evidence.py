@@ -16,6 +16,8 @@ def assess(event, invoice, binding, *, live=False):
     if event.get("object")!="event" or not re.fullmatch(r"evt_[A-Za-z0-9]{1,120}",str(event.get("id",""))):
         return {"decision":"reject"}
     kind=event.get("type")
+    if not isinstance(kind,str):
+        return {"decision":"reject"}
     if kind in {"charge.refunded","charge.dispute.created","invoice.voided","invoice.payment_failed","customer.subscription.deleted"}:
         return {"decision":"review_nonpayment","event_id":event["id"]}
     if kind!="invoice.payment_succeeded":
@@ -31,7 +33,7 @@ def assess(event, invoice, binding, *, live=False):
     if not isinstance(customer,str) or not re.fullmatch(r"cus_[A-Za-z0-9]{1,120}",customer) or invoice.get("customer")!=customer or snapshot.get("customer")!=customer:
         return {"decision":"reject"}
     company=binding.get("company_id")
-    if type(company) is not int or company<=0 or invoice.get("status")!="paid" or invoice.get("currency")!="aed" or type(invoice.get("amount_paid")) is not int or invoice["amount_paid"]!=39900 or invoice.get("amount_remaining")!=0:
+    if type(company) is not int or company<=0 or invoice.get("status")!="paid" or invoice.get("currency")!="aed" or type(invoice.get("amount_paid")) is not int or invoice["amount_paid"]!=39900 or type(invoice.get("amount_remaining")) is not int or invoice["amount_remaining"]!=0:
         return {"decision":"reject"}
     # The canonical invoice ID is a second dedupe key distinct from event ID.
     # Period/price verification, tax, settlement, refunds and disputes are
