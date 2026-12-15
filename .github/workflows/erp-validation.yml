@@ -32,6 +32,11 @@ jobs:
       - name: Test
         if: always()
         run: flutter test
+      - name: PDF design rendering and content acceptance
+        run: |
+          command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          ERP_PDF_DESIGN_FIXTURES="$RUNNER_TEMP/erp-pdf-design" flutter test test/document_design_test.dart
+          python3 scripts/check_document_design_pdfs.py "$RUNNER_TEMP/erp-pdf-design"
       - name: Build web
         if: always()
         run: flutter build web --release
