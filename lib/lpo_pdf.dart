@@ -3,6 +3,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
+import 'document_design.dart';
 import 'document_archive.dart';
 import 'quote_math.dart';
 
@@ -16,7 +17,7 @@ int? supplierLpoVat(int? netFils){
 /// Use the existing commercial layout without pretending an LPO is a quote
 /// or tax invoice. Do not recalculate the saved amounts on export.
 class SupplierLpoDocument extends CommercialDocument{
-  SupplierLpoDocument(Map<String,dynamic> order):super(_documentRow(order),invoice:false);
+  SupplierLpoDocument(Map<String,dynamic> order,{DocumentDesign design=DocumentDesign.classic}):super(_documentRow(order),invoice:false,design:design);
   static Map<String,dynamic> _documentRow(Map<String,dynamic> order){
     if(order['direction']!='issued'||order['status']!='recorded'){
       throw StateError('Only a recorded supplier order can be exported.');
@@ -69,8 +70,8 @@ Future<DocumentAssets> supplierLpoLogo(Map company) async{
   return DocumentAssets(logo:pw.MemoryImage(bytes));
 }
 
-Future<Uint8List> buildSupplierLpoPdf(Map<String,dynamic> order,{DocumentAssets assets=const DocumentAssets()}) async{
-  final doc=SupplierLpoDocument(order);
+Future<Uint8List> buildSupplierLpoPdf(Map<String,dynamic> order,{DocumentAssets assets=const DocumentAssets(),DocumentDesign design=DocumentDesign.classic}) async{
+  final doc=SupplierLpoDocument(order,design:design);
   final normal=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Regular.ttf'));
   final bold=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Bold.ttf'));
   final pdf=pw.Document(theme:pw.ThemeData.withFont(base:normal,bold:bold));
