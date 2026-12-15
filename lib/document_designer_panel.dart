@@ -114,7 +114,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> save() async{
-    if(busy||!storageReady||letterhead!=null)return;
+    if(busy||!storageReady||letterhead!=null||!documentDesignExportsEnabled)return;
     setState((){busy=true;error=null;});
     try{
       final bytes=await render();
@@ -133,7 +133,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
   Widget build(BuildContext context)=>EditorPanel(title:'Document designer',description:'Choose a safe layout for each document type. Preview uses sample amounts; no document is issued.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     if(loading||busy)const LinearProgressIndicator(),
     if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!)),
-    if(!documentDesignExportsEnabled)const Text('Preview mode: saved designs do not change existing exports until the release gate is enabled.'),
+    if(!documentDesignExportsEnabled)const Text('Preview mode: experiment with layouts and export samples. Saving company designs is locked until the release gate is enabled.'),
     const SizedBox(height:12),
     DropdownButtonFormField<String>(value:kind,decoration:const InputDecoration(labelText:'Document type'),items:[for(final e in designKinds.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||loading?null:(v){if(v!=null)setState((){kind=v;design=readDesign(v);letterhead=null;});}),
     const SizedBox(height:12),
@@ -154,7 +154,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     ],
     const SizedBox(height:16),
     Wrap(spacing:8,runSpacing:8,children:[
-      FilledButton.icon(onPressed:busy||loading||!storageReady||letterhead!=null?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
+      FilledButton.icon(onPressed:busy||loading||!storageReady||letterhead!=null||!documentDesignExportsEnabled?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
       OutlinedButton.icon(onPressed:busy||loading?null:previewPdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export actual sample PDF')),
       TextButton(onPressed:busy||loading?null:()=>setState(()=>design=DocumentDesign.classic),child:const Text('Reset to classic')),
       TextButton(onPressed:busy||loading?null:load,child:const Text('Refresh')),
