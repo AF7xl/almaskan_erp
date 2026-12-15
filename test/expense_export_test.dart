@@ -23,6 +23,22 @@ XmlElement exportedAlignment(List<int> bytes,String sheetName,String cellRef){
 }
 
 void main(){
+  test('large expense XLSX retains all 1005 rows and integer-fils totals',(){
+    final rows=<ExpenseRow>[
+      for(var i=0;i<1005;i++){'kind':'admin','expense_date':'2026-12-15','description':'Synthetic row $i','location':'Test','net_fils':10001+i,'vat_fils':0,'gross_fils':10001+i},
+    ];
+    final sheet=Excel.decodeBytes(liveExpenseWorkbook(rows,[])).tables['Admin expenses']!;
+    expect(sheet.rows.length,1007);
+    expect(sheet.rows[1005][1]!.value,TextCellValue('Synthetic row 1004'));
+    final cell=sheet.rows.last[5]!.value;
+    final total=switch(cell){
+      IntCellValue(:final value)=>value.toDouble(),
+      DoubleCellValue(:final value)=>value,
+      _=>throw StateError('Total must be numeric'),
+    };
+    expect(total,closeTo(rows.fold<int>(0,(sum,r)=>sum+expenseFils(r['gross_fils']))/100,.000001));
+  },timeout:const Timeout(Duration(minutes:2)));
+
   test('admin export wraps long text, aligns figures, and preserves totals',(){
     final row=<String,dynamic>{'kind':'admin','expense_date':'2026-12-01','description':'A very long expense description that should wrap across multiple lines rather than overflow into the adjacent column','location':'Office','net_fils':125050,'vat_fils':6253,'gross_fils':131303};
     final bytes=liveExpenseWorkbook([row],[]);
