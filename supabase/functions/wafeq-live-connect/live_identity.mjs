@@ -55,3 +55,24 @@ export function allowedScopedRpc(group,name,args,company,user){
  if(rule==="user")return Object.hasOwn(args,"p_user")&&args.p_user===user;
  return rule==="outcome"&&!Object.hasOwn(args,"p_user");
 }
+
+// Never buffer an unbounded provider response. Count bytes, not UTF-16 characters.
+// Invalid, oversized or truncated JSON is an uncertain result, never acceptance.
+export async function boundedProviderJson(response,max=262144){
+ if(!Number.isSafeInteger(max)||max<=0||max>262144)throw Error("Invalid response limit");
+ const length=response.headers.get("content-length");
+ if(!response.body||(length!==null&&(!/^\d+$/.test(length)||Number(length)>max))){
+   await response.body?.cancel();throw Error("Provider response unavailable");
+ }
+ const reader=response.body.getReader(),chunks=[];let total=0;
+ try{
+   while(true){
+     const {done,value}=await reader.read();if(done)break;
+     if(!(value instanceof Uint8Array)||value.byteLength>max-total){await reader.cancel();throw Error("Provider response exceeds limit");}
+     total+=value.byteLength;chunks.push(value);
+   }
+ }finally{reader.releaseLock();}
+ const data=new Uint8Array(total);let offset=0;
+ for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.byteLength;}
+ return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(data));
+}
