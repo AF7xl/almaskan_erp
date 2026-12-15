@@ -365,4 +365,43 @@ deny(lambda:header_request("erp-project-files/1/"+pid+"/"+str(uuid.uuid4())+"_m1
 assert get("erp_company","id=eq.2",b)
 assert not get("erp_company","id=eq.1",b)
 print("M18_REVOKED_SESSION_ERP_HTTP_PASS")
+
+# M18.2: third company is provisioned ONLY by a privileged local fixture.
+# No customer-facing company creation or permission changes are allowed.
+
+third=request("/rest/v1/erp_company",data={"id":3,"legal_name":"CI third company","short_name":"CI Third"},admin=True)[0]
+assert third["id"]==3 and third["quotation_subject"]==""
+c_email=f"ci-m18-third-{uuid.uuid4().hex}@example.com"
+c_password=secrets.token_urlsafe(24)
+c_id=request("/auth/v1/admin/users",data={"email":c_email,"password":c_password,"email_confirm":True},admin=True)["id"]
+request("/rest/v1/erp_members",data={"user_id":c_id,"company_id":3,"display_name":"CI third admin","role":"admin"},admin=True)
+request("/rest/v1/erp_company_access",data={"user_id":c_id,"company_id":3},admin=True)
+c=request("/auth/v1/token?grant_type=password",data={"email":c_email,"password":c_password})["access_token"]
+assert [r["id"] for r in get("erp_company","select=id",c)]==[3]
+assert not get("erp_company","id=eq.3",b)
+deny(lambda:add("erp_company",{"id":4,"legal_name":"Unauthorized","short_name":"Unauthorized"},c))
+deny(lambda:add("erp_company_access",{"company_id":1,"user_id":c_id},c))
+tc=add("erp_customers",{"company_id":3,"name":"CI third customer"},c)
+tp=add("erp_projects",{"company_id":3,"customer_id":tc["id"],"name":"CI third project"},c)
+deny(lambda:add("erp_projects",{"company_id":3,"customer_id":customer["id"],"name":"Cross company link"},c),(400,403,409))
+deny(lambda:add("erp_customers",{"company_id":1,"name":"Cross company write"},c))
+assert not get("erp_customers","id=eq."+customer["id"],c)
+logo="3/logo/"+str(uuid.uuid4())+".png"
+header_request("erp-company-assets/"+logo,c,"POST",banner)
+assert rpc("erp_current_document_assets",{"p_company":3},c)["logo"]==logo
+deny(lambda:header_request("authenticated/erp-company-assets/"+logo,b),(400,401,403,404))
+deny(lambda:header_request("erp-company-assets/1/logo/"+str(uuid.uuid4())+".png",c,"POST",banner),(400,401,403,404))
+file_path="3/"+tp["id"]+"/"+str(uuid.uuid4())+"_third.png"
+header_request("erp-project-files/"+file_path,c,"POST",banner)
+assert header_request("authenticated/erp-project-files/"+file_path,c)==banner
+deny(lambda:header_request("authenticated/erp-project-files/"+file_path,b),(400,401,403,404))
+deny(lambda:header_request("erp-project-files/3/"+pid+"/"+str(uuid.uuid4())+"_cross.png",c,"POST",banner),(400,401,403,404))
+tq=add("erp_quotes",{"company_id":3,"project_id":tp["id"],"kind":"quotation","subject":"CI third quote","lines":[{"description":"Test","quantity":"1","unit":"SQM","rate":"100"}]},c)
+tq=request("/rest/v1/erp_quotes?id=eq."+tq["id"],method="PATCH",data={"status":"issued"},token=c)[0]
+assert tq["company_snapshot"]["document_assets"]["logo"]==logo
+assert tq["net_fils"]==10000
+assert not get("erp_quotes","id=eq."+tq["id"],b)
+assert rpc("erp_financial_report",{"p_company":1,"p_start":"2026-12-15","p_end":"2026-12-15"},c) is None
+print("M18_THIRD_TENANT_ISOLATION_PASS")
+
 print("M19_ESTIMATION_AND_QUOTE_CONVERSION_HTTP_PASS")
