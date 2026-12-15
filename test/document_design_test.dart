@@ -38,6 +38,19 @@ void main(){
     expect(validLetterheadPreview(pngHeader(30000,10000)),isFalse);
     expect(validLetterheadPreview(Uint8List(0)),isFalse);
   });
+  test('all named colours are readable and independent of layout',(){
+    expect(DocumentDesign.palette.length,20);
+    for(final value in DocumentDesign.palette.values){
+      expect(DocumentDesign.validAccent(value),isTrue);
+      for(final p in DocumentDesign.presets){
+        final changed=p.withAccent(value);
+        expect(changed.preset,p.preset);
+        expect(changed.logoAlignment,p.logoAlignment);
+        expect(changed.tableStyle,p.tableStyle);
+        expect(DocumentDesign.fromSnapshot(changed.toSnapshot()).accentHex,value);
+      }
+    }
+  });
   test('unknown and invalid snapshots use original design',(){
     expect(DocumentDesign.fromSnapshot(null),same(DocumentDesign.classic));
     expect(DocumentDesign.fromSnapshot({'version':2}),same(DocumentDesign.classic));
