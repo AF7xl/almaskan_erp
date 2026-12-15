@@ -8,6 +8,7 @@ on:
       - 'scripts/test_live_submission_sql.sql'
       - 'scripts/audit_locked_release.sql'
       - 'scripts/m17_session_register_http_test.py'
+      - 'scripts/m17_synthetic_restore_drill.sh'
       - '.github/workflows/erp-database-validation.yml'
   workflow_dispatch:
 permissions:
@@ -30,6 +31,8 @@ jobs:
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m17_session_register_http_test.py
       - name: Production candidate security baseline after fixture rollback
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/audit_locked_release.sql
+      - name: Synthetic selected-data export and isolated restore drill
+        run: bash scripts/m17_synthetic_restore_drill.sh
       - name: Stop local test stack
         if: always()
         run: npx --yes supabase@2.118.0 stop
