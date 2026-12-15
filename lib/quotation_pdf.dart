@@ -5,12 +5,17 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'commercial_document_format.dart';
 import 'document_design.dart';
+import 'document_design_store.dart';
 
-Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote)=>exportArchivedPdf(context,quote,'quote',quote['quote_number'] as String,() async {
+Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote) async{
+  final design=await issuedDocumentDesign(quote,quote['kind']?.toString()??'quotation');
+  if(!context.mounted)return;
+  await exportArchivedPdf(context,quote,'quote',quote['quote_number'] as String,() async {
   final assets=await DocumentAssets.fromSnapshot(quote['company_snapshot'] as Map);
   final row=await quotationWithCurrentContactDetails(quote);
-  return buildQuotationPdf(row,assets:assets);
-},allowUpdatedLayout:true);
+  return buildQuotationPdf(row,assets:assets,design:design??DocumentDesign.classic);
+},allowUpdatedLayout:design==null);
+}
 
 Future<Uint8List> buildQuotationPdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets(),DocumentDesign design=DocumentDesign.classic}) async{
   final doc=CommercialDocument(row,invoice:false,design:design);
