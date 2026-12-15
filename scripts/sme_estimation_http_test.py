@@ -166,8 +166,39 @@ deny(lambda: request("/rest/v1/erp_project_lpos?id=eq."+lid,method="PATCH",data=
 assert not get("erp_invoices","project_id=eq."+pid,a)
 assert get("erp_quotes","id=eq."+qid,a)[0]["net_fils"]==525000
 print("M20_SIMPLE_LPO_REGISTER_HTTP_PASS")
+
+# Company-wide reusable cost templates; estimates copy, not reference, rates.
+tid=str(uuid.uuid4())
+rates={k:line[k] for k in ("material","labour","transport","subcontract","other")}
+tpl={"p_company":1,"p_id":tid,"p_version":0,"p_name":"Gypsum ceiling","p_description":line["description"],"p_unit":"SQM","p_rates":rates,"p_archive":False}
+t=rpc("erp_save_cost_template",tpl,a)
+assert t["version"]==1 and t["material_fils"]==2200 and t["labour_fils"]==1200
+assert rpc("erp_save_cost_template",tpl,a)==t
+assert not get("erp_cost_templates","id=eq."+tid,b)
+deny(lambda:rpc("erp_save_cost_template",tpl,b))
+deny(lambda:rpc("erp_save_cost_template",{**tpl,"p_company":2},b))
+deny(lambda:rpc("erp_save_cost_template",tpl,admin=True),(401,403,404))
+deny(lambda:rpc("erp_save_cost_template",tpl),(401,403,404))
+deny(lambda:request("/rest/v1/erp_cost_templates?id=eq."+tid,method="PATCH",data={"material_fils":1},token=a),(401,403,404))
+deny(lambda:rpc("erp_save_cost_template",{**tpl,"p_id":str(uuid.uuid4()),"p_rates":{**rates,"material":"-1"}},a),(400,))
+deny(lambda:rpc("erp_save_cost_template",{**tpl,"p_id":str(uuid.uuid4()),"p_rates":{k:"0" for k in rates}},a),(400,))
+deny(lambda:rpc("erp_save_cost_template",{**tpl,"p_id":str(uuid.uuid4())},a),(409,400))
+updated=rpc("erp_save_cost_template",{**tpl,"p_version":1,"p_rates":{**rates,"material":"25.00"}},a)
+assert updated["version"]==2 and updated["material_fils"]==2500
+assert get("erp_project_estimates","id=eq."+eid,a)[0]["cost_fils"]==420000
+assert get("erp_quotes","id=eq."+qid,a)[0]["net_fils"]==525000
+deny(lambda:rpc("erp_save_cost_template",{**tpl,"p_version":1,"p_name":"Stale change"},a),(400,))
+archive={**tpl,"p_version":2,"p_rates":{**rates,"material":"25.00"},"p_archive":True}
+archived=rpc("erp_save_cost_template",archive,a)
+assert archived["archived"] and archived["version"]==3
+assert rpc("erp_save_cost_template",archive,a)==archived
+assert not get("erp_cost_templates","id=eq."+tid+"&archived=eq.false",a)
+print("M19_REUSABLE_COST_TEMPLATES_HTTP_PASS")
+
 request("/rest/v1/erp_members?user_id=eq."+a_id,method="PATCH",data={"active":False},admin=True)
 deny(lambda: rpc("erp_save_project_estimate",args,a))
+deny(lambda:rpc("erp_save_cost_template",tpl,a))
+assert not get("erp_cost_templates","id=eq."+tid,a)
 assert not get("erp_project_estimates","id=eq."+eid,a)
 request("/rest/v1/erp_members?user_id=eq."+a_id,method="PATCH",data={"active":True},admin=True)
 request("/auth/v1/logout?scope=local",token=a)
