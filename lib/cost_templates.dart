@@ -220,7 +220,7 @@ class _TemplateEditorState extends State<_TemplateEditor>{
       final r=await Supabase.instance.client.rpc('erp_save_cost_template',params:{
         'p_company':widget.companyId,'p_id':id,'p_version':widget.source?['version']??0,
         'p_name':name.text.trim(),'p_description':description.text.trim(),'p_unit':unit.text.trim().toUpperCase(),
-        'p_rates':{for(final k in templateCostKeys)k:rates[k]!.text.trim()},'p_archive':false,
+        'p_rates':{for(final k in templateCostKeys)k:optionalEstimateCost(rates[k]!.text)},'p_archive':false,
       });
       if(!mounted)return;
       if(r is! Map||r['id']!=id)throw StateError('Unconfirmed save');
@@ -234,7 +234,7 @@ class _TemplateEditorState extends State<_TemplateEditor>{
     title:Text(widget.source==null?'New cost template':'Edit cost template'),
     content:SizedBox(width:520,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       field('Template name',name,150),field('Work description',description,1500),field('Unit (e.g. SQM, RM, NOS)',unit,20),
-      const Text('Estimated cost per unit (AED)'),
+      const Text('Estimated cost per unit (AED) · Blank costs count as zero'),
       const SizedBox(height:10),
       for(var i=0;i<templateCostKeys.length;i++)field(templateCostLabels[i],rates[templateCostKeys[i]]!,14,numeric:true),
       Text('Total unit cost: AED ${totals==null?'—':quoteMoney(totals!.costFils)}'),
