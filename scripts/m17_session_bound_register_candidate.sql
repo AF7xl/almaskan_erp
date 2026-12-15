@@ -1,5 +1,6 @@
 -- M17 runtime authorization candidate, disposable local database ONLY.
--- No migration or production grants. All candidate DDL rolls back.
+-- No migration or production grants. Default mode rolls back; HTTP mode
+-- is installed only on the disposable CI stack and removed by its cleanup trap.
 \set ON_ERROR_STOP on
 begin;
 create function erp_private.session_live_register(p_company integer,p_register text)
@@ -26,6 +27,10 @@ return erp_private.session_live_register(p_company,p_register);
 revoke all on function public.erp_session_live_register(integer,text) from public,anon,authenticated,service_role;
 grant execute on function public.erp_session_live_register(integer,text) to authenticated;
 
+\if :{?install_for_http}
+notify pgrst, 'reload schema';
+commit;
+\else
 -- Pick real sessions of local synthetic test users. SQL claims emulate the
 -- PostgREST transaction context; separate HTTP tests verify JWT signatures.
 select jsonb_build_object('sub',u.id,'session_id',s.id,'role','authenticated','is_anonymous',false)::text as a_claims
@@ -100,3 +105,4 @@ end $$;
 reset role;
 rollback;
 select 'M17_SESSION_BOUND_REGISTER_CANDIDATE_PASS' as result;
+\endif
