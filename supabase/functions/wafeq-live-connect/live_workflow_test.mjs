@@ -10,7 +10,7 @@ const payload=JSON.stringify({source_id:invoice,invoice_number:"CI-001",currency
 const hash=await bodyHash(payload);
 const d={company_id:1,draft_id:draftId,invoice_id:invoice,source_version:1,evidence_sha256:"a".repeat(64),connection_attempt_id:attempt,taxpayer_id:"txpay_ci",grant_id:"tgr_ci",payload,payload_sha256:hash,net_fils:123457,vat_fils:6173,total_fils:129630};
 const response={valid:true,invoice_id:"CI-001",invoice_type_code:"380",profile_execution_id:"00000000",effective_recipient_id:recipient,route:"delivery",errors:[],warnings:[]};
-function setup({release=true,review=true,timeout=false,mismatch=false}={}){
+function setup({release=true,review=true,timeout=false,mismatch=false,badReceipt=null}={}){
  let v=null,r=null,claims=0;
  const calls=[];
  const rpc=async(name,p)=>{
@@ -28,7 +28,7 @@ function setup({release=true,review=true,timeout=false,mismatch=false}={}){
  const fetcher=async(url,opts)=>{
   calls.push({url,method:opts.method,body:opts.body,headers:opts.headers});
   if(url.endsWith("/validate"))return new Response(JSON.stringify(response),{status:200});
-  if(opts.method==="POST"){if(timeout)throw Error("fictional timeout");return new Response(JSON.stringify({document_id:"inv_ci",status:"queued"}),{status:202});}
+  if(opts.method==="POST"){if(timeout)throw Error("fictional timeout");if(badReceipt!==null)return new Response(badReceipt,{status:202});return new Response(JSON.stringify({document_id:"inv_ci",status:"queued"}),{status:202});}
   if(url.endsWith("/receipt"))return new Response(JSON.stringify({document_id:"inv_ci",status:"queued"}),{status:202});
   return new Response(JSON.stringify({document_id:"inv_ci",source_id:invoice,invoice_number:"CI-001",currency:"AED",total:mismatch?"1296.31":"1296.30",invoice_type_code:"380",recipient_id:recipient}),{status:200});
  };
@@ -59,4 +59,16 @@ test("timeout uses original receipt and independently matched document, never an
 });
 test("cross-company draft and confirmation do not contact provider",async()=>{
  const m=setup(),foreign={...scope,company:2};assert.equal((await m.w.prepare(foreign,draftId)).status,"blocked");assert.equal((await m.w.confirm(foreign,confirmation)).status,"blocked");assert.equal(m.calls.length,0);
+});
+
+test("M17 malformed or oversized successful HTTP receipt never triggers duplicate transmission",async()=>{
+ for(const badReceipt of ['{"document_id":','x'.repeat(262145),new Uint8Array([0x22,0xff,0x22])]){
+  const m=setup({badReceipt});assert.equal((await m.w.prepare(scope,draftId)).status,"confirmation_required");
+  assert.equal((await m.w.confirm(scope,confirmation)).status,"submission_unconfirmed");
+  assert.equal((await m.w.confirm(scope,confirmation)).status,"submission_unconfirmed");
+  assert.equal(m.claims,1);
+  assert.equal(m.calls.filter(x=>x.method==="POST"&&!x.url.endsWith("/validate")).length,1);
+  assert.equal((await m.w.recover(scope,submission)).status,"accepted");
+  assert.equal(m.calls.filter(x=>x.method==="POST"&&!x.url.endsWith("/validate")).length,1);
+ }
 });
