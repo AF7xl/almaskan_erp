@@ -6,6 +6,7 @@ import 'expenses_workspace.dart';
 import 'report_workspace.dart';
 import 'erp_theme.dart';
 import 'einvoicing_workspace.dart';
+import 'mfa_setup.dart';
 
 enum ErpModule {
   dashboard('Dashboard', Icons.dashboard_outlined),
@@ -108,6 +109,10 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
             ])),
           ])),
           navAction(title:'Verify access',icon:Icons.verified_user_outlined,compact:compact,onTap:(){if(close)Navigator.pop(context);widget.onRefreshAccess();}),
+          if(mfaSetupTestEnabled)navAction(title:'Two-step verification',icon:Icons.security,compact:compact,onTap:(){
+            if(close)Navigator.pop(context);
+            Navigator.of(this.context).push<void>(MaterialPageRoute(builder:(_)=>const MfaSetupPage())).then((_){if(mounted)widget.onRefreshAccess();});
+          }),
           navAction(title:'Sign out',icon:Icons.logout,compact:compact,onTap:(){if(close)Navigator.pop(context);widget.onSignOut();}),
         ]))),
       ));
