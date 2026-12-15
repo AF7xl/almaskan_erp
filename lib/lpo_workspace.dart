@@ -203,7 +203,7 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
       }
       final assets=await supplierLpoLogo(issuer);
       final bytes=await buildSupplierLpoPdf({...row,'issuer_snapshot':issuer,'project_name':project['name']},assets:assets);
-      if(mounted)await showPdfExport(context,'${row['reference']}-R${row['revision']}.pdf',bytes);
+      if(mounted)await showPdfExport(context,documentPdfFilename(row['reference'].toString(),project['name']?.toString()),bytes);
     }catch(_){
       if(mounted)setState(()=>message='Unable to export this supplier order.');
     }finally{
