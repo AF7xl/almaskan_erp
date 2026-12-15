@@ -33,7 +33,17 @@ class _MfaSetupPageState extends State<MfaSetupPage>{
       }
       final result=await auth.mfa.enroll(factorType:FactorType.totp,issuer:'Al Maskan ERP',friendlyName:'ERP authenticator');
       if(!mounted||!sameUser)return;
-      setState((){factorId=result.id;secret=result.totp.secret;});
+      final setupSecret=result.totp?.secret;
+      if(setupSecret==null||setupSecret.isEmpty){
+        // Only discard this attempt if the server confirms it is unverified.
+        final current=(await auth.getUser()).user;
+        if(sameUser&&current?.id==identity&&(current?.factors??[]).any((f)=>f.id==result.id&&f.status.name=='unverified')){
+          await auth.mfa.unenroll(result.id);
+        }
+        throw StateError('Authenticator setup unavailable');
+      }
+      if(!mounted||!sameUser)return;
+      setState((){factorId=result.id;secret=setupSecret;});
     }catch(_){if(mounted)setState(()=>error='Could not start setup. Try again or contact your administrator.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
