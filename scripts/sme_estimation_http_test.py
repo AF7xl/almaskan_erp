@@ -465,5 +465,23 @@ request("/auth/v1/logout?scope=local",token=c)
 assert not get("erp_audit_events","company_id=eq.3",c)
 print("M18_APPEND_ONLY_AUDIT_HTTP_PASS")
 
+# Lost-authenticator recovery uses an authorized owner, never a customer
+# self-service bypass. This is a synthetic local user only.
+recovery_path="/auth/v1/admin/users/"+c_id+"/factors/"+factor_id
+denied_status=(401,403,404)
+deny(lambda:request(recovery_path,method="DELETE",token=b),denied_status)
+assert get("erp_company","id=eq.3",enrolled_token)
+request(recovery_path,method="DELETE",admin=True)
+assert not get("erp_company","id=eq.3",enrolled_token)
+assert not get("erp_audit_events","company_id=eq.3",enrolled_token)
+deny(lambda:header_request("authenticated/erp-project-files/"+file_path,enrolled_token),(400,401,403,404))
+recovered=request("/auth/v1/token?grant_type=password",data={"email":c_email,"password":c_password})["access_token"]
+assert get("erp_company","id=eq.3",recovered)
+assert not get("erp_company","id=eq.1",recovered)
+request("/auth/v1/logout?scope=global",token=recovered)
+assert not get("erp_company","id=eq.3",recovered)
+print("M18_OWNER_MFA_RECOVERY_FIXTURE_PASS")
+
+
 
 print("M19_ESTIMATION_AND_QUOTE_CONVERSION_HTTP_PASS")
