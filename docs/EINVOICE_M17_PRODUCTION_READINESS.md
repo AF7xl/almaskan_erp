@@ -68,3 +68,10 @@ Use a separate non-production environment for rehearsal; never copy customer fis
 | Controlled pilot | Record named company, approver, rollback owner, supported document types, incident contact and explicit activation consent. Do not open any live release switch before all prerequisites are met. |
 
 Incident response: stop new transmission and automatic reception at the relevant environment/database gates; preserve fiscal records, approvals, payload fingerprints, receipts and job state. Reconcile uncertain submissions with read-only provider evidence under authorized access; never treat a timeout as proof of rejection. Do not delete or renumber fiscal records to simulate rollback. Resume only after independent review of the incident, restored controls, and explicit release approval.
+
+## 17.5a — bounded provider responses and uncertain-receipt recovery (2026-12-15)
+
+- Commit b83d499472a3ac3addae6b77292950a9f2bf927b: full ERP validation (including Windows and web builds) and disposable local database validation succeeded, including independent-review revocation and immutable evidence tests.
+- Commits 7d306c489377128bb2de408b133bfcdfaed5b1c0 through 6591e7513731aaa06e6e35d8c4c08308003b2473 add a streaming 256 KiB provider JSON byte limit, reject invalid UTF-8/JSON and missing bodies, and cancel oversized response streams. Applied to live invoice validation/submission/recovery, credit validation/submission, seller and buyer identity checks, and OAuth token exchange. Inbound document reader and tracking worker already have separate bounded readers.
+- Synthetic tests exercise exact byte limits (including multibyte text), malformed/oversized successful HTTP receipts, and read-only reconciliation without another POST. Latest CI pending at recording; do not count as passed before verification.
+- Source changes only; no hosted deployment, database privilege changes, ASP calls, scheduling, or release activation. This hardening does not prove actual provider contract compatibility or close the independent reviewer onboarding, transaction-bound runtime authorization, restore drill, monitoring, or production acceptance gates.
