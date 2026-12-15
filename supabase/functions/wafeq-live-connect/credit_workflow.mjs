@@ -1,7 +1,7 @@
 import {buildCreditCandidate,createCreditValidation} from "./credit_note_candidate.mjs";
 import {authorizedWriteGrant} from "./live_provider.mjs";
 import {acceptance} from "./live_submission_machine.mjs";
-import {validLiveKey} from "./live_identity.mjs";
+import {validLiveKey,boundedProviderJson} from "./live_identity.mjs";
 const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 const hash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
 const blocked=(reason="credit_review_required")=>({status:"blocked",reason,send_enabled:false});
@@ -48,8 +48,7 @@ export function createCreditWorkflow({rpc,key,resolveGrant,verifyFresh,fetcher=f
     const result=await fetcher("https://api.wafeq.com/ae/v1/credit-notes",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Api-Key "+key,"x-ae-taxpayer-id":q.taxpayer_id,"x-ae-grant-id":q.grant_id,Accept:"application/json","Content-Type":"application/json",Prefer:"respond-async","Idempotency-Key":q.idempotency_key},body:q.payload});
     let receipt=null;
     if([200,202].includes(result.status)){
-      const raw=await result.text();
-      if(raw.length<=262144)receipt=acceptance(result.status,JSON.parse(raw));
+      receipt=acceptance(result.status,await boundedProviderJson(result));
     }else await result.body?.cancel();
     // The claim already enqueued a durable read-only check. Even a receipt
     // cannot authorize posting until the independent document is matched.
