@@ -79,8 +79,6 @@ jobs:
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_subscription_foundation_test.sql
       - name: Verify signed-token subscription access, expiry and renewal
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m22_entitlement_http_test.py
-      - name: Stage limited employee role in disposable database
-        run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m21_project_viewer_candidate.sql
       - name: Verify limited employee permissions, scope and revocation
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m21_project_viewer_http_test.py
       - name: Stop local test stack
