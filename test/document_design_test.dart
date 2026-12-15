@@ -1,0 +1,72 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:almaskan_erp/commercial_document_format.dart';
+import 'package:almaskan_erp/document_design.dart';
+import 'package:almaskan_erp/quotation_pdf.dart';
+import 'package:almaskan_erp/invoice_pdf.dart';
+import 'package:almaskan_erp/lpo_pdf.dart';
+
+void main(){
+  TestWidgetsFlutterBinding.ensureInitialized();
+  Map<String,dynamic> quote()=> {
+    'kind':'quotation','quote_number':'QTN-26-001','created_at':'2026-12-15',
+    'company_snapshot':{'legal_name':'Synthetic Company LLC','address':'Dubai, UAE','trn':'100000000000001'},
+    'customer_snapshot':{'name':'Synthetic Customer LLC','address':'Dubai, UAE','trn':'100000000000002'},
+    'project_snapshot':{'name':'Synthetic Project'},
+    'subject':'Interior fit-out works',
+    'lines':[for(var i=1;i<=50;i++){'line_no':i,'description':'ITEM-${i.toString().padLeft(3,'0')} Gypsum ceiling installation with finishing, framing and accessories.','quantity':1,'unit':'SQM','rate':100,'gross_fils':10000,'charge_fils':10000}],
+    'section_headers':[{'before':0,'text':'Ground floor'},{'before':25,'text':'First floor'}],
+    'subtotal_fils':500000,'net_fils':500000,'vat_fils':25000,'total_fils':525000,
+    'notes':'Synthetic note','terms':'Payment within 30 days',
+  };
+  test('unknown and invalid snapshots use original design',(){
+    expect(DocumentDesign.fromSnapshot(null),same(DocumentDesign.classic));
+    expect(DocumentDesign.fromSnapshot({'version':2}),same(DocumentDesign.classic));
+    expect(DocumentDesign.fromSnapshot({'version':1,'preset':'modern','accent':0xFFFFFF}),same(DocumentDesign.classic));
+    expect(()=>DocumentDesign.modern.withAccent(0xFFFFFF),throwsArgumentError);
+    for(final preset in DocumentDesign.presets){
+      final decoded=DocumentDesign.fromSnapshot(preset.toSnapshot());
+      expect(decoded.preset,preset.preset);
+      expect(decoded.accentHex,preset.accentHex);
+    }
+  });
+  test('design never changes financial or statutory document data',(){
+    final row=quote();
+    final old=CommercialDocument(row,invoice:false);
+    for(final design in DocumentDesign.presets){
+      final doc=CommercialDocument(row,invoice:false,design:design);
+      expect(doc.displayEntries,old.displayEntries);
+      expect(doc.totals,old.totals);
+      expect(doc.words,old.words);
+      expect(doc.companyDetails,old.companyDetails);
+      expect(doc.customerDetails,old.customerDetails);
+      expect(doc.meta,old.meta);
+    }
+  });
+  test('all five designs generate long-table, invoice, tax invoice and order PDFs',() async{
+    final output=Platform.environment['ERP_PDF_DESIGN_FIXTURES'];
+    if(output!=null)Directory(output).createSync(recursive:true);
+    final q=quote();
+    final inv={...q,'kind':'invoice','invoice_number':'INV-26-001'};
+    final tax={...inv,'kind':'tax_invoice','billing_mode':'tax_percent','installment_percent':'30','taxable_base_fils':500000,'net_fils':150000,'vat_fils':7500,'total_fils':157500,'subject':'Advance Amount'};
+    final order=<String,dynamic>{
+      'direction':'issued','status':'recorded','reference':'LPO-26-001','revision':1,'order_date':'2026-12-15',
+      'counterparty':'Synthetic Supplier','description':'Supply materials','issuer_snapshot':q['company_snapshot'],
+      'items':[{'description':'Gypsum board','quantity':5,'unit':'NOS','rate':20,'amount_fils':10000}],
+      'net_fils':10000,'vat_fils':500,
+    };
+    for(final design in DocumentDesign.presets){
+      final fixtures={
+        'quote':await buildQuotationPdf(q,design:design),
+        'invoice':await buildInvoicePdf(inv,design:design),
+        'tax':await buildInvoicePdf(tax,design:design),
+        'lpo':await buildSupplierLpoPdf(order,design:design),
+      };
+      for(final entry in fixtures.entries){
+        expect(String.fromCharCodes(entry.value.take(5)),'%PDF-');
+        expect(entry.value.length,greaterThan(1000));
+        if(output!=null)File('$output/${design.preset.name}-${entry.key}.pdf').writeAsBytesSync(entry.value);
+      }
+    }
+  },timeout:const Timeout(Duration(minutes:2)));
+}
