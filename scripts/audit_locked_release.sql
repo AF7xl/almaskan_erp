@@ -113,6 +113,27 @@ begin
  or exists(select 1 from pg_roles where rolname in ('m17_tracking_worker_candidate','m17_incoming_worker_candidate'))
  then raise exception 'M17: temporary approval or worker candidate persisted';end if;
  if exists(select 1 from storage.buckets where public) then raise exception 'M17: public storage bucket in locked ERP';end if;
+ -- M18: fail CI if the core deployed session, tenant and audit boundaries drift.
+ if (select count(*) from pg_policies where permissive='RESTRICTIVE' and roles=array['authenticated']::name[] and
+ (schemaname,tablename,policyname) in (
+ ('public','erp_members','m18_member_live_session'),
+ ('public','erp_company_access','m18_access_live_session'),
+ ('storage','objects','m18_storage_live_session')))<>3
+ then raise exception 'M18: missing restrictive session policy';end if;
+ if not (select relrowsecurity from pg_class where oid='public.erp_audit_events'::regclass)
+ or not has_table_privilege('authenticated','public.erp_audit_events','select')
+ or has_table_privilege('authenticated','public.erp_audit_events','insert,update,delete,truncate')
+ or has_any_column_privilege('authenticated','public.erp_audit_events','insert,update,references')
+ or has_table_privilege('anon','public.erp_audit_events','select,insert,update,delete,truncate')
+ or has_table_privilege('service_role','public.erp_audit_events','insert,update,delete,truncate')
+ then raise exception 'M18: audit grant boundary changed';end if;
+ if (select count(*) from pg_trigger where tgname='m18_capture_audit' and tgenabled in ('O','A') and not tgisinternal)<22
+ then raise exception 'M18: audit triggers missing or disabled';end if;
+ if has_table_privilege('authenticated','public.erp_company','insert,delete,truncate')
+ or has_table_privilege('authenticated','public.erp_company_access','insert,update,delete,truncate')
+ or has_any_column_privilege('authenticated','public.erp_company_access','insert,update,references')
+ then raise exception 'M18: unauthorized company provisioning or access grant';end if;
+ raise notice 'M18_DEPLOYED_SECURITY_BASELINE_PASS';
  raise notice 'M17_RELEASE_LOCK_SECURITY_BASELINE_PASS';
 end $audit$;
 select 'M17_RELEASE_LOCK_SECURITY_BASELINE_PASS' as result;
