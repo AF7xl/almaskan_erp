@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'commercial_document_format.dart';
+import 'document_design.dart';
 
 Future<void> saveInvoicePdf(BuildContext context,Map<String,dynamic> row)=>exportArchivedPdf(context,row,'invoice',row['invoice_number'] as String,() async{
   final assets=await DocumentAssets.fromSnapshot(row['company_snapshot'] as Map);
@@ -11,8 +12,8 @@ Future<void> saveInvoicePdf(BuildContext context,Map<String,dynamic> row)=>expor
   return buildInvoicePdf(displayRow,assets:assets);
 },allowUpdatedLayout:true);
 
-Future<Uint8List> buildInvoicePdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets()}) async{
-  final doc=CommercialDocument(row,invoice:true);
+Future<Uint8List> buildInvoicePdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets(),DocumentDesign design=DocumentDesign.classic}) async{
+  final doc=CommercialDocument(row,invoice:true,design:design);
   final normal=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Regular.ttf'));
   final bold=pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-Bold.ttf'));
   final pdf=pw.Document(theme:pw.ThemeData.withFont(base:normal,bold:bold));
