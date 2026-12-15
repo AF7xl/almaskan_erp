@@ -75,12 +75,11 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       final settings=await client.from('erp_company').select('quotation_terms,legal_name,$documentDefaultFields').eq('id',widget.companyId).single();
       final services=await loadServices(widget.companyId,activeOnly:true);
       List<WordingOption> managed=[];
-      List<Map<String,dynamic>> history=[];
-      try{managed=await loadManagedWording(widget.companyId);}catch(_){history=await loadDocumentWording(widget.companyId,widget.kind);}
+      try{managed=await loadManagedWording(widget.companyId);}catch(_){if(mounted)actionFeedback(context,'Saved wording unavailable. You can still enter text manually.');}
       if(!mounted)return;
       final saved=await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog:true,builder:(_)=>QuoteEditor(
         companyId:widget.companyId,projectId:widget.projectId,kind:widget.kind,
-        source:source,revise:revise,defaultTerms:settings['quotation_terms'] as String? ?? '',defaultSubject:settings['quotation_subject'] as String? ?? '',defaultNotes:settings['quotation_notes'] as String? ?? '',extraUnits:parseDocumentUnits(settings['additional_units'] as String? ?? ''),services:services,subjectSuggestions:wordingOptions([settings['quotation_subject'],...managedWords(managed,'quotation_subject'),...history.map((r)=>r['subject'])]),termsSuggestions:wordingOptions([settings['quotation_terms'],...managedWords(managed,'quotation_terms'),...history.map((r)=>r['terms'])]),
+        source:source,revise:revise,defaultTerms:settings['quotation_terms'] as String? ?? '',defaultSubject:settings['quotation_subject'] as String? ?? '',defaultNotes:settings['quotation_notes'] as String? ?? '',extraUnits:parseDocumentUnits(settings['additional_units'] as String? ?? ''),services:services,subjectSuggestions:wordingOptions([settings['quotation_subject'],...managedWords(managed,'quotation_subject')]),termsSuggestions:wordingOptions([settings['quotation_terms'],...managedWords(managed,'quotation_terms')]),
         notesSuggestions:managedWords(managed,'quotation_notes'),projectLabel:widget.projectLabel,customerLabel:widget.customerLabel,companyLabel:settings['legal_name'] as String? ?? '',
       )));
       if(saved==true&&mounted)await load();
