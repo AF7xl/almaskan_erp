@@ -1,0 +1,61 @@
+# M21 — Controlled customer onboarding and team access
+
+Scope: first ten companies, founder-managed activation; no self-service signup.
+The ERP still supports only the administrator role. Do not grant this role to
+a user who should only see projects, expenses or other limited modules.
+Granular role permissions and the operator dashboard are follow-on work.
+
+## Company activation (deployed foundation)
+
+Migration 20261215160300_m21_controlled_tenant_onboarding implements a
+postgres-only, non-exposed, transactional provisioning function. The original
+candidate passed disposable signed-token integration run 49574449085.
+Hosted post-deployment checks showed the original two companies and one member,
+zero onboarding requests, RLS enabled on the new private table, and zero
+anon/authenticated/service_role function or table grants.
+
+After legal and M18 hosted release acceptance:
+1. Verify the customer and authorized owner; obtain explicit approval and
+   record the commercial agreement privately. Never use the original internal
+   companies as customer test tenants.
+2. Use the trusted Supabase Auth Dashboard invitation flow. Verify configured
+   site URL, exact redirect allowlist, production SMTP delivery and expiry.
+   Never send passwords or invitation tokens to chat, Git or logs.
+3. Customer verifies email and sets a password. The gated Flutter
+   ERP_INVITE_SETUP build option offers password setup to a confirmed
+   unprovisioned Auth session; it does not authorize any data access.
+   Keep this option disabled in hosted builds until the invite flow is accepted.
+4. The operator checks the verified identity and uses the private
+   provision_erp_tenant(request UUID, owner UUID, legal name, short name,
+   owner display name) function from a trusted database context. Use a fresh
+   request identifier for a new company and the same request for retries.
+   Do not manually assign a new customer to IDs 1 or 2.
+5. Confirm the new user sees only the assigned company. Configure verified
+   business details, document numbering, PDF branding and opening balances
+   with customer approval. No real tax invoices before appropriate acceptance.
+
+## Team access (candidate, not deployed)
+
+The operator must independently verify approval from the registered,
+active owner. The team function is not an owner-facing API and cannot
+authenticate a consent request on its own. After a verified new Auth invite,
+manage_erp_team_member permits add, suspend and reactivate for explicitly
+managed team administrators only. Revision checks prevent stale commands;
+request replay never restores previously removed access. The original
+owner cannot be suspended through this function. Old sessions remain denied
+after reactivation; fresh login is required.
+
+Do not use a team admin as a read-only or limited role. Do not add a user
+already belonging to another ERP tenant. Existing internal users and
+companies are excluded from this controlled team workflow.
+
+## Acceptance and cost gate
+
+- Canonical migration replay and local team/invite test must pass.
+- Widget tests and both release builds must pass.
+- Verify hosted email delivery, invitation links and redirects with a
+  synthetic account only after a dedicated test environment is approved.
+- Do not invite real customers, enable public signup, purchase services,
+  or create subscriptions until separately approved.
+- Operator dashboard, granular roles, billing and owner-transfer/exit
+  procedures remain separate work. No provider fees incurred by this code.
