@@ -195,6 +195,24 @@ assert rpc("erp_save_cost_template",archive,a)==archived
 assert not get("erp_cost_templates","id=eq."+tid+"&archived=eq.false",a)
 print("M19_REUSABLE_COST_TEMPLATES_HTTP_PASS")
 
+# Managed wording must remain company scoped and not edit issued documents.
+word=add("erp_document_wording_options",{"company_id":1,"kind":"quotation_subject","value":"CI reusable subject"},a)
+wid=word["id"]
+assert get("erp_document_wording_options","id=eq."+wid,a)[0]["value"]=="CI reusable subject"
+assert not get("erp_document_wording_options","id=eq."+wid,b)
+deny(lambda:add("erp_document_wording_options",{"company_id":1,"kind":"quotation_subject","value":"Cross tenant"},b))
+deny(lambda:add("erp_document_wording_options",{"company_id":1,"kind":"unsupported","value":"Invalid"},a),(400,))
+deny(lambda:add("erp_document_wording_options",{"company_id":1,"kind":"quotation_subject","value":"ci reusable subject"},a),(409,))
+deny(lambda:request("/rest/v1/erp_document_wording_options?id=eq."+wid,method="PATCH",data={"company_id":2},token=a),(401,403))
+assert not request("/rest/v1/erp_document_wording_options?id=eq."+wid,method="PATCH",data={"value":"Foreign change"},token=b)
+assert not request("/rest/v1/erp_document_wording_options?id=eq."+wid,method="DELETE",token=b)
+assert request("/rest/v1/erp_document_wording_options?id=eq."+wid,method="PATCH",data={"value":"Revised wording"},token=a)[0]["value"]=="Revised wording"
+assert request("/rest/v1/erp_document_wording_options?id=eq."+wid,method="DELETE",token=a)[0]["id"]==wid
+assert not get("erp_document_wording_options","id=eq."+wid,a)
+assert get("erp_quotes","id=eq."+qid,a)[0]["net_fils"]==525000
+print("MANAGED_DOCUMENT_WORDING_HTTP_PASS")
+
+
 request("/rest/v1/erp_members?user_id=eq."+a_id,method="PATCH",data={"active":False},admin=True)
 deny(lambda: rpc("erp_save_project_estimate",args,a))
 deny(lambda:rpc("erp_save_cost_template",tpl,a))
