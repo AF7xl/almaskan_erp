@@ -31,6 +31,21 @@ async function caller(req:Request){
   if(!r.ok){await r.body?.cancel();return null;}
   const u=await r.json();return typeof u.id==="string"&&/^[a-f0-9-]{36}$/i.test(u.id)?u.id:null;
 }
+// Validate the original JWT through PostgREST and check its current session,
+// active membership and company scope in one boolean-only database call.
+async function requestAccess(req:Request,user:string,company:number){
+  if(!validUuid(user)||!Number.isSafeInteger(company)||company<=0)return false;
+  const authorization=req.headers.get("Authorization")??"";
+  const publicKey=Deno.env.get("SUPABASE_ANON_KEY")??"";
+  if(!publicKey||!/^Bearer [^ ]+$/.test(authorization))return false;
+  try{
+    const r=await fetch(base+"/rest/v1/rpc/erp_current_live_admin_session",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:publicKey,Authorization:authorization,"Content-Type":"application/json"},body:JSON.stringify({p_company:company})});
+    if(!r.ok){await r.body?.cancel();return false;}
+    return await r.json()===true;
+  }catch{return false;}
+}
+// OAuth callback has no user JWT; it retains its own single-use state,
+// membership and company identity checks. Scheduler uses leased job scope.
 async function activeAccess(user:string,company:number){
   const m=await db("erp_members",{select:"user_id",user_id:"eq."+user,active:"eq.true",role:"eq.admin",limit:"1"});
   if(m.length!==1)return false;
@@ -42,8 +57,8 @@ async function companyIdentity(company:number){
 }
 async function companyTin(company:number){return (await companyIdentity(company)).tin;}
 function providerHeaders(row:any){return {Authorization:"Api-Key "+key,"x-ae-taxpayer-id":row.taxpayer_id,"x-ae-grant-id":row.grant_id,Accept:"application/json"};}
-async function stillAuthorized(user:string,company:number,row:any,identity:any){
-  if(!await activeAccess(user,company))return false;
+async function stillAuthorized(req:Request,user:string,company:number,row:any,identity:any){
+  if(!await requestAccess(req,user,company))return false;
   const [fresh,fields]=await Promise.all([rowFor(company),companyIdentity(company)]);
   return !!fresh&&fresh.attempt_id===row.attempt_id&&fresh.grant_id===row.grant_id&&fresh.taxpayer_id===row.taxpayer_id&&fresh.status==="authorized"&&fresh.requested_mode===row.requested_mode&&JSON.stringify(fresh.approved_scopes)===JSON.stringify(row.approved_scopes)&&JSON.stringify(fields)===JSON.stringify(identity)&&fields.tin===row.tin;
 }
@@ -57,7 +72,7 @@ async function checkDraft(req:Request,user:string,company:number,row:any,draftId
   const stop=(reason:string,extra:Record<string,unknown>={})=>json({status:"blocked",reason,...extra});
   if(!validUuid(draftId))return stop("draft_unavailable");
   const identity=await companyIdentity(company);
-  if(!identity.tin||!await stillAuthorized(user,company,row,identity))return stop("live_setup_required");
+  if(!identity.tin||!await stillAuthorized(req,user,company,row,identity))return stop("live_setup_required");
   const drafts=await db("erp_einvoice_local_drafts",{select:"id,invoice_id,content_sha256,evidence",company_id:"eq."+company,id:"eq."+draftId,limit:"1"});
   if(drafts.length!==1)return stop("draft_unavailable");
   const saved=drafts[0];
@@ -72,16 +87,16 @@ async function checkDraft(req:Request,user:string,company:number,row:any,draftId
     const v=await r.json();return v.status==="local_evidence_matches"&&v.send_enabled===false;
   };
   if(!await recheck())return stop("local_evidence_changed");
-  if(!await stillAuthorized(user,company,row,identity))return stop("live_setup_required");
+  if(!await stillAuthorized(req,user,company,row,identity))return stop("live_setup_required");
   const seller=await registeredSeller(row,identity);
   if(seller!=="matched")return stop("registered_seller_review",{seller_status:seller});
-  if(!await stillAuthorized(user,company,row,identity))return stop("live_setup_required");
+  if(!await stillAuthorized(req,user,company,row,identity))return stop("live_setup_required");
   // Only the buyer's electronic address is looked up, never the invoice.
   const r=await fetch("https://api.wafeq.com/ae/v1/recipients/"+encodeURIComponent(local.participant)+"/reachability",{method:"GET",redirect:"error",signal:AbortSignal.timeout(10000),headers:providerHeaders(row)});
   let buyer="unknown";
   if(r.status===200)buyer=readReachability(await r.json(),local.participant);
   else await r.body?.cancel();
-  if(!await recheck()||!await stillAuthorized(user,company,row,identity))return stop("local_evidence_changed");
+  if(!await recheck()||!await stillAuthorized(req,user,company,row,identity))return stop("local_evidence_changed");
   if(buyer!=="reachable")return stop(buyer==="not_reachable"?"buyer_not_reachable":"buyer_lookup_unconfirmed",{seller_status:seller,buyer_status:buyer});
   return json({status:"identity_checks_matched",seller_status:seller,buyer_status:buyer,checked_at:now(),requirements:["buyer_legal_identity_review","tax_scope_review","prior_einvoice_and_credit_review","live_write_grant","asp_validation","production_release"]});
 }
@@ -144,14 +159,22 @@ Deno.serve(async req=>{
     if(req.method==="GET")return await handleCallback(req);
     if(req.method!=="POST")return json({error:"Method not allowed"},405);
     const user=await caller(req);if(!user)return json({error:"Authentication required"},401);
-    const raw=await req.text();if(new TextEncoder().encode(raw).length>8192)return json({error:"Invalid request"},400);
-    const d=JSON.parse(raw),company=d.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","start_outgoing","probe","check_draft","list_submissions","list_credit_workspace","list_incoming_workspace","start_incoming","set_incoming_auto_sync","sync_incoming_page","review_incoming","list_supplier_payables","review_incoming_vat","post_incoming_expense","record_supplier_payment","reverse_supplier_payment","export_credit_document","plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
-    if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+    const reader=req.body?.getReader();
+    if(!reader)return json({error:"Invalid request"},400);
+    const chunks:Uint8Array[]=[];let size=0;
+    try{while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>8192){await reader.cancel();return json({error:"Invalid request"},400);}chunks.push(part.value);}}finally{reader.releaseLock();}
+    const data=new Uint8Array(size);let pos=0;for(const chunk of chunks){data.set(chunk,pos);pos+=chunk.length;}
+    let d:any;
+    try{d=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(data));}catch{return json({error:"Invalid request"},400);}
+    if(!d||typeof d!=="object"||Array.isArray(d))return json({error:"Invalid request"},400);
+    const company=d.company_id;
+    if(!Number.isSafeInteger(company)||company<=0||company>2147483647||!["status","start","start_outgoing","probe","check_draft","list_submissions","list_credit_workspace","list_incoming_workspace","start_incoming","set_incoming_auto_sync","sync_incoming_page","review_incoming","list_supplier_payables","review_incoming_vat","post_incoming_expense","record_supplier_payment","reverse_supplier_payment","export_credit_document","plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit","prepare_submission","confirm_submission","recover_submission"].includes(d.action))return json({error:"Invalid request"},400);
+    if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
     if(["plan_credit","abandon_credit","prepare_credit","confirm_credit","post_credit"].includes(d.action)){
       // Every mutation remains behind independent environment and database locks.
       if(!outgoingConfigured||Deno.env.get("WAFEQ_LIVE_SUBMISSION_ENABLED")!=="true"||Deno.env.get("WAFEQ_LIVE_CREDIT_ENABLED")!=="true")return json({status:"blocked",reason:"credit_release_locked"});
       const rpc=async(name:string,args:Record<string,unknown>)=>{
+        if(!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
         const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
         if(!r.ok){await r.body?.cancel();throw Error("credit storage unavailable");}
         return await r.json();
@@ -161,7 +184,7 @@ Deno.serve(async req=>{
         if(d.action==="plan_credit"){
           if(!validUuid(d.original_submission_id)||!validUuid(d.request_id)||!Number.isSafeInteger(d.net_fils)||d.net_fils<=0||typeof d.reason!=="string"||d.reason.length>800)return json({error:"Invalid credit request"},400);
           const r=await rpc("erp_prepare_live_credit_draft",{p_company:company,p_user:user,p_original:d.original_submission_id,p_request:d.request_id,p_net:d.net_fils,p_reason:d.reason});
-          if(r?.company_id!==company||!await activeAccess(user,company))return json({error:"Credit plan unavailable"},403);
+          if(r?.company_id!==company||!await requestAccess(req,user,company))return json({error:"Credit plan unavailable"},403);
           return json({status:r.status,draft_id:r.id,net_fils:r.net_fils,vat_fils:r.vat_fils,total_fils:r.total_fils,financial_posted:false,company_id:company,environment:"live"});
         }
         if(!validUuid(d.draft_id))return json({error:"Invalid draft"},400);
@@ -177,7 +200,7 @@ Deno.serve(async req=>{
           return json({status:r?.status,draft_id:d.draft_id,company_id:company,environment:"live",financial_posted:r?.status==="posted"});
         }
         const resolveGrant=async(record:any)=>{
-          if(record.company_id!==company||!await activeAccess(user,company))return null;
+          if(record.company_id!==company||!await requestAccess(req,user,company))return null;
           const [g,identity]=await Promise.all([rowFor(company),companyIdentity(company)]);
           if(!g||g.status!=="authorized"||g.requested_mode!=="outgoing"||g.tin!==identity.tin)return null;
           return {active:true,environment:"live",company_id:company,connection_attempt_id:g.attempt_id,taxpayer_id:g.taxpayer_id,grant_id:g.grant_id,scopes:g.approved_scopes};
@@ -199,11 +222,12 @@ Deno.serve(async req=>{
       const response=await fetch(base+"/rest/v1/rpc/erp_credit_export_document",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user,p_draft:d.draft_id})});
       if(!response.ok){await response.body?.cancel();return json({status:"blocked",reason:"verified_export_unavailable"});}
       const r=await response.json();
-      if(!r||r.company_id!==company||r.draft_id!==d.draft_id||r.environment!=="live"||r.status!=="verified_credit_document"||r.xml_verified!==true||r.send_enabled!==false||typeof r.xml_text!=="string"||new TextEncoder().encode(r.xml_text).length>262144||hex(await digest(r.xml_text))!==r.xml_sha256||!await activeAccess(user,company))return json({status:"blocked",reason:"verified_export_unavailable"});
+      if(!r||r.company_id!==company||r.draft_id!==d.draft_id||r.environment!=="live"||r.status!=="verified_credit_document"||r.xml_verified!==true||r.send_enabled!==false||typeof r.xml_text!=="string"||new TextEncoder().encode(r.xml_text).length>262144||hex(await digest(r.xml_text))!==r.xml_sha256||!await requestAccess(req,user,company))return json({status:"blocked",reason:"verified_export_unavailable"});
       return json(r);
     }
     if(["list_supplier_payables","review_incoming_vat","post_incoming_expense","record_supplier_payment","reverse_supplier_payment"].includes(d.action)){
       const rpc=async(name:string,args:Record<string,unknown>)=>{
+        if(!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
         const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
         if(!r.ok){await r.body?.cancel();throw Error("Supplier accounting unavailable");}
         return await r.json();
@@ -213,7 +237,7 @@ Deno.serve(async req=>{
       try{
         if(d.action==="list_supplier_payables"){
           const result=await rpc("erp_list_supplier_payables",scope);
-          if(result?.company_id!==company||result.environment!=="live"||!Array.isArray(result.rows)||result.rows.some((x:any)=>x.company_id!==company)||!await activeAccess(user,company))return json({error:"Payables unavailable"},403);
+          if(result?.company_id!==company||result.environment!=="live"||!Array.isArray(result.rows)||result.rows.some((x:any)=>x.company_id!==company)||!await requestAccess(req,user,company))return json({error:"Payables unavailable"},403);
           let ready=false;try{ready=await enabled();}catch{/* locked */}
           return json({...result,payment_enabled:ready});
         }
@@ -234,7 +258,7 @@ Deno.serve(async req=>{
           if(!validUuid(d.payment_id)||typeof d.reason!=="string"||d.reason.length>800)return json({error:"Invalid reversal"},400);
           result=await rpc("erp_reverse_supplier_payment",{...scope,p_payment:d.payment_id,p_reason:d.reason});
         }
-        if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+        if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
         return json({...result,company_id:company,environment:"live"});
       }catch{return json({status:"blocked",reason:"incoming_accounting_unavailable"});}
     }
@@ -243,6 +267,7 @@ Deno.serve(async req=>{
       const tin=await companyTin(company);
       if(!tin)return json({error:"Confirm company TIN and TRN"},409);
       const stateToken=b64(bytes(32)),verifier=b64(bytes(64)),attempt=crypto.randomUUID(),external="almaskan-inbound-"+attempt;
+      if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
       if(await incomingRpc("erp_incoming_auth_start",{p_company:company,p_user:user,p_id:attempt,p_tin:tin,p_hash:hex(await digest(stateToken)),p_verifier:verifier})!==true)return json({status:"blocked",reason:"inbound_authorization_unavailable"});
       const url=new URL(AUTH);
       url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:scopesForMode("incoming").join(" "),state:stateToken,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"Al Maskan ERP incoming invoices",external_id:external,tin_hint:tin}).toString();
@@ -251,6 +276,7 @@ Deno.serve(async req=>{
     if(d.action==="set_incoming_auto_sync"){
       if(d.confirmed!==true||typeof d.enabled!=="boolean"||(d.enabled&&(!configured||Deno.env.get("WAFEQ_INCOMING_AUTO_SYNC_ENABLED")!=="true"||Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")!=="true"||d.cost_acknowledged!==true)))return json({status:"blocked",reason:"incoming_sync_locked"});
       try{
+        if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
         const r=await incomingRpc("erp_incoming_set_auto_sync",{p_company:company,p_user:user,p_enabled:d.enabled});
         return json({...r,company_id:company,environment:"live"});
       }catch{return json({status:"blocked",reason:"incoming_sync_unavailable"});}
@@ -258,12 +284,13 @@ Deno.serve(async req=>{
     if(d.action==="sync_incoming_page"){
       if(!configured||Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")!=="true")return json({status:"blocked",reason:"incoming_release_locked"});
       const rpc=async(name:string,args:Record<string,unknown>)=>{
+        if(!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
         const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
         if(!r.ok){await r.body?.cancel();throw Error("Incoming storage unavailable");}
         return await r.json();
       };
       const read=createIncomingReader({key,approvedHost:(Deno.env.get("WAFEQ_LIVE_XML_DOWNLOAD_HOST")??"").trim().toLowerCase(),
-        loadGrant:async(s:any)=>await activeAccess(user,company)?rpc("erp_incoming_load_grant",{p_company:company,p_user:user}):null,
+        loadGrant:async(s:any)=>await requestAccess(req,user,company)?rpc("erp_incoming_load_grant",{p_company:company,p_user:user}):null,
         ingest:async(s:any,attempt:string,meta:any,xml:string)=>rpc("erp_incoming_ingest_xml",{p_company:company,p_user:user,p_attempt:attempt,p_meta:meta,p_xml:xml})});
       const result=await read({company,user},d.offset??0);
       return json({...result,company_id:company,environment:"live"});
@@ -271,17 +298,18 @@ Deno.serve(async req=>{
     if(d.action==="review_incoming"){
       if(Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")!=="true")return json({status:"blocked",reason:"incoming_release_locked"});
       if(!validUuid(d.document_id)||typeof d.evidence_sha256!=="string"||! /^[a-f0-9]{64}$/.test(d.evidence_sha256)||!["approved_for_accounting_review","excluded"].includes(d.decision)||typeof d.reason!=="string"||d.reason.trim().length<8||d.reason.length>800)return json({error:"Invalid review"},400);
+      if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
       const r=await fetch(base+"/rest/v1/rpc/erp_incoming_review",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user,p_document:d.document_id,p_hash:d.evidence_sha256,p_decision:d.decision,p_reason:d.reason})});
       if(!r.ok){await r.body?.cancel();return json({status:"blocked",reason:"review_unavailable"});}
       const result=await r.json();
-      if(!result||result.id!==d.document_id||result.status!==d.decision||result.financial_posted!==false||!await activeAccess(user,company))return json({status:"blocked",reason:"review_unconfirmed"});
+      if(!result||result.id!==d.document_id||result.status!==d.decision||result.financial_posted!==false||!await requestAccess(req,user,company))return json({status:"blocked",reason:"review_unconfirmed"});
       return json({...result,company_id:company,environment:"live"});
     }
     if(d.action==="list_incoming_workspace"){
       const response=await fetch(base+"/rest/v1/rpc/erp_list_incoming_workspace",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
       if(!response.ok){await response.body?.cancel();return json({error:"Incoming workspace unavailable"},503);}
       const r=await response.json();
-      if(!r||r.company_id!==company||r.environment!=="live"||r.financial_posted!==false||!Array.isArray(r.rows)||r.rows.some((x:any)=>x.company_id!==company)||!await activeAccess(user,company))return json({error:"Incoming workspace unavailable"},403);
+      if(!r||r.company_id!==company||r.environment!=="live"||r.financial_posted!==false||!Array.isArray(r.rows)||r.rows.some((x:any)=>x.company_id!==company)||!await requestAccess(req,user,company))return json({error:"Incoming workspace unavailable"},403);
       let enabled=false;
       if(configured&&Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")==="true"){
         try{
@@ -289,7 +317,7 @@ Deno.serve(async req=>{
           if(grant.ok){const g=await grant.json();enabled=g?.company_id===company&&g.scopes?.includes("inbound:read");}else await grant.body?.cancel();
         }catch{/* fail closed */}
       }
-      if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+      if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
             let accounting=false;
       if(enabled&&Deno.env.get("WAFEQ_INCOMING_ACCOUNTING_ENABLED")==="true"){
         try{
@@ -302,14 +330,14 @@ Deno.serve(async req=>{
       if(incomingConfigured&&["not_connected","retry"].includes(setup?.state)){
         try{onboarding=await incomingRpc("erp_incoming_onboarding_enabled",{})===true&&!!await companyTin(company);}catch{/* locked */}
       }
-      if(setup?.company_id!==company||!await activeAccess(user,company))return json({error:"Company access denied"},403);
+      if(setup?.company_id!==company||!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
       return json({...r,sync_enabled:enabled,review_enabled:enabled,accounting_enabled:accounting,incoming_setup:setup,onboarding_enabled:onboarding,auto_sync_available:enabled&&Deno.env.get("WAFEQ_INCOMING_AUTO_SYNC_ENABLED")==="true"});
     }
     if(d.action==="list_credit_workspace"){
       const response=await fetch(base+"/rest/v1/rpc/erp_list_einvoice_credit_workspace",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
       if(!response.ok){await response.body?.cancel();return json({error:"Credit workspace unavailable"},503);}
       const result=await response.json();
-      if(!result||result.company_id!==company||result.environment!=="live"||result.send_enabled!==false||result.financial_posted!==false||!Array.isArray(result.originals)||!Array.isArray(result.plans)||[...result.originals,...result.plans].some((r:any)=>r.company_id!==company)||!await activeAccess(user,company))return json({error:"Credit workspace unavailable"},403);
+      if(!result||result.company_id!==company||result.environment!=="live"||result.send_enabled!==false||result.financial_posted!==false||!Array.isArray(result.originals)||!Array.isArray(result.plans)||[...result.originals,...result.plans].some((r:any)=>r.company_id!==company)||!await requestAccess(req,user,company))return json({error:"Credit workspace unavailable"},403);
       // Read-only UI capabilities become true only after explicit release flags
       // and the actual private gate RPC permissions are enabled.
       const flag=async(name:string)=>{
@@ -323,27 +351,28 @@ Deno.serve(async req=>{
       const planning=released&&await flag("erp_live_credit_draft_enabled");
       const issuing=planning&&await flag("erp_live_credit_issue_enabled")&&await flag("erp_live_submission_release_enabled");
       const posting=issuing&&Deno.env.get("WAFEQ_LIVE_CREDIT_POSTING_ENABLED")==="true"&&await flag("erp_live_credit_posting_enabled");
-      if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+      if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
       return json({...result,planning_enabled:planning,issuance_enabled:issuing,posting_enabled:posting});
     }
     if(d.action==="list_submissions"){
       const response=await fetch(base+"/rest/v1/rpc/erp_list_live_submission_status",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
       if(!response.ok){await response.body?.cancel();return json({error:"Submission register unavailable"},503);}
       const result=await response.json();
-      if(!result||result.company_id!==company||result.environment!=="live"||result.send_enabled!==false||!Array.isArray(result.rows)||result.rows.some((r:any)=>r.company_id!==company)||!await activeAccess(user,company))return json({error:"Submission register unavailable"},403);
+      if(!result||result.company_id!==company||result.environment!=="live"||result.send_enabled!==false||!Array.isArray(result.rows)||result.rows.some((r:any)=>r.company_id!==company)||!await requestAccess(req,user,company))return json({error:"Submission register unavailable"},403);
       return json(result);
     }
     if(["prepare_submission","confirm_submission","recover_submission"].includes(d.action)){
       // The hosted release remains fail-closed at both environment and SQL level.
       if(!outgoingConfigured||Deno.env.get("WAFEQ_LIVE_SUBMISSION_ENABLED")!=="true")return json({status:"blocked",reason:"production_release_locked"});
       const rpc=async(name:string,args:Record<string,unknown>)=>{
+        if(!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
         const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
         if(!r.ok){await r.body?.cancel();throw Error("workflow storage unavailable");}
         return await r.json();
       };
       try{if(await rpc("erp_live_submission_release_enabled",{})!==true)return json({status:"blocked",reason:"production_release_locked"});}catch{return json({status:"blocked",reason:"production_release_locked"});}
       const resolveGrant=async(record:any)=>{
-        if(record.company_id!==company||!await activeAccess(user,company))return null;
+        if(record.company_id!==company||!await requestAccess(req,user,company))return null;
         const [g,identity]=await Promise.all([rowFor(company),companyIdentity(company)]);
         if(!g||g.status!=="authorized"||g.requested_mode!=="outgoing"||g.tin!==identity.tin)return null;
         return {active:true,environment:"live",company_id:company,connection_attempt_id:g.attempt_id,taxpayer_id:g.taxpayer_id,grant_id:g.grant_id,scopes:g.approved_scopes};
@@ -368,7 +397,7 @@ Deno.serve(async req=>{
     }
     const tin=await companyTin(company),row=await rowFor(company),state=stateOf(row,tin);
     if(d.action==="status"){
-      if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+      if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
       return json({configured,outgoing_configured:outgoingConfigured,identity_ready:tin!==null,state,mode:row?.requested_mode??"read_only",outgoing_permission:state==="authorized_outgoing"});
     }
     if(!configured)return json({error:"Live setup disabled"},409);
@@ -382,12 +411,12 @@ Deno.serve(async req=>{
       const r=await fetch("https://api.wafeq.com/ae/v1/invoices?direction=outbound&limit=1&offset=0",{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Api-Key "+key,"x-ae-taxpayer-id":row.taxpayer_id,"x-ae-grant-id":row.grant_id,Accept:"application/json"}});
       await r.body?.cancel();
       const fresh=await rowFor(company);
-      if(!await activeAccess(user,company)||await companyTin(company)!==tin||fresh?.attempt_id!==row.attempt_id||fresh?.grant_id!==row.grant_id||fresh?.status!=="authorized")return json({api_status:"authorization_required"});
+      if(!await requestAccess(req,user,company)||await companyTin(company)!==tin||fresh?.attempt_id!==row.attempt_id||fresh?.grant_id!==row.grant_id||fresh?.status!=="authorized")return json({api_status:"authorization_required"});
       if(r.status!==200)return json({api_status:[401,403,404].includes(r.status)?"rejected":"unavailable"});
       const identity=await companyIdentity(company);
-      if(!await stillAuthorized(user,company,row,identity))return json({api_status:"authorization_required"});
+      if(!await stillAuthorized(req,user,company,row,identity))return json({api_status:"authorization_required"});
       const seller=await registeredSeller(row,identity);
-      if(!await stillAuthorized(user,company,row,identity))return json({api_status:"authorization_required"});
+      if(!await stillAuthorized(req,user,company,row,identity))return json({api_status:"authorization_required"});
       return json({api_status:"verified_read_only",seller_status:seller});
     }
     if(!["not_connected","retry"].includes(state))return json({error:"Existing authorization or attempt. Review in Wafeq before changing."},409);
@@ -395,7 +424,7 @@ Deno.serve(async req=>{
     if(mode==="outgoing"&&!outgoingConfigured)return json({error:"Outgoing authorization disabled"},409);
     const stateToken=b64(bytes(32)),verifier=b64(bytes(64)),attempt=crypto.randomUUID(),external="almaskan-live-"+attempt;
     const record={company_id:company,requested_mode:mode,approved_scopes:[],attempt_id:attempt,initiator:user,expected_tin:tin,external_id:external,state_hash:hex(await digest(stateToken)),pkce_verifier:verifier,status:"pending",expires_at:new Date(Date.now()+600000).toISOString(),taxpayer_id:null,grant_id:null,tin:null,updated_at:now()};
-    if(!await activeAccess(user,company))return json({error:"Company access denied"},403);
+    if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
     if(row){
       const changed=await db(TABLE,{attempt_id:"eq."+row.attempt_id,status:"eq."+row.status,updated_at:"eq."+row.updated_at},"PATCH",record);
       if(changed.length!==1)return json({error:"Authorization already started"},409);

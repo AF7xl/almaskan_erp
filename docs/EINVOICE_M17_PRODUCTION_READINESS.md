@@ -33,3 +33,6 @@ Status: locked engineering candidate; no authority to activate live e-invoicing.
 - Wafeq live onboarding: https://wafeq-e-invoicing-asp.readme.io/docs/go-live
 - Wafeq authentication: https://wafeq-e-invoicing-asp.readme.io/docs/authentication
 - Supabase security: https://supabase.com/docs/guides/security/product-security
+
+## 17.2a — current-session authorization boundary
+User-driven live API calls now check the authenticated JWT's current session, active administrator membership, tenant and account state through a boolean-only invoker RPC backed by a narrowly scoped private definer function. No direct client access to auth.sessions or auth.users and no private-schema usage grant. Rechecks at provider preflight, scoped RPC calls and key user-driven mutations; request bodies bounded before parsing. OAuth callback and unattended jobs retain their distinct authorization model. This does not yet implement transaction-level session binding for every future write or enforce MFA/session inactivity settings; remaining runtime role design and independent reviewer workflow must be tested before release. Supabase session reference: https://supabase.com/docs/guides/auth/sessions .

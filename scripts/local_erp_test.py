@@ -628,3 +628,20 @@ assert request('/rest/v1/rpc/erp_incoming_setup_status','POST',{'p_company':1,'p
 deny(lambda:rest('erp_incoming_auth_attempts',admin=True,query='select=pkce_verifier'))
 deny(lambda:request('/rest/v1/rpc/erp_incoming_auth_claim','POST',{'p_hash':'0'*64},admin=True))
 print('EINVOICE_INCOMING_CONSENT_ACL_PASS')
+
+# M17: actual local JWT session checks, no hosted login or session changes.
+session_rpc='/rest/v1/rpc/erp_current_live_admin_session'
+assert request(session_rpc,'POST',{'p_company':1},token=a) is True
+assert request(session_rpc,'POST',{'p_company':2},token=a) is False
+assert request(session_rpc,'POST',{'p_company':2},token=b) is True
+deny(lambda:request(session_rpc,'POST',{'p_company':1}))
+deny(lambda:request(session_rpc,'POST',{'p_company':1},admin=True))
+deny(lambda:request(session_rpc,'POST',{'p_company':1,'p_user':review_user},token=b))
+revoked=provision(f"ci-session-{suffix}@example.com",secrets.token_urlsafe(24),[1])
+assert request(session_rpc,'POST',{'p_company':1},token=revoked) is True
+request('/auth/v1/logout?scope=local','POST',token=revoked)
+try:
+    assert request(session_rpc,'POST',{'p_company':1},token=revoked) is False
+except ApiError as exc:
+    assert exc.status in (401,403)
+print('M17_LIVE_SESSION_AUTHORIZATION_PASS')

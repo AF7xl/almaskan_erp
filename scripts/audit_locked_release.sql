@@ -49,6 +49,11 @@ begin
  and (has_function_privilege('authenticated',p.oid,'execute') or has_function_privilege('anon',p.oid,'execute')
  or (p.oid<>to_regprocedure('public.erp_incoming_setup_status(integer,uuid)') and has_function_privilege('service_role',p.oid,'execute')));
  if failures is not null then raise exception 'M17: locked workflow RPC privileges: %',failures;end if;
+ if not has_function_privilege('authenticated','public.erp_current_live_admin_session(integer)','execute')
+ or has_function_privilege('service_role','public.erp_current_live_admin_session(integer)','execute')
+ or has_function_privilege('anon','public.erp_current_live_admin_session(integer)','execute')
+ or has_schema_privilege('authenticated','erp_private','usage')
+ or has_table_privilege('authenticated','auth.sessions','select') then raise exception 'M17: invalid session-check privilege boundary';end if;
  if exists(select 1 from storage.buckets where public) then raise exception 'M17: public storage bucket in locked ERP';end if;
  raise notice 'M17_RELEASE_LOCK_SECURITY_BASELINE_PASS';
 end $audit$;
