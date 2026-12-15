@@ -50,6 +50,24 @@ begin
  insert into public.erp_live_independent_reviews(company_id,draft_id,evidence_sha256,grant_attempt,reviewed_by,buyer_identity_ref,tax_scope_ref,external_history_ref,expires_at)
  values(1,d.id,d.content_sha256,attempt,independent_reviewer,'CI buyer evidence','CI tax evidence','CI history evidence',clock_timestamp()+interval '1 day');
  if not public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,fingerprint,attempt) or public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,repeat('0',64),attempt) then raise exception 'Independent gate not bound to exact evidence'; end if;
+ -- The second reviewer must still be authorized when approval is used.
+ update public.erp_members set active=false where user_id=independent_reviewer;
+ if public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,fingerprint,attempt) then raise exception 'Disabled independent reviewer accepted'; end if;
+ update public.erp_members set active=true where user_id=independent_reviewer;
+ if not public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,fingerprint,attempt) then raise exception 'Restored reviewer unexpectedly rejected'; end if;
+ -- Immutable evidence must not be rewritten or erased even by the fixture owner.
+ begin
+   update public.erp_live_independent_reviews set buyer_identity_ref='CI altered evidence' where draft_id=d.id and reviewed_by=independent_reviewer;
+   raise exception 'Independent review evidence altered';
+ exception when invalid_parameter_value then null;
+ end;
+ begin
+   delete from public.erp_live_independent_reviews where draft_id=d.id and reviewed_by=independent_reviewer;
+   raise exception 'Independent review evidence deleted';
+ exception when invalid_parameter_value then null;
+ end;
+ if not public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,fingerprint,attempt) then raise exception 'Independent review changed after denied tampering'; end if;
+ raise notice 'M17_INDEPENDENT_REVIEW_REVOCATION_IMMUTABILITY_PASS';
  raise notice 'EINVOICE_INDEPENDENT_REVIEW_GATE_PASS';
  response:=jsonb_build_object('valid',true,'invoice_type_code','380','route','delivery','invoice_id',i.invoice_number,'effective_recipient_id','0235:1990000002','errors','[]'::jsonb,'warnings','[]'::jsonb);
  -- Reject provider checks with warnings or unconfirmed routes.
