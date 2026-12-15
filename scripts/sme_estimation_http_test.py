@@ -425,6 +425,17 @@ assert header_request("authenticated/erp-project-files/"+recovered_path,c)==bann
 deny(lambda:header_request("authenticated/erp-project-files/"+recovered_path,b),(400,401,403,404))
 print("M18_PRIVATE_FILE_RECOVERY_FIXTURE_PASS")
 
+# Apply only the disposable M18 recovery candidate. The API origin guard
+# above has already rejected every hosted URL; target the named local CI DB.
+import subprocess
+from pathlib import Path
+subprocess.run(
+    ["docker", "exec", "-i", "supabase_db_almaskan_erp_local",
+     "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
+    input=Path(__file__).with_name("m18_mfa_recovery_candidate.sql").read_bytes(),
+    check=True,
+)
+
 # Genuine local Auth TOTP challenge, using only the synthetic third account.
 # The authenticator secret and codes are never printed or persisted.
 import base64
@@ -436,6 +447,9 @@ def totp(secret):
     digest=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
     offset=digest[-1]&15
     return f"{(int.from_bytes(digest[offset:offset+4],'big')&0x7fffffff)%1000000:06d}"
+# Retain a distinct password-only session from before MFA enrollment.
+pre_enrollment=request("/auth/v1/token?grant_type=password",data={"email":c_email,"password":c_password})["access_token"]
+assert get("erp_company","id=eq.3",pre_enrollment)
 factor=request("/auth/v1/factors",data={"factor_type":"totp","friendly_name":"CI authenticator","issuer":"ERP CI"},token=c)
 factor_id=factor["id"]
 secret=factor["totp"]["secret"]
@@ -472,8 +486,16 @@ denied_status=(401,403,404)
 deny(lambda:request(recovery_path,method="DELETE",token=b),denied_status)
 assert get("erp_company","id=eq.3",enrolled_token)
 request(recovery_path,method="DELETE",admin=True)
-assert not get("erp_company","id=eq.3",enrolled_token)
-assert not get("erp_audit_events","company_id=eq.3",enrolled_token)
+# Neither an old AAL2 session nor an earlier password-only session
+# can regain ERP access after the verified factor is removed.
+for stale in (enrolled_token, pre_enrollment, password_only):
+    assert not get("erp_company","id=eq.3",stale)
+    assert not get("erp_audit_events","company_id=eq.3",stale)
+    deny(lambda:header_request("authenticated/erp-project-files/"+file_path,stale),(400,401,403,404))
+    deny(lambda:add("erp_customers",{"company_id":3,"name":"Stale recovery token"},stale))
+# Recovery must not revoke unrelated users.
+assert get("erp_company","id=eq.2",b)
+assert not get("erp_company","id=eq.3",b)
 deny(lambda:header_request("authenticated/erp-project-files/"+file_path,enrolled_token),(400,401,403,404))
 recovered=request("/auth/v1/token?grant_type=password",data={"email":c_email,"password":c_password})["access_token"]
 assert get("erp_company","id=eq.3",recovered)
