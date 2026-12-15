@@ -11,7 +11,7 @@ Future<void> saveInvoicePdf(BuildContext context,Map<String,dynamic> row) async{
   final design=await issuedDocumentDesign(row,row['kind']?.toString()??'invoice');
   if(!context.mounted)return;
   await exportArchivedPdf(context,row,'invoice',row['invoice_number'] as String,() async{
-  final assets=await DocumentAssets.fromSnapshot(row['company_snapshot'] as Map);
+  final assets=await withIssuedLetterhead(await DocumentAssets.fromSnapshot(row['company_snapshot'] as Map),design,row['company_id'] as int);
   final displayRow=await quotationWithCurrentContactDetails(row);
   return buildInvoicePdf(displayRow,assets:assets,design:design??DocumentDesign.classic);
 },allowUpdatedLayout:design==null);
