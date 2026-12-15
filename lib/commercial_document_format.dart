@@ -439,9 +439,9 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
     }
   }
   try{assets=await previewAssets(displayDoc.company);}catch(_){assetError='Some document images could not be loaded.';}
-  if(documentDesignExportsEnabled){
+  final companyId=doc.row['company_id']??displayDoc.company['id'];
+  if(saved||companyId is int){
     try{
-      final companyId=doc.row['company_id']??displayDoc.company['id'];
       if(companyId is! int)throw StateError('Company missing from preview');
       final kind=doc.row['kind']?.toString()??(doc.invoice?'invoice':'quotation');
       final selected=saved?await issuedDocumentDesign(doc.row,kind):await draftDocumentDesign(companyId,kind);
