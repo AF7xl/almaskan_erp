@@ -105,3 +105,57 @@ assert provision(req_a,a)==str(first)
 assert call("/rest/v1/erp_company?select=id",a_token,method="GET")==[]
 assert call("/rest/v1/erp_company?select=id",b_token,method="GET")==[{"id":second}]
 print("M21_CONTROLLED_ONBOARDING_ATOMIC_ISOLATION_PASS")
+
+# Team lifecycle is operator-only and limited to newly provisioned tenants.
+team_signature="erp_private.manage_erp_team_member(uuid,integer,uuid,uuid,text,integer,text)"
+assert sql("select count(*) from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,'"+team_signature+"','EXECUTE');")=="0"
+
+def team(request,company,approver,target,action,revision,name="",expected=True):
+    return sql("select erp_private.manage_erp_team_member(:'request'::uuid,:'company'::integer,:'approver'::uuid,:'target'::uuid,:'action',:'revision'::integer,:'name');",
+      {"request":request,"company":company,"approver":approver,"target":target,"action":action,"revision":revision,"name":name},expected)
+
+# Exercise genuine local Auth invite verification (no external email delivery).
+invite_email="ci-m21-invite-"+uuid.uuid4().hex+"@example.com"
+inv=call("/auth/v1/admin/generate_link",data={"type":"invite","email":invite_email},admin=True)
+identity=inv.get("user",inv)["id"]
+properties=inv.get("properties",inv)
+hashed=properties["hashed_token"]
+team_request=str(uuid.uuid4())
+team(team_request,second,b[0],identity,"add",0,"Invited administrator",expected=False)
+verified=call("/auth/v1/verify",data={"type":"invite","token_hash":hashed})
+invite_token=verified["access_token"]
+assert verified["user"]["id"]==identity
+assert call("/rest/v1/erp_company?select=id",invite_token,method="GET")==[]
+password=secrets.token_urlsafe(24)
+call("/auth/v1/user",invite_token,{"password":password},method="PUT")
+staff=(identity,invite_email,password)
+staff_token=login(staff)
+team(str(uuid.uuid4()),second,a[0],identity,"add",0,"Foreign approval",expected=False)
+team(str(uuid.uuid4()),second,b[0],a[0],"add",0,"Existing identity",expected=False)
+assert team(team_request,second,b[0],identity,"add",0,"Invited administrator")=="1"
+assert team(team_request,second,b[0],identity,"add",0,"Invited administrator")=="1"
+assert call("/rest/v1/erp_company?select=id",staff_token,method="GET")==[{"id":second}]
+denied(lambda:call("/rest/v1/rpc/manage_erp_team_member",staff_token,
+    {"p_request":str(uuid.uuid4()),"p_company":second,"p_owner":b[0],"p_target":identity,
+     "p_action":"suspend","p_revision":1,"p_name":""}))
+denied(lambda:call("/rest/v1/erp_members?user_id=eq."+identity,staff_token,
+    {"active":False},method="PATCH"))
+team(str(uuid.uuid4()),second,b[0],b[0],"suspend",1,expected=False)
+team(str(uuid.uuid4()),first,b[0],identity,"suspend",1,expected=False)
+suspend_req=str(uuid.uuid4())
+assert team(suspend_req,second,b[0],identity,"suspend",1)=="2"
+assert call("/rest/v1/erp_company?select=id",staff_token,method="GET")==[]
+denied(lambda:call("/rest/v1/erp_customers",staff_token,{"company_id":second,"name":"Suspended write"}))
+assert team(team_request,second,b[0],identity,"add",0,"Invited administrator")=="1"
+assert call("/rest/v1/erp_company?select=id",staff_token,method="GET")==[]
+team(str(uuid.uuid4()),second,b[0],identity,"reactivate",1,expected=False)
+suspended_token=login(staff)
+assert team(str(uuid.uuid4()),second,b[0],identity,"reactivate",2)=="3"
+for old in (invite_token,staff_token,suspended_token):
+    assert call("/rest/v1/erp_company?select=id",old,method="GET")==[]
+fresh=login(staff)
+assert call("/rest/v1/erp_company?select=id",fresh,method="GET")==[{"id":second}]
+assert team(suspend_req,second,b[0],identity,"suspend",1)=="2"
+assert call("/rest/v1/erp_company?select=id",fresh,method="GET")==[{"id":second}]
+assert call("/rest/v1/erp_company?select=id",b_token,method="GET")==[{"id":second}]
+print("M21_AUTH_INVITE_TEAM_LIFECYCLE_PASS")
