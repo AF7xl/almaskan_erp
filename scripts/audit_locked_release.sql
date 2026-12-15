@@ -75,11 +75,19 @@ begin
  where n.nspname='public' and p.proname in ('erp_list_live_submission_status','erp_list_einvoice_credit_workspace','erp_list_incoming_workspace','erp_list_supplier_payables')
  and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute'));
  if failures is not null then raise exception 'M17: direct client access to actor-parameter register RPCs: %',failures;end if;
- -- Until the candidate is separately reviewed and migrated, its temporary
- -- functions must not survive the disposable CI transaction.
- if to_regprocedure('public.erp_session_live_register(integer,text)') is not null
- or to_regprocedure('erp_private.session_live_register(integer,text)') is not null
- then raise exception 'M17: session register candidate unexpectedly persisted';end if;
+ -- Migrated session-bound register is the only authenticated entry point.
+ if to_regprocedure('public.erp_session_live_register(integer,text)') is null
+ or to_regprocedure('erp_private.session_live_register(integer,text)') is null
+ or not has_function_privilege('authenticated','public.erp_session_live_register(integer,text)','execute')
+ or has_function_privilege('anon','public.erp_session_live_register(integer,text)','execute')
+ or has_function_privilege('service_role','public.erp_session_live_register(integer,text)','execute')
+ or not has_function_privilege('authenticated','erp_private.session_live_register(integer,text)','execute')
+ or has_function_privilege('anon','erp_private.session_live_register(integer,text)','execute')
+ or has_function_privilege('service_role','erp_private.session_live_register(integer,text)','execute')
+ or has_schema_privilege('authenticated','erp_private','usage')
+ or (select prosecdef from pg_proc where oid=to_regprocedure('public.erp_session_live_register(integer,text)'))
+ or not (select prosecdef from pg_proc where oid=to_regprocedure('erp_private.session_live_register(integer,text)'))
+ then raise exception 'M17: invalid migrated register ACL boundary';end if;
  if exists(select 1 from storage.buckets where public) then raise exception 'M17: public storage bucket in locked ERP';end if;
  raise notice 'M17_RELEASE_LOCK_SECURITY_BASELINE_PASS';
 end $audit$;
