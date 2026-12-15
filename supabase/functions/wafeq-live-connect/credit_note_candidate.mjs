@@ -3,7 +3,7 @@
 // No network call occurs during mapping. Never reuse the original invoice's key.
 import {bodyHash} from "./live_submission_machine.mjs";
 import {inspectPayload,authorizedWriteGrant} from "./live_provider.mjs";
-import {validLiveKey} from "./live_identity.mjs";
+import {validLiveKey,boundedProviderJson} from "./live_identity.mjs";
 const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const day=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 const obj=v=>v!==null&&typeof v==="object"&&!Array.isArray(v)?v:null;
@@ -36,8 +36,7 @@ export function createCreditValidation({key,releaseGate,resolveGrant,fetcher=fet
    if(built.status!=="candidate_prepared"||Object.keys(built).some(k=>built[k]!==candidate?.[k])||!authorizedWriteGrant(await resolveGrant(original),original))return reject("candidate_or_grant_mismatch");
    const r=await fetcher("https://api.wafeq.com/ae/v1/credit-notes/validate",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Api-Key "+key,"x-ae-taxpayer-id":original.taxpayer_id,"x-ae-grant-id":original.grant_id,Accept:"application/json","Content-Type":"application/json"},body:built.payload});
    if(r.status!==200){await r.body?.cancel();return reject("provider_validation_unavailable");}
-   const raw=await r.text();if(raw.length>262144)return reject("provider_validation_unavailable");
-   const d=obj(JSON.parse(raw));
+   const d=obj(await boundedProviderJson(r));
    if(!d||d.valid!==true||d.invoice_id!==built.credit_note_number||d.invoice_type_code!=="381"||d.profile_execution_id!=="00000000"||d.effective_recipient_id!==built.recipient||d.route!=="delivery"||!Array.isArray(d.errors)||d.errors.length||!Array.isArray(d.warnings)||d.warnings.length)return reject("credit_validation_unconfirmed");
    return {status:"validated_candidate",payload_sha256:built.payload_sha256,response:{valid:true,invoice_id:d.invoice_id,invoice_type_code:"381",profile_execution_id:"00000000",effective_recipient_id:d.effective_recipient_id,route:"delivery",errors:[],warnings:[]},send_enabled:false};
   }catch{return reject("credit_validation_unavailable");}
