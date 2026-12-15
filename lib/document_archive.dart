@@ -33,25 +33,14 @@ Future<void> exportArchivedPdf(BuildContext context,Map row,String kind,String n
   final existing=await storage.list(path:folder,searchOptions:SearchOptions(search:file,limit:100));
   Uint8List bytes;
   if(existing.any((f)=>f.name==file&&f.id!=null)){
+    // Quotes and invoices use the current layout directly on re-export.
+    // The original archived copy remains immutable and is never overwritten.
     if(allowUpdatedLayout){
+      final generated=await render();
+      if(!isPdfBytes(generated)||generated.length>15728640)throw StateError('Invalid PDF');
       if(!context.mounted)return;
-      final updated=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
-        title:const Text('Export PDF'),
-        content:const Text('Choose the current document format or the original archived PDF. The original archived file will not be changed.'),
-        actions:[
-          TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),
-          OutlinedButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Original archived PDF')),
-          FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Updated layout')),
-        ],
-      ));
-      if(updated==null||!context.mounted)return;
-      if(updated){
-        final generated=await render();
-        if(!isPdfBytes(generated)||generated.length>15728640)throw StateError('Invalid PDF');
-        if(!context.mounted)return;
-        await showPdfExport(context,'$number-updated-layout',generated);
-        return;
-      }
+      await showPdfExport(context,number,generated);
+      return;
     }
     bytes=await storage.download(path);
   }else{
