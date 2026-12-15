@@ -96,7 +96,7 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
       }
       if (mounted) setState(() { orders = result; quotes = approved; expenseMatches=matches; materialExpenses=expenses; loading = false; ready = true; });
     } catch (_) {
-      if (mounted) setState(() { loading = false; message = 'LPO register unavailable. Retry after database verification.'; });
+      if (mounted) setState(() { loading = false; message = 'Could not load orders. Refresh to try again.'; });
     }
   }
 
@@ -258,7 +258,7 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
             Text('Total AED ${quoteMoney((row['net_fils'] as int) + (row['vat_fils'] as int))}'),
             Text(superseded.contains(row['id']) ? 'Superseded' : row['status'] == 'cancelled' ? 'Cancelled' : 'Recorded'),
             for(final m in supplierOrderMatches(row,orders,expenseMatches).where((m)=>!showHistory||m['lpo_id']==row['id']))
-              Text('Expense match: AED ${quoteMoney(m['matched_net_fils'] as int)} net · ${matchCurrent(m)?'Recorded version verified':'Changed — review required'}'),
+              Text('Expense match: AED ${quoteMoney(m['matched_net_fils'] as int)} net · ${matchCurrent(m)?'Matched':'Changed — review required'}'),
             if (!superseded.contains(row['id']) && row['status'] == 'recorded')
               Wrap(spacing: 8, runSpacing: 8, children: [
                 OutlinedButton(onPressed: busy || !ready ? null : () => edit(row), child: const Text('Revise')),
@@ -271,7 +271,7 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
           ]))),
         ],
         const SizedBox(height: 12),
-        const Text('Order values are informational only. Partial orders do not authorize additional billing. Supplier order commitments are not actual expenses.'),
+        const Text('Orders do not create invoices or expenses. Record supplier invoices separately.'),
         const SizedBox(height:16),
         if(direction=='received'&&ready) ExpansionTile(title:const Text('Original LPO documents'),subtitle:const Text('Shared private project documents. Include the LPO reference in the filename.'),children:[
           PrivateFilesPanel(key:ValueKey('lpo-files-${widget.companyId}-${widget.projectId}'),companyId:widget.companyId,projectId:widget.projectId),
