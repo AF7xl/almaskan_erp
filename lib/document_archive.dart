@@ -5,8 +5,8 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class DocumentAssets {
-  const DocumentAssets({this.logo,this.stamp,this.signature});
-  final pw.MemoryImage? logo,stamp,signature;
+  const DocumentAssets({this.logo,this.stamp,this.signature,this.letterhead});
+  final pw.MemoryImage? logo,stamp,signature,letterhead;
   static Future<DocumentAssets> fromSnapshot(Map company) async{
     final paths=Map<String,dynamic>.from(company['document_assets'] as Map? ?? {});
     final storage=Supabase.instance.client.storage.from('erp-company-assets');
