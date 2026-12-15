@@ -16,6 +16,11 @@ jobs:
           persist-credentials: false
       - name: M22 subscription payment evidence contracts
         run: python3 -m unittest discover -s scripts -p test_m22_stripe_evidence.py
+      - name: M22 Stripe sandbox SDK and reconciliation tests (no provider credentials)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/stripe-sdk"
+          "$RUNNER_TEMP/stripe-sdk/bin/pip" install stripe==12.5.2
+          "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m22_stripe_sandbox.py
       - name: Wafeq sandbox OAuth unit tests
         run: python3 -m unittest discover -s scripts -p test_wafeq_sandbox_oauth.py
       - name: E-invoice conversion fixture tests
