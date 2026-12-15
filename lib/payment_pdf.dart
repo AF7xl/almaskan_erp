@@ -7,6 +7,8 @@ import 'quote_math.dart';
 import 'document_archive.dart';
 import 'commercial_document_format.dart';
 import 'outstanding_statement.dart';
+import 'document_design.dart';
+import 'document_design_store.dart';
 
 int _f(Object? v)=>(v as num?)?.toInt()??0;
 String _m(Object? v)=>quoteMoney(_f(v));
@@ -37,10 +39,14 @@ pw.Widget _table(List<String> headers,List<List<String>> data,Map<int,pw.Alignme
   headerDecoration:pw.BoxDecoration(color:documentPdfRed),cellStyle:const pw.TextStyle(fontSize:9),
   cellAlignments:alignments,cellPadding:const pw.EdgeInsets.all(6),
 );
-Future<void> saveReceiptVoucher(BuildContext context,Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines)=>exportArchivedPdf(context,receipt,'receipt',receipt['receipt_number'] as String,() async{
+Future<void> saveReceiptVoucher(BuildContext context,Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines) async{
+  final design=await issuedDocumentDesign(receipt,'receipt');
+  if(!context.mounted)return;
+  await exportArchivedPdf(context,receipt,'receipt',receipt['receipt_number'] as String,() async{
   final assets=await DocumentAssets.fromSnapshot(receipt['company_snapshot'] as Map);
-  return buildReceiptVoucher(receipt,initialLines,assets:assets);
-},allowUpdatedLayout:true);
+  return buildReceiptVoucher(receipt,initialLines,assets:assets,design:design??DocumentDesign.classic);
+},allowUpdatedLayout:design==null);
+}
 
 final _receiptInk=PdfColor.fromHex('#252A32');
 final _receiptMuted=PdfColor.fromHex('#68717B');
@@ -48,7 +54,7 @@ final _receiptLine=PdfColor.fromHex('#DFE3E8');
 final _receiptTint=PdfColor.fromHex('#FAF1F1');
 
 pw.Widget _receiptLabel(String text)=>pw.Text(text,style:pw.TextStyle(fontSize:9,fontWeight:pw.FontWeight.bold,color:_receiptMuted,letterSpacing:.6));
-pw.Widget _receiptHeader(Map company,String number,DocumentAssets assets)=>pw.Column(
+pw.Widget _receiptHeader(Map company,String number,DocumentAssets assets,DocumentDesign design)=>pw.Column(
   crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
     pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
       pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
@@ -63,7 +69,7 @@ pw.Widget _receiptHeader(Map company,String number,DocumentAssets assets)=>pw.Co
       ])),
       pw.SizedBox(width:24),
       pw.SizedBox(width:180,child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.end,children:[
-        pw.Text('RECEIPT',style:pw.TextStyle(fontSize:25,fontWeight:pw.FontWeight.bold,color:documentPdfRed)),
+        pw.Text('RECEIPT',style:pw.TextStyle(fontSize:25,fontWeight:pw.FontWeight.bold,color:design.pdfAccent)),
         pw.Text('VOUCHER',style:pw.TextStyle(fontSize:25,fontWeight:pw.FontWeight.bold,color:_receiptInk)),
         pw.SizedBox(height:12),
         _receiptLabel('RECEIPT NO.'),
@@ -72,7 +78,7 @@ pw.Widget _receiptHeader(Map company,String number,DocumentAssets assets)=>pw.Co
       ])),
     ]),
     pw.SizedBox(height:12),
-    pw.Container(height:2,color:documentPdfRed),
+    pw.Container(height:2,color:design.pdfAccent),
   ],
 );
 pw.Widget _receiptMeta(String label,String value)=>pw.Padding(
@@ -85,15 +91,15 @@ String _receiptMethod(String value)=>switch(value){
   'cash'=>'Cash','bank_transfer'=>'Bank transfer','cheque'=>'Cheque','other'=>'Other',
   _=>value.replaceAll('_',' '),
 };
-pw.Widget _receiptTotal(String label,int fils,{bool strong=false})=>pw.Padding(
+pw.Widget _receiptTotal(String label,int fils,{bool strong=false,DocumentDesign design=DocumentDesign.classic})=>pw.Padding(
   padding:const pw.EdgeInsets.symmetric(vertical:5),child:pw.Row(children:[
     pw.Expanded(child:pw.Text(label,style:pw.TextStyle(fontSize:10,color:_receiptMuted))),
     pw.SizedBox(width:12),
-    pw.Text('AED ${_m(fils)}',style:pw.TextStyle(fontSize:11,fontWeight:strong?pw.FontWeight.bold:pw.FontWeight.normal,color:strong?documentPdfRed:_receiptInk)),
+    pw.Text('AED ${_m(fils)}',style:pw.TextStyle(fontSize:11,fontWeight:strong?pw.FontWeight.bold:pw.FontWeight.normal,color:strong?design.pdfAccent:_receiptInk)),
   ]),
 );
 
-Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines,{DocumentAssets assets=const DocumentAssets()}) async{
+Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<String,dynamic>> initialLines,{DocumentAssets assets=const DocumentAssets(),DocumentDesign design=DocumentDesign.classic}) async{
   final pdf=await _document();
   final company=receipt['company_snapshot'] as Map;
   final customer=receipt['customer_snapshot'] as Map;
@@ -101,7 +107,7 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
   final allocated=initialLines.fold<int>(0,(s,l)=>s+_f(l['amount_fils']));
   final amount=_f(receipt['amount_fils']);
   pdf.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.fromLTRB(38,36,38,32),maxPages:200,
-    header:(c)=>c.pageNumber==1?_receiptHeader(company,number,assets):pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
+    header:(c)=>c.pageNumber==1?_receiptHeader(company,number,assets,design):pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
       pw.Text('RECEIPT VOUCHER  |  $number',style:pw.TextStyle(fontSize:10,fontWeight:pw.FontWeight.bold,color:_receiptInk)),
       pw.Divider(color:_receiptLine),pw.SizedBox(height:8),
     ]),
@@ -136,7 +142,7 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
         child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
           _receiptLabel('TOTAL AMOUNT RECEIVED'),
           pw.SizedBox(height:8),
-          pw.Text('AED ${_m(amount)}',style:pw.TextStyle(fontSize:30,fontWeight:pw.FontWeight.bold,color:documentPdfRed)),
+          pw.Text('AED ${_m(amount)}',style:pw.TextStyle(fontSize:30,fontWeight:pw.FontWeight.bold,color:design.pdfAccent)),
           pw.SizedBox(height:8),
           pw.Text(amountWords(amount),style:pw.TextStyle(fontSize:11,color:_receiptInk,lineSpacing:3)),
         ]),
@@ -152,18 +158,18 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
         headers:['Invoice number','Allocated amount (AED)'],
         data:[for(final line in initialLines)[_s(line,'invoice_number'),_m(line['amount_fils'])]],
         columnWidths:{0:const pw.FlexColumnWidth(2),1:const pw.FlexColumnWidth(1)},
-        headerDecoration:pw.BoxDecoration(color:documentPdfRed),
-        headerStyle:pw.TextStyle(fontSize:10,fontWeight:pw.FontWeight.bold,color:PdfColors.white),
+        headerDecoration:pw.BoxDecoration(color:design.filled?design.pdfAccent:PdfColors.white),
+        headerStyle:pw.TextStyle(fontSize:10,fontWeight:pw.FontWeight.bold,color:design.filled?PdfColors.white:design.pdfAccent),
         headerAlignments:{0:pw.Alignment.centerLeft,1:pw.Alignment.centerRight},
         cellStyle:pw.TextStyle(fontSize:11,color:_receiptInk),
         cellAlignments:{0:pw.Alignment.centerLeft,1:pw.Alignment.centerRight},
         cellPadding:const pw.EdgeInsets.symmetric(horizontal:12,vertical:7),
-        border:pw.TableBorder(horizontalInside:pw.BorderSide(color:_receiptLine,width:.6),bottom:pw.BorderSide(color:_receiptLine,width:.6)),
+        border:design.bordered?pw.TableBorder.all(color:_receiptLine,width:.6):pw.TableBorder(horizontalInside:pw.BorderSide(color:_receiptLine,width:.6),bottom:pw.BorderSide(color:_receiptLine,width:.6)),
       ),
       pw.SizedBox(height:12),
       pw.Align(alignment:pw.Alignment.centerRight,child:pw.SizedBox(width:320,child:pw.Column(children:[
         _receiptTotal('Initially allocated',allocated),
-        _receiptTotal('Initial unallocated credit',amount-allocated,strong:true),
+        _receiptTotal('Initial unallocated credit',amount-allocated,strong:true,design:design),
       ]))),
       if(_s(receipt,'notes').trim().isNotEmpty)...[
         pw.SizedBox(height:12),_receiptLabel('NOTES'),pw.SizedBox(height:6),
@@ -188,12 +194,13 @@ Future<Uint8List> buildReceiptVoucher(Map<String,dynamic> receipt,List<Map<Strin
 }
 Future<void> saveStatementPdf(BuildContext context,Map company,Map customer,String? projectName,String date,List<StatementRow> statement) async{
   final assets=await DocumentAssets.fromSnapshot(company);
-  final bytes=await buildOutstandingStatementPdf(company,customer,projectName,date,statement,assets:assets);
+  final design=await currentReportDesign(company);
+  final bytes=await buildOutstandingStatementPdf(company,customer,projectName,date,statement,assets:assets,design:design??DocumentDesign.classic);
   if(!context.mounted)return;
   await showPdfExport(context,documentPdfFilename('SOA-$date',projectName?.trim().isNotEmpty==true?projectName:_s(customer,'name')),bytes);
 }
 
-Future<Uint8List> buildOutstandingStatementPdf(Map company,Map customer,String? projectName,String date,List<StatementRow> statement,{DocumentAssets assets=const DocumentAssets()}) async{
+Future<Uint8List> buildOutstandingStatementPdf(Map company,Map customer,String? projectName,String date,List<StatementRow> statement,{DocumentAssets assets=const DocumentAssets(),DocumentDesign design=DocumentDesign.classic}) async{
   final pdf=await _document();
   final totals=statementTotals(statement);
   final rows=<List<String>>[
@@ -210,10 +217,10 @@ Future<Uint8List> buildOutstandingStatementPdf(Map company,Map customer,String? 
     ]),
     footer:(c)=>pw.Column(children:[pw.Divider(color:PdfColors.grey600),pw.Text('Page ${c.pageNumber} of ${c.pagesCount}',style:const pw.TextStyle(fontSize:8))]),
     build:(_)=>[
-      pw.SizedBox(height:14),pw.Text('STATEMENT OF ACCOUNT',style:pw.TextStyle(fontSize:17,fontWeight:pw.FontWeight.bold)),
+      pw.SizedBox(height:14),pw.Text('STATEMENT OF ACCOUNT',style:pw.TextStyle(fontSize:17,fontWeight:pw.FontWeight.bold,color:design.accentTitle?design.pdfAccent:null)),
       pw.Row(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[pw.Expanded(child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[pw.Text(_s(customer,'name')),pw.Text(_s(customer,'address')),if(projectName!=null)pw.Text(projectName)])),pw.Text('Statement Date : ${docDate(date)}')]),
       pw.SizedBox(height:12),
-      pw.TableHelper.fromTextArray(headers:['INV NO.','PROJECT','INVOICE AMOUNT','RECEIVED AMOUNT','BALANCE'],data:rows,headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),headerStyle:pw.TextStyle(fontWeight:pw.FontWeight.bold,fontSize:9),cellStyle:const pw.TextStyle(fontSize:9),border:pw.TableBorder.all(color:PdfColors.grey500,width:.5),cellAlignments:{2:pw.Alignment.centerRight,3:pw.Alignment.centerRight,4:pw.Alignment.centerRight},columnWidths:{0:const pw.FlexColumnWidth(1.2),1:const pw.FlexColumnWidth(2.6),2:const pw.FlexColumnWidth(1.5),3:const pw.FlexColumnWidth(1.5),4:const pw.FlexColumnWidth(1.3)},cellPadding:const pw.EdgeInsets.all(5)),
+      pw.TableHelper.fromTextArray(headers:['INV NO.','PROJECT','INVOICE AMOUNT','RECEIVED AMOUNT','BALANCE'],data:rows,headerDecoration:pw.BoxDecoration(color:design.preset==DocumentPreset.classic&&design.accentHex==DocumentDesign.classic.accentHex?PdfColors.grey300:design.filled?design.pdfAccent:PdfColors.white),headerStyle:pw.TextStyle(fontWeight:pw.FontWeight.bold,fontSize:9,color:design.preset==DocumentPreset.classic&&design.accentHex==DocumentDesign.classic.accentHex?null:design.filled?PdfColors.white:design.pdfAccent),cellStyle:const pw.TextStyle(fontSize:9),border:pw.TableBorder.all(color:PdfColors.grey500,width:.5),cellAlignments:{2:pw.Alignment.centerRight,3:pw.Alignment.centerRight,4:pw.Alignment.centerRight},columnWidths:{0:const pw.FlexColumnWidth(1.2),1:const pw.FlexColumnWidth(2.6),2:const pw.FlexColumnWidth(1.5),3:const pw.FlexColumnWidth(1.5),4:const pw.FlexColumnWidth(1.3)},cellPadding:const pw.EdgeInsets.all(5)),
       if(statement.isEmpty)pw.Padding(padding:const pw.EdgeInsets.only(top:8),child:pw.Text('No outstanding invoices.')),
     ],
   ));
