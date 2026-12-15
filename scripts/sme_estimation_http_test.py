@@ -425,17 +425,7 @@ assert header_request("authenticated/erp-project-files/"+recovered_path,c)==bann
 deny(lambda:header_request("authenticated/erp-project-files/"+recovered_path,b),(400,401,403,404))
 print("M18_PRIVATE_FILE_RECOVERY_FIXTURE_PASS")
 
-# Apply only the disposable M18 recovery candidate. The API origin guard
-# above has already rejected every hosted URL; target the named local CI DB.
-import subprocess
-from pathlib import Path
-subprocess.run(
-    ["docker", "exec", "-i", "supabase_db_almaskan_erp_local",
-     "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
-    input=Path(__file__).with_name("m18_mfa_recovery_candidate.sql").read_bytes(),
-    check=True,
-)
-
+# The canonical M18 recovery migration is now replayed before this fixture.
 # Genuine local Auth TOTP challenge, using only the synthetic third account.
 # The authenticator secret and codes are never printed or persisted.
 import base64
