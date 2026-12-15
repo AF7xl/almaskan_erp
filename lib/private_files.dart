@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'pdf_export_dialog.dart';
 import 'record_actions.dart';
@@ -43,6 +44,33 @@ bool validFileHeader(Uint8List bytes,String extension) {
     'jpg'||'jpeg'=>starts([255,216,255]),
     _=>false,
   };
+}
+
+/// Check dimensions before decoding to avoid allocating huge image surfaces.
+/// This is client-side validation, not a malware scanner or server trust boundary.
+bool boundedImageDimensions(int width,int height)=>width>0&&height>0&&width<=8192&&height<=8192&&width*height<=16000000;
+
+Future<bool> validPrivateFileContent(Uint8List bytes,String extension,{required int maxBytes}) async{
+  if(bytes.isEmpty||bytes.length>maxBytes||!validFileHeader(bytes,extension))return false;
+  if(extension=='pdf'){
+    // Require a plausible end marker. Full PDF parsing remains the viewer's job.
+    final tail=String.fromCharCodes(bytes.skip(bytes.length>2048?bytes.length-2048:0));
+    return tail.contains('%%EOF');
+  }
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
+  ui.Codec? codec;
+  try{
+    buffer=await ui.ImmutableBuffer.fromUint8List(bytes);
+    descriptor=await ui.ImageDescriptor.encoded(buffer);
+    if(!boundedImageDimensions(descriptor.width,descriptor.height))return false;
+    codec=await descriptor.instantiateCodec();
+    if(codec.frameCount!=1)return false;
+    final frame=await codec.getNextFrame();
+    frame.image.dispose();
+    return true;
+  }catch(_){return false;}
+  finally{codec?.dispose();descriptor?.dispose();buffer?.dispose();}
 }
 
 /// Deletion is deliberately limited to ordinary project attachments.
@@ -112,7 +140,8 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       final maxBytes=assets?2097152:6291456;
       if(bytes==null||bytes.isEmpty||bytes.length>maxBytes)throw FormatException('Select a non-empty file under ${assets?2:6} MB.');
       final ext=file.extension?.toLowerCase()??'';
-      if(assets&&ext!='png'||!_types.containsKey(ext)||!validFileHeader(bytes,ext))throw const FormatException('File content does not match an allowed file type.');
+      if((assets&&ext!='png')||!_types.containsKey(ext)||!await validPrivateFileContent(bytes,ext,maxBytes:maxBytes))throw const FormatException('File is damaged, too large, or not a supported document.');
+      if(!mounted)return;
       final name=assets?'$slot/${_uuid()}.png':projectFileName(file.name,_uuid());
       await client.storage.from(bucket).uploadBinary('$folder/$name',bytes,fileOptions:FileOptions(contentType:_types[ext],upsert:false,cacheControl:'0'));
       if(!mounted)return;
@@ -134,9 +163,10 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       final ext=file.split('.').last.toLowerCase();
       final bytes=await client.storage.from(bucket).download(assets?name:'$folder/$name');
       if(!mounted)return;
-      if(bytes.isEmpty||bytes.length>(assets?2097152:6291456)||!validFileHeader(bytes,ext)){
+      if(!await validPrivateFileContent(bytes,ext,maxBytes:assets?2097152:6291456)){
         throw const FormatException('Invalid or unsupported document.');
       }
+      if(!mounted)return;
       await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PrivateDocumentViewer(
         name:file,extension:ext,bytes:bytes,mimeType:_types[ext]!,
       )));
@@ -174,7 +204,9 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       if(!mounted)return;
       final file=assets?'${name.split('/')[1]}.png':displayName(name);
       final dot=file.lastIndexOf('.');
-      final ext=file.substring(dot+1);
+      final ext=file.substring(dot+1).toLowerCase();
+      if(!await validPrivateFileContent(bytes,ext,maxBytes:assets?2097152:6291456))throw const FormatException('Invalid or unsupported file.');
+      if(!mounted)return;
       await showFileExport(context,file,bytes,extension:ext,mimeType:_types[ext]??'application/octet-stream');
     }catch(_){
       if(mounted)setState((){failed=true;message='Could not download this file.';});
