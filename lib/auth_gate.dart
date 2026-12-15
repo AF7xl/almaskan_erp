@@ -74,7 +74,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         return;
       }
       Map<String,dynamic>? billing;
-      if (const bool.fromEnvironment('ERP_SUBSCRIPTION_UI')) {
+      if (const bool.fromEnvironment('ERP_SUBSCRIPTION_UI', defaultValue: true)) {
         final result=await client.rpc('erp_my_subscription');
         if (result != null) {
           billing=Map<String,dynamic>.from(result as Map);
