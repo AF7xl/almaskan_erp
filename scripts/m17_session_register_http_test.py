@@ -97,6 +97,25 @@ for uid, token, own, other in ((a_id,a,1,2),(b_id,b,2,1)):
                          token=token), (401,403,404))
 deny(lambda: read(1,"outgoing"), (401,403,404))
 deny(lambda: read(1,"outgoing",admin=True), (401,403,404))
+# Real JWT negative tests for every installed but locked accounting mutation.
+# Use matching signatures and plausible synthetic values, not malformed input.
+synthetic = str(uuid.uuid4())
+commands = {
+    "erp_session_supplier_payment": {"p_document":synthetic,"p_request":synthetic,"p_amount":100,"p_date":"2026-12-01","p_reference":"CI lock test"},
+    "erp_session_supplier_reversal": {"p_payment":synthetic,"p_reason":"CI lock test"},
+    "erp_session_incoming_review": {"p_document":synthetic,"p_hash":"0"*64,"p_decision":"excluded","p_reason":"CI lock test","p_project":None},
+    "erp_session_incoming_vat": {"p_document":synthetic,"p_hash":"0"*64,"p_recoverable":0,"p_reference":"CI lock test","p_supply":True,"p_period":False,"p_payment":False},
+    "erp_session_incoming_expense": {"p_document":synthetic,"p_hash":"0"*64,"p_kind":"admin","p_description":"CI lock test","p_allocations":[]},
+}
+for name, payload in commands.items():
+    endpoint = "/rest/v1/rpc/" + name
+    args = {"p_company":1,"p_confirmed":True,**payload}
+    deny(lambda: request(endpoint,data=args,token=a),(401,403,404))
+    deny(lambda: request(endpoint,data=args,token=b),(401,403,404))
+    deny(lambda: request(endpoint,data=args),(401,403,404))
+    deny(lambda: request(endpoint,data=args,admin=True),(401,403,404))
+    deny(lambda: request(endpoint,data={**args,"p_user":b_id},token=a),(400,401,403,404))
+print("M17_INSTALLED_MUTATIONS_HTTP_LOCK_PASS")
 parts = a.split(".")
 parts[2] = ("A" if parts[2][0] != "A" else "B") + parts[2][1:]
 deny(lambda: read(1,"outgoing",".".join(parts)))
