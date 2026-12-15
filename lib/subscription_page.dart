@@ -18,6 +18,7 @@ class SubscriptionPage extends StatelessWidget {
       'expired' => 'Subscription expired',
       'scheduled' => 'Subscription scheduled',
       'unsubscribed' => 'Subscription required',
+      'billing_review' => 'Subscription under review',
       _ => 'Subscription unavailable',
     };
     final date = DateTime.tryParse(status['access_ends_before']?.toString() ?? '');
@@ -48,6 +49,7 @@ class SubscriptionPage extends StatelessWidget {
                   'active' => 'Your workspace is available.',
                   'trial' => 'Explore your workspace during the trial.',
                   'grace' => 'Contact support to renew before the grace period ends.',
+                  'billing_review' => 'Contact support to resolve your billing review. Your business records are retained.',
                   _ => 'Contact support to activate or renew your subscription. Existing business records are not deleted when access expires.',
                 }),
                 const SizedBox(height: 20),
