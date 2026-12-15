@@ -54,6 +54,21 @@ begin
  or has_function_privilege('anon','public.erp_current_live_admin_session(integer)','execute')
  or has_schema_privilege('authenticated','erp_private','usage')
  or has_table_privilege('authenticated','auth.sessions','select') then raise exception 'M17: invalid session-check privilege boundary';end if;
+ -- Critical database-side controls must remain enabled after migrations.
+ select array_agg(required.trigger_name order by required.trigger_name) into failures
+ from (values
+ ('erp_live_independent_reviews','erp_live_independent_review_immutable'),
+ ('erp_einvoice_credit_reviews','credit_review_immutable'),
+ ('erp_einvoice_live_submissions','erp_live_enforce_independent_gate'),
+ ('erp_einvoice_live_submissions','erp_live_require_outgoing_grant'),
+ ('erp_einvoice_live_submissions','erp_live_submission_guard'),
+ ('erp_einvoice_live_submissions','live_enqueue_recovery'),
+ ('erp_einvoice_credit_issuances','credit_issuance_guard'),
+ ('erp_einvoice_credit_issuances','enqueue_credit_check')
+ ) as required(table_name,trigger_name)
+ where not exists(select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace
+ where n.nspname='public' and c.relname=required.table_name and t.tgname=required.trigger_name and not t.tgisinternal and t.tgenabled in ('O','A'));
+ if failures is not null then raise exception 'M17: missing or disabled critical triggers: %',failures;end if;
  if exists(select 1 from storage.buckets where public) then raise exception 'M17: public storage bucket in locked ERP';end if;
  raise notice 'M17_RELEASE_LOCK_SECURITY_BASELINE_PASS';
 end $audit$;
