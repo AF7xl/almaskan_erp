@@ -49,7 +49,7 @@ class _EInvoiceSubmissionRegisterState extends State<EInvoiceSubmissionRegister>
       Text('FTA reporting: ${text(r['reporting_status'])}'),
       Text('Last verified (UTC): ${text(r['observed_at'])}'),
       if(r['failures'] is int&&(r['failures'] as int)>0)const Text('Latest lookup was unsuccessful. Previous verified status retained.'),
-      const Divider(),const Text('Historical production record. A status lookup never resends an invoice.'),
+      const Divider(),const Text('Checking status does not resend the invoice.'),
       ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('Technical details'),children:[SelectableText('Provider document: ${text(r['document_id'])}'),SelectableText('Submission ID: ${text(r['id'])}')]),
     ]))),
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
@@ -58,7 +58,7 @@ class _EInvoiceSubmissionRegisterState extends State<EInvoiceSubmissionRegister>
   Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Text('Production submission status',style:Theme.of(context).textTheme.titleLarge),
     const SizedBox(height:6),
-    const Text('Actual production records only. Sandbox tests and local drafts are not submissions. Sending is currently locked.'),
+    const Text('Track real invoice submissions here. Test invoices and drafts are excluded. Sending is not available yet.'),
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
       SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Invoice or customer',prefixIcon:Icon(Icons.search)))),
