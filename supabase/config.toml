@@ -25,6 +25,11 @@ site_url = "http://localhost:3000"
 enable_signup = false
 jwt_expiry = 3600
 
+# Disposable local test stack only.
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
 [storage]
 enabled = true
 file_size_limit = "20MiB"
