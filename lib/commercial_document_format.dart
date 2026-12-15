@@ -11,6 +11,23 @@ const documentRed=Color(0xFFC52527);
 final documentPdfRed=PdfColor.fromHex('#C52527');
 String docField(Map row,String key)=>row[key]?.toString()??'';
 String docMoney(Object? value)=>quoteMoney((value as num?)?.toInt()??0);
+
+/// Display-only short address for Sharjah-based issuers. Never overwrite
+/// company records, addresses of recipients, or statutory tax-document data.
+String commercialIssuerAddress(Map company,{bool statutory=false}){
+  final saved=docField(company,'address').trim();
+  if(statutory||saved.isEmpty)return saved;
+  final sharjah=RegExp(r'\bSharjah\b',caseSensitive:false);
+  final otherEmirate=RegExp(r'\b(?:Dubai|Abu Dhabi|Ajman|Ras Al Khaimah|Fujairah|Umm Al Quwain)\b',caseSensitive:false);
+  return sharjah.hasMatch(saved)&&!otherEmirate.hasMatch(saved)
+    ?'Sharjah\nUnited Arab Emirates':saved;
+}
+List<String> commercialIssuerDetails(Map company,{bool statutory=false})=>[
+  if(commercialIssuerAddress(company,statutory:statutory).isNotEmpty)
+    commercialIssuerAddress(company,statutory:statutory),
+  for(final k in ['trn','phone','email'])if(docField(company,k).isNotEmpty)
+    k=='trn'?'TRN: ${docField(company,k)}':docField(company,k),
+];
 String docDate(Object? value){
   final parsed=DateTime.tryParse(value?.toString()??'');
   if(parsed==null)return '';
@@ -109,7 +126,7 @@ class CommercialDocument{
   double get logoHeight=>taxInvoice?84:commercialLogoHeight;
   double spacing(double standard,double compact)=>taxInvoice?compact:standard;
   String get numberLabel=>number.isEmpty?'Number assigned on save':'# $number';
-  List<String> get companyDetails=>[for(final k in ['address','trn','phone','email'])if(docField(company,k).isNotEmpty)k=='trn'?'TRN: ${docField(company,k)}':docField(company,k)];
+  List<String> get companyDetails=>commercialIssuerDetails(company,statutory:taxInvoice);
   List<String> get customerDetails=>[for(final k in ['address','trn'])if(docField(customer,k).isNotEmpty)k=='trn'?'TRN: ${docField(customer,k)}':docField(customer,k)];
   String get billingNote=>invoice&&row['billing_mode']=='installment'?'Installment: ${row['installment_percent']}% of approved quotation value.':'';
 }
