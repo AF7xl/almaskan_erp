@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
-import 'private_files.dart' show validFileHeader;
+import 'dart:math';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -15,6 +16,7 @@ import 'quotation_pdf.dart';
 import 'payment_pdf.dart';
 
 import 'document_design_store.dart';
+export 'document_design_store.dart' show validLetterheadPreview;
 
 Map<String,dynamic> designSample(String kind,Map company)=> {
   'kind':kind,'quote_number':'PREVIEW-QTN','invoice_number':'PREVIEW-INV',
@@ -36,15 +38,6 @@ Map<String,dynamic> designOrderSample(Map company)=> {
   'net_fils':10000,'vat_fils':500,
 };
 
-/// A bounded header banner, not a full-page image. Validate size before decode.
-bool validLetterheadPreview(Uint8List bytes){
-  if(bytes.length<33||bytes.length>2097152||!validFileHeader(bytes,'png'))return false;
-  final data=ByteData.sublistView(bytes);
-  if(data.getUint32(8)!=13||String.fromCharCodes(bytes.sublist(12,16))!='IHDR')return false;
-  final w=data.getUint32(16),h=data.getUint32(20);
-  return w>=300&&w<=3000&&h>=30&&h<=1000&&w>=3*h&&w<=12*h;
-}
-
 class DocumentDesignerPanel extends StatefulWidget{
   const DocumentDesignerPanel({super.key,required this.companyId});
   final int companyId;
@@ -58,12 +51,14 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
   Map<String,dynamic> company={'legal_name':'Your Company LLC','address':'United Arab Emirates'};
   Map<String,Uint8List> assets={};
   Uint8List? letterhead;
+  String? letterheadPath;
+  bool letterheadReady=false;
   bool loading=true,busy=false,storageReady=false;
   String? error;
   @override
   void initState(){super.initState();load();}
   Future<void> load() async{
-    setState((){loading=true;error=null;storageReady=false;});
+    setState((){loading=true;error=null;storageReady=false;letterheadReady=false;});
     try{
       final client=Supabase.instance.client;
       final base=await client.from('erp_company').select('legal_name,address,trn,phone,email,bank_name,bank_account_name,bank_account_number,iban,bank_branch').eq('id',widget.companyId).single();
@@ -75,9 +70,32 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
       setState((){company=Map<String,dynamic>.from(base);assets=images;});
       final rows=await client.from('erp_document_designs').select().eq('company_id',widget.companyId);
       if(!mounted)return;
-      setState((){saved={for(final row in rows)row['kind'].toString():row};storageReady=true;design=readDesign(kind);});
+      saved={for(final row in rows)row['kind'].toString():row};
+      try{await client.from('erp_document_designs').select('letterhead_path').eq('company_id',widget.companyId).limit(1);letterheadReady=true;}catch(_){letterheadReady=false;}
+      if(!mounted)return;
+      await loadSelection(kind);
+      if(mounted)setState(()=>storageReady=true);
     }catch(_){if(mounted)setState(()=>error='Design settings unavailable. Preview is still available; saving requires the verified database migration.');}
     finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> loadSelection(String key) async{
+    final path=saved[key]?['letterhead_path'] as String?;
+    final image=path==null?null:await readLetterhead(path,widget.companyId);
+    if(!mounted)return;
+    setState((){kind=key;design=readDesign(key);letterhead=image;letterheadPath=path;});
+  }
+  Future<void> selectKind(String key) async{
+    setState((){loading=true;error=null;});
+    try{await loadSelection(key);}
+    catch(_){if(mounted)setState(()=>error='Could not load saved letterhead. Refresh before editing.');}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  String newLetterheadPath(){
+    final random=Random.secure();
+    final b=List<int>.generate(16,(_)=>random.nextInt(256));
+    b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;
+    final h=b.map((v)=>v.toRadixString(16).padLeft(2,'0')).join();
+    return '${widget.companyId}/letterhead/${h.substring(0,8)}-${h.substring(8,12)}-${h.substring(12,16)}-${h.substring(16,20)}-${h.substring(20)}.png';
   }
   DocumentDesign readDesign(String key){
     final row=saved[key];
@@ -103,7 +121,9 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
         setState(()=>error='Choose a PNG header banner under 2 MB, 300–3000 px wide, with a width-to-height ratio between 3:1 and 12:1.');
         return;
       }
-      setState(()=>letterhead=bytes);
+      final codec=await ui.instantiateImageCodec(bytes);
+      try{final frame=await codec.getNextFrame();frame.image.dispose();}finally{codec.dispose();}
+      if(mounted)setState((){letterhead=bytes;letterheadPath=null;});
     }catch(_){if(mounted)setState(()=>error='Unable to open header image.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -114,14 +134,21 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> save() async{
-    if(busy||!storageReady||letterhead!=null||!documentDesignExportsEnabled)return;
+    if(busy||!storageReady||(letterhead!=null&&!letterheadReady)||!documentDesignExportsEnabled)return;
     setState((){busy=true;error=null;});
     try{
       final bytes=await render();
       if(!isPdfBytes(bytes)||bytes.length>15728640)throw StateError('Invalid preview');
-      final table=Supabase.instance.client.from('erp_document_designs');
+      final client=Supabase.instance.client;
+      if(letterhead!=null&&letterheadPath==null){
+        final path=newLetterheadPath();
+        await client.storage.from('erp-company-assets').uploadBinary(path,letterhead!,fileOptions:const FileOptions(contentType:'image/png',upsert:false,cacheControl:'0'));
+        if(!mounted)return;
+        letterheadPath=path;
+      }
+      final table=client.from('erp_document_designs');
       final prior=saved[kind];
-      final payload={'preset':design.preset.name,'accent':design.accentHex,'revision':(prior?['revision'] as int? ?? 0)+1};
+      final payload={'preset':design.preset.name,'accent':design.accentHex,'revision':(prior?['revision'] as int? ?? 0)+1,if(letterheadReady)'letterhead_path':letterheadPath};
       final result=prior==null?await table.insert({...payload,'company_id':widget.companyId,'kind':kind}).select().single():await table.update(payload).eq('company_id',widget.companyId).eq('kind',kind).eq('revision',prior['revision']).select().single();
       if(!mounted)return;
       setState(()=>saved[kind]=result);
@@ -135,7 +162,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!)),
     if(!documentDesignExportsEnabled)const Text('Preview mode: experiment with layouts and export samples. Saving company designs is locked until the release gate is enabled.'),
     const SizedBox(height:12),
-    DropdownButtonFormField<String>(value:kind,decoration:const InputDecoration(labelText:'Document type'),items:[for(final e in designKinds.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||loading?null:(v){if(v!=null)setState((){kind=v;design=readDesign(v);letterhead=null;});}),
+    DropdownButtonFormField<String>(value:kind,decoration:const InputDecoration(labelText:'Document type'),items:[for(final e in designKinds.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||loading?null:(v){if(v!=null)selectKind(v);}),
     const SizedBox(height:12),
     Text('Layout',style:Theme.of(context).textTheme.titleMedium),
     Wrap(spacing:8,runSpacing:8,children:[for(final p in DocumentDesign.presets)ChoiceChip(label:Text(p.preset.name),selected:design.preset==p.preset,onSelected:busy||loading?null:(_)=>setState(()=>design=p.withAccent(design.accentHex)))]),
@@ -151,16 +178,16 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     const SizedBox(height:16),
     if(paymentLayout)const Text('Receipt and statement presets control colours and tables; their existing accounting layouts stay fixed.')
     else ...[
-    const Text('Letterhead experiment (preview only). The image occupies a fixed header area and never covers document text.'),
+    Text(letterheadReady?'Custom letterhead replaces the separate logo area. Save design to use it on new documents.':'Custom letterhead preview. Permanent storage requires the letterhead database update.'),
     Wrap(spacing:8,runSpacing:8,children:[
-      OutlinedButton.icon(onPressed:busy||loading?null:pickLetterhead,icon:const Icon(Icons.image_outlined),label:Text(letterhead==null?'Try PNG letterhead':'Replace preview letterhead')),
-      if(letterhead!=null)TextButton(onPressed:busy?null:()=>setState(()=>letterhead=null),child:const Text('Remove preview image')),
+      OutlinedButton.icon(onPressed:busy||loading?null:pickLetterhead,icon:const Icon(Icons.image_outlined),label:Text(letterhead==null?'Upload PNG letterhead':'Replace letterhead')),
+      if(letterhead!=null)TextButton(onPressed:busy?null:()=>setState((){letterhead=null;letterheadPath=null;}),child:const Text('Remove letterhead')),
     ]),
-    if(letterhead!=null)const Text('The image is local only. Remove it before saving the reusable design.'),
+    if(letterhead!=null)Text(letterheadReady?'Header selected. Export a sample, then save the design.':'Header selected for preview only. Export a sample to review it.'),
     ],
     const SizedBox(height:16),
     Wrap(spacing:8,runSpacing:8,children:[
-      FilledButton.icon(onPressed:busy||loading||!storageReady||letterhead!=null||!documentDesignExportsEnabled?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
+      FilledButton.icon(onPressed:busy||loading||!storageReady||(letterhead!=null&&!letterheadReady)||!documentDesignExportsEnabled?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
       OutlinedButton.icon(onPressed:busy||loading?null:previewPdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export actual sample PDF')),
       TextButton(onPressed:busy||loading?null:()=>setState(()=>design=DocumentDesign.classic),child:const Text('Reset to classic')),
       TextButton(onPressed:busy||loading?null:load,child:const Text('Refresh')),
