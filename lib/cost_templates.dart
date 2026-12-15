@@ -31,6 +31,11 @@ int templateUnitCost(CostTemplate row)=>templateCostKeys.fold<int>(0,(sum,k)=>su
 Future<CostTemplate?> openCostTemplates(BuildContext context,int companyId,{bool pick=false})=>showDialog<CostTemplate>(
   context:context,builder:(_)=>_TemplateLibrary(companyId:companyId,pick:pick));
 
+/// Save a copy of an already entered BOQ item's unit costs. Project-specific
+/// quantity and section are intentionally not carried into the library.
+Future<bool?> saveBoqItemAsTemplate(BuildContext context,int companyId,Map<String,String> line)=>showDialog<bool>(
+  context:context,barrierDismissible:false,builder:(_)=>_TemplateEditor(companyId:companyId,draft:Map<String,String>.from(line)));
+
 class _TemplateLibrary extends StatefulWidget{
   const _TemplateLibrary({required this.companyId,required this.pick});
   final int companyId;
@@ -117,18 +122,19 @@ class _TemplateLibraryState extends State<_TemplateLibrary>{
 }
 
 class _TemplateEditor extends StatefulWidget{
-  const _TemplateEditor({required this.companyId,this.source});
+  const _TemplateEditor({required this.companyId,this.source,this.draft});
   final int companyId;
   final CostTemplate? source;
+  final Map<String,String>? draft;
   @override
   State<_TemplateEditor> createState()=>_TemplateEditorState();
 }
 class _TemplateEditorState extends State<_TemplateEditor>{
   late final String id=widget.source?['id'] as String? ?? _templateId();
   late final name=TextEditingController(text:widget.source?['name']?.toString()??'');
-  late final description=TextEditingController(text:widget.source?['description']?.toString()??'');
-  late final unit=TextEditingController(text:widget.source?['unit']?.toString()??'SQM');
-  late final rates={for(final k in templateCostKeys)k:TextEditingController(text:widget.source==null?'0':templateRate(widget.source!['${k}_fils']))};
+  late final description=TextEditingController(text:widget.source?['description']?.toString()??widget.draft?['description']??'');
+  late final unit=TextEditingController(text:widget.source?['unit']?.toString()??widget.draft?['unit']??'SQM');
+  late final rates={for(final k in templateCostKeys)k:TextEditingController(text:widget.source==null?(widget.draft?[k]??'0'):templateRate(widget.source!['${k}_fils']))};
   bool busy=false,attempted=false;
   String? error;
   @override
