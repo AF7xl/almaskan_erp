@@ -44,6 +44,15 @@ async function requestAccess(req:Request,user:string,company:number){
     return await r.json()===true;
   }catch{return false;}
 }
+// Read-only registers use the original authenticated JWT, never a service
+// credential or a caller-supplied actor. The database revalidates the current
+// session and company in the same transaction as the financial register read.
+async function readSessionRegister(req:Request,company:number,register:"outgoing"|"credit"|"incoming"|"payables"){
+  const authorization=req.headers.get("Authorization")??"";
+  const publicKey=Deno.env.get("SUPABASE_ANON_KEY")??"";
+  if(!publicKey||!/^Bearer [^ ]+$/.test(authorization)||!Number.isSafeInteger(company)||company<=0||company>2147483647)throw Error("Register authorization unavailable");
+  return fetch(base+"/rest/v1/rpc/erp_session_live_register",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:publicKey,Authorization:authorization,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_register:register})});
+}
 // OAuth callback has no user JWT; it retains its own single-use state,
 // membership and company identity checks. Scheduler uses leased job scope.
 async function activeAccess(user:string,company:number){
@@ -236,7 +245,9 @@ Deno.serve(async req=>{
       const enabled=async()=>Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")==="true"&&Deno.env.get("WAFEQ_INCOMING_ACCOUNTING_ENABLED")==="true"&&await rpc("erp_incoming_accounting_access",scope)===true;
       try{
         if(d.action==="list_supplier_payables"){
-          const result=await rpc("erp_list_supplier_payables",scope);
+          const response=await readSessionRegister(req,company,"payables");
+          if(!response.ok){await response.body?.cancel();return json({error:"Payables unavailable"},response.status===403||response.status===401?403:503);}
+          const result=await response.json();
           if(result?.company_id!==company||result.environment!=="live"||!Array.isArray(result.rows)||result.rows.some((x:any)=>x.company_id!==company)||!await requestAccess(req,user,company))return json({error:"Payables unavailable"},403);
           let ready=false;try{ready=await enabled();}catch{/* locked */}
           return json({...result,payment_enabled:ready});
@@ -306,7 +317,7 @@ Deno.serve(async req=>{
       return json({...result,company_id:company,environment:"live"});
     }
     if(d.action==="list_incoming_workspace"){
-      const response=await fetch(base+"/rest/v1/rpc/erp_list_incoming_workspace",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
+      const response=await readSessionRegister(req,company,"incoming");
       if(!response.ok){await response.body?.cancel();return json({error:"Incoming workspace unavailable"},503);}
       const r=await response.json();
       if(!r||r.company_id!==company||r.environment!=="live"||r.financial_posted!==false||!Array.isArray(r.rows)||r.rows.some((x:any)=>x.company_id!==company)||!await requestAccess(req,user,company))return json({error:"Incoming workspace unavailable"},403);
@@ -334,7 +345,7 @@ Deno.serve(async req=>{
       return json({...r,sync_enabled:enabled,review_enabled:enabled,accounting_enabled:accounting,incoming_setup:setup,onboarding_enabled:onboarding,auto_sync_available:enabled&&Deno.env.get("WAFEQ_INCOMING_AUTO_SYNC_ENABLED")==="true"});
     }
     if(d.action==="list_credit_workspace"){
-      const response=await fetch(base+"/rest/v1/rpc/erp_list_einvoice_credit_workspace",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
+      const response=await readSessionRegister(req,company,"credit");
       if(!response.ok){await response.body?.cancel();return json({error:"Credit workspace unavailable"},503);}
       const result=await response.json();
       if(!result||result.company_id!==company||result.environment!=="live"||result.send_enabled!==false||result.financial_posted!==false||!Array.isArray(result.originals)||!Array.isArray(result.plans)||[...result.originals,...result.plans].some((r:any)=>r.company_id!==company)||!await requestAccess(req,user,company))return json({error:"Credit workspace unavailable"},403);
@@ -355,7 +366,7 @@ Deno.serve(async req=>{
       return json({...result,planning_enabled:planning,issuance_enabled:issuing,posting_enabled:posting});
     }
     if(d.action==="list_submissions"){
-      const response=await fetch(base+"/rest/v1/rpc/erp_list_live_submission_status",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_company:company,p_user:user})});
+      const response=await readSessionRegister(req,company,"outgoing");
       if(!response.ok){await response.body?.cancel();return json({error:"Submission register unavailable"},503);}
       const result=await response.json();
       if(!result||result.company_id!==company||result.environment!=="live"||result.send_enabled!==false||!Array.isArray(result.rows)||result.rows.some((r:any)=>r.company_id!==company)||!await requestAccess(req,user,company))return json({error:"Submission register unavailable"},403);
