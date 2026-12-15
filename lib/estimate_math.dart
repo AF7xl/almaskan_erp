@@ -1,5 +1,11 @@
 import 'quote_math.dart';
 
+/// Blank optional cost means no cost; nonblank malformed inputs still fail.
+String optionalEstimateCost(String value)=>value.trim().isEmpty?'0':value.trim();
+const estimateCostKeys=['material','labour','transport','subcontract','other'];
+Map<String,String> normalizedEstimateLine(Map<String,String> line)=>line.map((key,value)=>MapEntry(key,estimateCostKeys.contains(key)?optionalEstimateCost(value):value.trim()));
+
+
 /// Internal estimate only. Actual financial documents still use the existing
 /// server-calculated quotation and invoice engines.
 class EstimateLine {
@@ -82,7 +88,7 @@ EstimateTotals? calculateEstimate(List<EstimateLine> inputs, String markup) {
     }
     final rates = <int>[];
     for (final input in line.costInputs) {
-      final rate = decimalScaled(input, 2);
+      final rate = decimalScaled(optionalEstimateCost(input), 2);
       if (rate == null || rate < 0 || rate > 1000000000) {
         return null;
       }
