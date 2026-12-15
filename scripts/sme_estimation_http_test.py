@@ -424,6 +424,43 @@ header_request("erp-project-files/"+recovered_path,c,"POST",recovered_bytes)
 assert header_request("authenticated/erp-project-files/"+recovered_path,c)==banner
 deny(lambda:header_request("authenticated/erp-project-files/"+recovered_path,b),(400,401,403,404))
 print("M18_PRIVATE_FILE_RECOVERY_FIXTURE_PASS")
+
+# Genuine local Auth TOTP challenge, using only the synthetic third account.
+# The authenticator secret and codes are never printed or persisted.
+import base64
+import hashlib
+import hmac
+import struct
+def totp(secret):
+    key=base64.b32decode(secret.upper()+"="*((-len(secret))%8))
+    digest=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
+    offset=digest[-1]&15
+    return f"{(int.from_bytes(digest[offset:offset+4],'big')&0x7fffffff)%1000000:06d}"
+factor=request("/auth/v1/factors",data={"factor_type":"totp","friendly_name":"CI authenticator","issuer":"ERP CI"},token=c)
+factor_id=factor["id"]
+secret=factor["totp"]["secret"]
+def verify_totp(token):
+    # Avoid the end of a 30-second window for deterministic local CI.
+    if int(time.time())%30>=27:time.sleep(4)
+    challenge=request("/auth/v1/factors/"+factor_id+"/challenge",data={},token=token)
+    return request("/auth/v1/factors/"+factor_id+"/verify",data={"challenge_id":challenge["id"],"code":totp(secret)},token=token)["access_token"]
+enrolled_token=verify_totp(c)
+assert get("erp_company","id=eq.3",enrolled_token)
+password_only=request("/auth/v1/token?grant_type=password",data={"email":c_email,"password":c_password})["access_token"]
+assert not get("erp_company","id=eq.3",password_only)
+assert not get("erp_quotes","id=eq."+tq["id"],password_only)
+assert not get("erp_audit_events","company_id=eq.3",password_only)
+deny(lambda:header_request("authenticated/erp-project-files/"+file_path,password_only),(400,401,403,404))
+deny(lambda:add("erp_customers",{"company_id":3,"name":"Unverified MFA attempt"},password_only))
+# Auth implementations can reject reusing a TOTP in the same time window.
+time.sleep(31-(int(time.time())%30))
+c=verify_totp(password_only)
+assert get("erp_company","id=eq.3",c)
+assert get("erp_quotes","id=eq."+tq["id"],c)
+assert header_request("authenticated/erp-project-files/"+file_path,c)==banner
+assert not get("erp_company","id=eq.1",c)
+print("M18_MFA_PASSWORD_ONLY_DENIAL_PASS")
+
 request("/auth/v1/logout?scope=local",token=c)
 assert not get("erp_audit_events","company_id=eq.3",c)
 print("M18_APPEND_ONLY_AUDIT_HTTP_PASS")
