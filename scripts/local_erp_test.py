@@ -510,7 +510,8 @@ status_args={'p_company':1,'p_user':review_user}
 deny(lambda:request(status_rpc,'POST',status_args,token=a))
 deny(lambda:request(status_rpc,'POST',status_args,token=b))
 deny(lambda:request(status_rpc,'POST',{**status_args,'p_user':foreign_user},admin=True))
-register=request(status_rpc,'POST',status_args,admin=True)
+deny(lambda:request(status_rpc,'POST',status_args,admin=True))
+register=request('/rest/v1/rpc/erp_session_live_register','POST',{'p_company':1,'p_register':'outgoing'},token=a)
 assert register['environment']=='live' and register['send_enabled'] is False and register['rows']==[]
 for name,args in [('erp_live_store_validation',{'p_company':1,'p_draft':review_draft['id'],'p_user':review_user,'p_payload':'{}','p_hash':'0'*64,'p_response':{},'p_attempt':review_draft['id'],'p_taxpayer':'txpay_ci','p_grant':'tgr_ci'}),('erp_live_confirm_and_reserve',{'p_company':1,'p_validation':review_draft['id'],'p_user':review_user,'p_hash':'0'*64})]:
     deny(lambda:request('/rest/v1/rpc/'+name,'POST',args,admin=True))
@@ -562,7 +563,8 @@ print('EINVOICE_CREDIT_DRAFT_ACL_PASS')
 credit_list='/rest/v1/rpc/erp_list_einvoice_credit_workspace'
 deny(lambda:request(credit_list,'POST',{'p_company':1,'p_user':review_user},token=a))
 deny(lambda:request(credit_list,'POST',{'p_company':1,'p_user':foreign_user},admin=True))
-credit_workspace=request(credit_list,'POST',{'p_company':1,'p_user':review_user},admin=True)
+deny(lambda:request(credit_list,'POST',{'p_company':1,'p_user':review_user},admin=True))
+credit_workspace=request('/rest/v1/rpc/erp_session_live_register','POST',{'p_company':1,'p_register':'credit'},token=a)
 assert credit_workspace['originals']==[] and credit_workspace['plans']==[] and credit_workspace['send_enabled'] is False and credit_workspace['financial_posted'] is False
 deny(lambda:rest('erp_einvoice_credit_abandonments','POST',{},admin=True))
 deny(lambda:request('/rest/v1/rpc/erp_abandon_live_credit_draft','POST',{'p_company':1,'p_user':review_user,'p_draft':review_draft['id'],'p_reason':'Synthetic discard'},admin=True))
@@ -600,7 +602,8 @@ print('EINVOICE_CREDIT_XML_EVIDENCE_ACL_PASS')
 incoming_list='/rest/v1/rpc/erp_list_incoming_workspace'
 deny(lambda:request(incoming_list,'POST',{'p_company':1,'p_user':review_user},token=a))
 deny(lambda:request(incoming_list,'POST',{'p_company':1,'p_user':foreign_user},admin=True))
-incoming_workspace=request(incoming_list,'POST',{'p_company':1,'p_user':review_user},admin=True)
+deny(lambda:request(incoming_list,'POST',{'p_company':1,'p_user':review_user},admin=True))
+incoming_workspace=request('/rest/v1/rpc/erp_session_live_register','POST',{'p_company':1,'p_register':'incoming'},token=a)
 assert incoming_workspace['rows']==[] and incoming_workspace['financial_posted'] is False and incoming_workspace['sync_enabled'] is False
 deny(lambda:rest('erp_incoming_documents',token=a))
 deny(lambda:rest('erp_incoming_documents',admin=True,query='select=evidence'))
@@ -616,7 +619,8 @@ print('EINVOICE_INCOMING_XML_ACL_PASS')
 for table in ['erp_incoming_vat_reviews','erp_incoming_postings','erp_supplier_payment_entries','erp_supplier_payment_reversals']:
     deny(lambda:rest(table,'POST',{},admin=True))
     deny(lambda:rest(table,token=a))
-assert request('/rest/v1/rpc/erp_list_supplier_payables','POST',{'p_company':1,'p_user':review_user},admin=True)['rows']==[]
+deny(lambda:request('/rest/v1/rpc/erp_list_supplier_payables','POST',{'p_company':1,'p_user':review_user},admin=True))
+assert request('/rest/v1/rpc/erp_session_live_register','POST',{'p_company':1,'p_register':'payables'},token=a)['rows']==[]
 deny(lambda:request('/rest/v1/rpc/erp_list_supplier_payables','POST',{'p_company':1,'p_user':foreign_user},admin=True))
 print('EINVOICE_INCOMING_ACCOUNTING_ACL_PASS')
 
