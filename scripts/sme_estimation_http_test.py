@@ -415,6 +415,15 @@ deny(lambda:request("/rest/v1/erp_audit_events?id=eq."+events[0]["id"],method="P
 deny(lambda:request("/rest/v1/erp_audit_events?id=eq."+events[0]["id"],method="DELETE",token=c))
 # Rejected transactions do not create successful audit records.
 assert len(get("erp_audit_events","company_id=eq.3&entity=eq.erp_projects",c))==1
+# Local-only rehearsal: recover fixture attachment bytes into a new private
+# object, compare exact contents, and verify the recovered copy remains scoped.
+# This does not claim that hosted backups contain Storage object bytes.
+recovered_bytes=header_request("authenticated/erp-project-files/"+file_path,c)
+recovered_path="3/"+tp["id"]+"/"+str(uuid.uuid4())+"_recovered.png"
+header_request("erp-project-files/"+recovered_path,c,"POST",recovered_bytes)
+assert header_request("authenticated/erp-project-files/"+recovered_path,c)==banner
+deny(lambda:header_request("authenticated/erp-project-files/"+recovered_path,b),(400,401,403,404))
+print("M18_PRIVATE_FILE_RECOVERY_FIXTURE_PASS")
 request("/auth/v1/logout?scope=local",token=c)
 assert not get("erp_audit_events","company_id=eq.3",c)
 print("M18_APPEND_ONLY_AUDIT_HTTP_PASS")
