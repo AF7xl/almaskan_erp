@@ -9,6 +9,15 @@ import 'private_files.dart';
 
 typedef LpoRow = Map<String, dynamic>;
 
+/// Determine current orders from the complete revision history before filtering
+/// by status. A cancelled latest revision must never revive its predecessor.
+List<LpoRow> visibleLpoOrders(List<LpoRow> orders,String direction,{bool history=false}){
+  final superseded=orders.map((r)=>r['previous_id']).whereType<String>().toSet();
+  return orders.where((r)=>r['direction']==direction&&
+    (history?(superseded.contains(r['id'])||r['status']=='cancelled'):
+      (!superseded.contains(r['id'])&&r['status']=='recorded'))).toList();
+}
+
 String _newLpoId() {
   final r = Random.secure();
   final b = List<int>.generate(16, (_) => r.nextInt(256));
@@ -34,6 +43,7 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
   final client = Supabase.instance.client;
   List<LpoRow> orders = [], quotes = [], expenseMatches = [], materialExpenses = [];
   String direction = 'received';
+  bool showHistory=false;
   bool loading = true, busy = false, ready = false;
   String? message;
 
@@ -190,7 +200,7 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
   @override
   Widget build(BuildContext context) {
     final superseded = orders.map((r) => r['previous_id']).whereType<String>().toSet();
-    final visible = orders.where((r) => r['direction'] == direction);
+    final visible = visibleLpoOrders(orders,direction,history:showHistory);
     return EditorPanel(title: 'LPO management',
       description: 'Customer orders and supplier purchase orders. These records do not create accounting entries or change quotation billing limits.',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -203,19 +213,22 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
           FilledButton.icon(onPressed: loading || busy || !ready || (direction == 'received' && quotes.isEmpty) ? null : () => edit(),
             icon: const Icon(Icons.add), label: Text(direction == 'received' ? 'Register customer LPO' : 'New supplier LPO')),
           OutlinedButton.icon(onPressed: loading || busy ? null : load, icon: const Icon(Icons.refresh), label: const Text('Refresh')),
+          TextButton.icon(onPressed:loading||busy||!ready?null:()=>setState(()=>showHistory=!showHistory),
+            icon:Icon(showHistory?Icons.list_alt:Icons.history),label:Text(showHistory?'Back to active LPOs':'View history')),
         ]),
         if (direction == 'received' && ready && quotes.isEmpty)
           const Padding(padding: EdgeInsets.only(top: 12), child: Text('Approve a quotation before registering a customer LPO.')),
         if (loading || busy) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: LinearProgressIndicator()),
         if (message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(message!)),
-        if (ready && visible.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Text('No orders recorded yet.')),
+        if(showHistory) const Padding(padding:EdgeInsets.only(top:12),child:Text('History · Cancelled and superseded orders (read-only)')),
+        if (ready && visible.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 24), child: Text(showHistory?'No cancelled or superseded orders.':'No active LPOs.')),
         for (final row in visible) ...[
           const SizedBox(height: 12),
           Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(row['reference'].toString(), style: Theme.of(context).textTheme.titleMedium),
+            Text('LPO reference: ${row['reference']}', style: Theme.of(context).textTheme.titleMedium),
             Text('${row['counterparty']} · ${row['order_date']} · Revision ${row['revision']}'),
             const SizedBox(height: 8),
-            Text(row['description'].toString()),
+            if(row['direction']=='issued') Text(row['description'].toString()),
             Text('Net AED ${quoteMoney(row['net_fils'] as int)} · VAT AED ${quoteMoney(row['vat_fils'] as int)}'),
             Text('Total AED ${quoteMoney((row['net_fils'] as int) + (row['vat_fils'] as int))}'),
             Text(superseded.contains(row['id']) ? 'Superseded' : row['status'] == 'cancelled' ? 'Cancelled' : 'Recorded'),
@@ -300,7 +313,6 @@ class _LpoEditorState extends State<_LpoEditor> {
       quoteId = id;
       if (id != null) {
         final q = widget.approvedQuotes.firstWhere((r) => r['id'] == id);
-        description.text = q['subject'].toString();
         net.text = _plainFils(q['net_fils'] as int);
         vat.text = _plainFils(q['vat_fils'] as int);
       }
@@ -310,8 +322,9 @@ class _LpoEditorState extends State<_LpoEditor> {
   Future<void> save() async {
     if (busy) return;
     final n = received ? decimalScaled(net.text, 2) : itemTotal, v = decimalScaled(vat.text, 2);
+    final orderDescription=received?reference.text.trim():description.text.trim();
     if (n == null || n <= 0 || v == null || n > 1000000000000 || v > 1000000000000 ||
-        description.text.trim().isEmpty || (received && (quoteId == null || reference.text.trim().isEmpty)) ||
+        orderDescription.isEmpty || (received && (quoteId == null || reference.text.trim().isEmpty)) ||
         (!received && counterparty.text.trim().isEmpty)) {
       setState(() => error = 'Enter valid order details, amounts and reference.');
       return;
@@ -322,7 +335,7 @@ class _LpoEditorState extends State<_LpoEditor> {
         'p_company': widget.companyId, 'p_project': widget.projectId,
         'p_id': requestId, 'p_previous': widget.source?['id'], 'p_direction': widget.direction,
         'p_quote': quoteId, 'p_reference': reference.text.trim(), 'p_date': date,
-        'p_counterparty': counterparty.text.trim(), 'p_description': description.text.trim(),
+        'p_counterparty': counterparty.text.trim(), 'p_description': orderDescription,
         'p_net': n, 'p_vat': v, 'p_cancel': false,
         'p_items': [for(final item in items) item.map((key,value)=>MapEntry(key,value.trim()))],
       });
@@ -360,7 +373,7 @@ class _LpoEditorState extends State<_LpoEditor> {
             DropdownButton<String>(
               value: quoteId, isExpanded: true, hint: const Text('Choose approved quotation'),
               items: [for (final q in widget.approvedQuotes)
-                DropdownMenuItem(value: q['id'] as String, child: Text('${q['quote_number']} · ${q['subject']}', overflow: TextOverflow.ellipsis))],
+                DropdownMenuItem(value: q['id'] as String, child: Text(q['quote_number'].toString(), overflow: TextOverflow.ellipsis))],
               onChanged: busy || attempted ? null : chooseQuote,
             )
           else const Text('Quotation link retained from original order.'),
@@ -378,7 +391,7 @@ class _LpoEditorState extends State<_LpoEditor> {
           if (picked != null && mounted) setState(() => date = _day(picked));
         }, icon: const Icon(Icons.calendar_today_outlined), label: Text('Order date: $date')),
         const SizedBox(height: 12),
-        field('Description / scope', description, 1500),
+        if(!received) field('Description / scope', description, 1500),
         const SizedBox(height: 12),
         if(received) field('Order value excluding VAT (AED)', net, 14, numeric: true)
         else ...[
