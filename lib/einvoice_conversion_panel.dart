@@ -223,7 +223,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
         const SizedBox(height:8),
         const Text('Details requiring attention',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
         for(final code in partyCodes)Text('• ${_message(code)}'),
-        const Text('Update missing structured information in Settings or the customer profile. Issued invoice snapshots are not changed.'),
+        const Text('Complete the missing details in Settings or the customer profile. Issued invoices remain unchanged.'),
       ],
       if(!widget.simple)CheckboxListTile(contentPadding:EdgeInsets.zero,value:detailsConfirmed,onChanged:busy?null:(v)=>change(()=>detailsConfirmed=v==true),title:const Text('I reviewed the saved business details and ordinary UAE VAT registration.'),controlAffinity:ListTileControlAffinity.leading),
       const Divider(height:24),
@@ -249,7 +249,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       if(linked)const Text('Earlier invoices are loaded from the quotation contract. Confirm their relevance; this is not proof of electronic submission.')
       else...[
         const Text('Manual contract: select every earlier invoice belonging to the same supply. Do not include a separate payment claim or another contract.'),
-        if(data['history_candidates_complete']!=true)const Text('Project history is incomplete. Draft creation will be blocked.',style:TextStyle(color:Color(0xFF996000)))
+        if(data['history_candidates_complete']!=true)const Text('Complete the project billing history before creating a draft.',style:TextStyle(color:Color(0xFF996000)))
         else if(candidates is List&&candidates.isEmpty)const Text('No eligible earlier invoices found in this project.')
         else if(candidates is List)for(final prior in candidates)if(prior is Map&&prior['id'] is String)
           CheckboxListTile(contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:selectedPrior.contains(prior['id']),onChanged:busy?null:(v)=>change((){if(v==true){if(selectedPrior.length<20)selectedPrior.add(prior['id'] as String);}else{selectedPrior.remove(prior['id']);}historyConfirmed=false;}),title:Text('${prior['invoice_number']} • ${_money(prior['net_fils'])}'),subtitle:Text('${prior['issue_date']}')),
@@ -260,7 +260,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       Text(widget.simple?'Confirm invoice review':'3. Prepare electronic invoice draft',style:const TextStyle(fontWeight:FontWeight.bold)),
       if(widget.simple)CheckboxListTile(key:const ValueKey('single-review-confirmation'),contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:detailsConfirmed&&historyConfirmed&&scopeConfirmed,onChanged:busy?null:(v)=>setState((){detailsConfirmed=v==true;historyConfirmed=v==true;scopeConfirmed=v==true;draftResult=null;}),title:const Text('I reviewed the saved business and VAT details, agreed payment terms, contract and earlier billing. This is a distinct standard-rated supply invoice, not a duplicate payment claim.')),
       const SizedBox(height:8),
-      const Text('The server rechecks the saved invoice and selected history, then stores an immutable local draft. No data is sent to Wafeq.'),
+      const Text('Save a reviewed draft for later use. Nothing is sent to Wafeq.'),
       const SizedBox(height:8),
       if(draftMissing.isNotEmpty)...[
         Container(
