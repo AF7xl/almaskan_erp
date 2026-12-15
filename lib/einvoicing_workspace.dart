@@ -32,6 +32,8 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   late WafeqSandboxController connection;
   final search=TextEditingController();
   int tab=0;
+  int invoicePage=0;
+  static const invoicePageSize=50;
   String filter='all';
   final selectedInvoices=<String>{};
   DateTimeRange? dates;
@@ -46,13 +48,13 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   void didUpdateWidget(covariant EInvoicingWorkspace oldWidget){
     super.didUpdateWidget(oldWidget);
     if(oldWidget.companyId!=widget.companyId||oldWidget.connectionCall!=widget.connectionCall){
-      connection.dispose();tab=0;search.clear();filter='all';dates=null;selectedInvoices.clear();setup();
-    }else if(oldWidget.loader!=widget.loader){selectedInvoices.clear();future=widget.loader(widget.companyId);}
+      connection.dispose();tab=0;invoicePage=0;search.clear();filter='all';dates=null;selectedInvoices.clear();setup();
+    }else if(oldWidget.loader!=widget.loader){invoicePage=0;selectedInvoices.clear();future=widget.loader(widget.companyId);}
   }
   @override
   void dispose(){search.dispose();connection.dispose();super.dispose();}
-  void refresh()=>setState((){selectedInvoices.clear();future=widget.loader(widget.companyId);});
-  void selectTab(int value)=>setState((){tab=value;selectedInvoices.clear();});
+  void refresh()=>setState((){invoicePage=0;selectedInvoices.clear();future=widget.loader(widget.companyId);});
+  void selectTab(int value)=>setState((){tab=value;invoicePage=0;selectedInvoices.clear();if(value==2)future=widget.loader(widget.companyId);});
   String invoiceId(EInvoiceReadiness row)=>EInvoiceReadiness.field(row.invoice,'id');
   void changeSelection(EInvoiceReadiness row,bool checked)=>setState((){if(checked&&eInvoiceSelectionBlock(row)==null){selectedInvoices.add(invoiceId(row));}else{selectedInvoices.remove(invoiceId(row));}});
   Widget panel(Widget child)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:child));
@@ -218,7 +220,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   Future<void> pickDates() async{
     final now=DateTime.now();
     final picked=await showDateRangePicker(context:context,firstDate:DateTime(2000),lastDate:DateTime(now.year+10),initialDateRange:dates);
-    if(mounted&&picked!=null)setState((){dates=picked;selectedInvoices.clear();});
+    if(mounted&&picked!=null)setState((){dates=picked;invoicePage=0;selectedInvoices.clear();});
   }
   bool match(EInvoiceReadiness r){
     final q=search.text.trim().toLowerCase();
@@ -236,19 +238,19 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   }
   void readinessDetails(EInvoiceReadiness row)=>showEInvoicePreparation(context,[row]);
   Widget readiness()=>panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    heading('Outgoing invoice readiness','Select issued tax invoices, then review their amounts and missing information. Real submission is disabled in sandbox. Latest 100 issued documents.'),
+    heading('Outgoing invoice readiness','Select issued tax invoices, then review their amounts and missing information. Real submission is disabled in sandbox. Search all issued documents; displayed in pages of 50.'),
     const SizedBox(height:12),
     const Align(alignment:Alignment.centerLeft,child:Chip(label:Text('Read-only preparation'))),
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
-      SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState(()=>selectedInvoices.clear()),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Invoice no. or customer',labelText:'Search'))),
+      SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState((){invoicePage=0;selectedInvoices.clear();}),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Invoice no. or customer',labelText:'Search'))),
       SizedBox(width:250,child:DropdownButtonFormField<String>(key:ValueKey(filter),value:filter,isExpanded:true,decoration:const InputDecoration(labelText:'Readiness status'),items:const [
         DropdownMenuItem(value:'all',child:Text('All statuses',maxLines:1,overflow:TextOverflow.ellipsis)),
         DropdownMenuItem(value:'gaps',child:Text('Data gaps',maxLines:1,overflow:TextOverflow.ellipsis)),
         DropdownMenuItem(value:'basic',child:Text('Basic checks passed',maxLines:1,overflow:TextOverflow.ellipsis)),
-      ],onChanged:(v)=>setState((){filter=v??'all';selectedInvoices.clear();}))),
+      ],onChanged:(v)=>setState((){filter=v??'all';invoicePage=0;selectedInvoices.clear();}))),
       OutlinedButton.icon(onPressed:pickDates,icon:const Icon(Icons.date_range),label:Text(dates==null?'All dates':'${calendarLabel(dates!.start)} – ${calendarLabel(dates!.end)}')),
-      TextButton(onPressed:()=>setState((){search.clear();filter='all';dates=null;selectedInvoices.clear();}),child:const Text('Reset filters')),
+      TextButton(onPressed:()=>setState((){search.clear();filter='all';dates=null;invoicePage=0;selectedInvoices.clear();}),child:const Text('Reset filters')),
       OutlinedButton.icon(onPressed:refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh checks')),
     ]),
     const SizedBox(height:16),
@@ -257,7 +259,10 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       if(state.hasError)return const Text('Unable to load issued invoices. Verify company access and retry.');
       final rows=(state.data??[]).where((r)=>r['company_id']==widget.companyId&&r['status']=='issued').map(EInvoiceReadiness.new).toList();
       final visible=rows.where(match).toList();
-      final chosen=visible.where((r)=>selectedInvoices.contains(invoiceId(r))&&eInvoiceSelectionBlock(r)==null).toList();
+      final pageCount=(visible.length+invoicePageSize-1)~/invoicePageSize;
+      final pageIndex=pageCount==0?0:invoicePage.clamp(0,pageCount-1).toInt();
+      final pageRows=visible.skip(pageIndex*invoicePageSize).take(invoicePageSize).toList();
+      final chosen=pageRows.where((r)=>selectedInvoices.contains(invoiceId(r))&&eInvoiceSelectionBlock(r)==null).toList();
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text('${visible.length} of ${rows.length} issued documents • All require scope review',style:const TextStyle(color:ErpStyle.muted)),
         const SizedBox(height:12),
@@ -271,7 +276,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
         const SizedBox(height:10),
         if(visible.isEmpty)Text(rows.isEmpty?'No issued invoices found for this company.':'No invoices match the filters.')
         else table(['Select','Invoice no.','Customer','Type','Issued date (UAE)','Total','Readiness','Actions'],[
-          for(final row in visible)DataRow(cells:[
+          for(final row in pageRows)DataRow(cells:[
             DataCell(Checkbox(key:ValueKey('select-einvoice-${invoiceId(row)}'),value:selectedInvoices.contains(invoiceId(row))&&eInvoiceSelectionBlock(row)==null,onChanged:eInvoiceSelectionBlock(row)==null?(v)=>changeSelection(row,v==true):null)),
             DataCell(Text(row.number,key:ValueKey('erp-einvoice-number-${invoiceId(row)}')),onTap:()=>readinessDetails(row)),
             DataCell(SizedBox(width:180,child:Text(row.buyerName,maxLines:2,overflow:TextOverflow.ellipsis))),
@@ -281,6 +286,11 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
             DataCell(statusPill(eInvoiceSelectionBlock(row)??'Basic checks passed',eInvoiceSelectionBlock(row)==null?const Color(0xFF3455A4):const Color(0xFF996000))),
             DataCell(TextButton(onPressed:()=>readinessDetails(row),child:const Text('Review'))),
           ]),
+        ]),
+        if(pageCount>1)Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+          OutlinedButton(onPressed:pageIndex==0?null:()=>setState((){invoicePage=pageIndex-1;selectedInvoices.clear();}),child:const Text('Previous page')),
+          Text('Page ${pageIndex+1} of $pageCount'),
+          OutlinedButton(onPressed:pageIndex+1>=pageCount?null:()=>setState((){invoicePage=pageIndex+1;selectedInvoices.clear();}),child:const Text('Next page')),
         ]),
       ]);
     }),
