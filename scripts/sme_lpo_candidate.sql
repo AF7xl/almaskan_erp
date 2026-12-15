@@ -119,4 +119,48 @@ returns jsonb language sql security invoker set search_path=pg_catalog
 return erp_private.save_simple_lpo(p_company,p_project,p_id,p_previous,p_direction,p_quote,p_reference,p_date,p_counterparty,p_description,p_net,p_vat,p_cancel,p_items);
 revoke all on function erp_private.save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean,jsonb),public.erp_save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean,jsonb) from public,anon,authenticated,service_role;
 grant execute on function erp_private.save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean,jsonb),public.erp_save_simple_lpo(integer,uuid,uuid,uuid,text,uuid,text,date,text,text,bigint,bigint,boolean,jsonb) to authenticated;
+-- Informational reconciliation to an existing material expense, not a second
+-- financial entry. Store the expense version to detect future corrections.
+create table public.erp_lpo_expense_matches (
+ id uuid primary key, company_id integer not null references public.erp_company(id),
+ project_id uuid not null references public.erp_projects(id) on delete restrict,
+ lpo_id uuid not null references public.erp_project_lpos(id) on delete restrict,
+ expense_id uuid not null references public.erp_expenses(id) on delete restrict,
+ expense_version integer not null, matched_net_fils bigint not null check(matched_net_fils>0),
+ created_by uuid not null, created_at timestamptz not null default now(),
+ unique(company_id,project_id,expense_id)
+);
+alter table public.erp_lpo_expense_matches enable row level security;
+revoke all on public.erp_lpo_expense_matches from public,anon,authenticated,service_role;
+grant select on public.erp_lpo_expense_matches to authenticated;
+create policy lpo_match_read on public.erp_lpo_expense_matches for select to authenticated using(public.erp_current_live_admin_session(company_id));
+create function erp_private.match_lpo_expense(p_company integer,p_project uuid,p_id uuid,p_lpo uuid,p_expense uuid,p_version integer,p_confirmed boolean)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $m20$
+declare ord public.erp_project_lpos%rowtype; exp public.erp_expenses%rowtype; result public.erp_lpo_expense_matches%rowtype; allocated bigint; matched bigint;
+begin
+ perform erp_private.sme_project_check(p_company,p_project);
+ if p_confirmed is distinct from true or p_id is null then raise exception 'Confirmation required' using errcode='42501';end if;
+ select * into result from public.erp_lpo_expense_matches where id=p_id;
+ if found then
+   if (result.company_id,result.project_id,result.lpo_id,result.expense_id,result.expense_version,result.created_by) is distinct from (p_company,p_project,p_lpo,p_expense,p_version,auth.uid()) then raise exception 'Conflicting match request' using errcode='22023';end if;
+   return to_jsonb(result);
+ end if;
+ select * into ord from public.erp_project_lpos where company_id=p_company and project_id=p_project and id=p_lpo and direction='issued' and status='recorded';
+ if not found or exists(select 1 from public.erp_project_lpos where previous_id=p_lpo) then raise exception 'Select current supplier order' using errcode='22023';end if;
+ select * into exp from public.erp_expenses where company_id=p_company and id=p_expense and kind='material' and not is_void and version=p_version;
+ if not found then raise exception 'Expense unavailable or changed' using errcode='22023';end if;
+ if lower(btrim(exp.supplier))<>lower(btrim(ord.counterparty)) then raise exception 'Supplier does not match order' using errcode='22023';end if;
+ select coalesce(sum((a->>'net_fils')::bigint),0)::bigint into allocated from jsonb_array_elements(exp.allocations) a where a->>'project_id'=p_project::text;
+ select coalesce(sum(matched_net_fils),0)::bigint into matched from public.erp_lpo_expense_matches where lpo_id=p_lpo;
+ if allocated<=0 or allocated>ord.net_fils-matched then raise exception 'Expense allocation exceeds remaining order value' using errcode='22023';end if;
+ if exists(select 1 from public.erp_lpo_expense_matches where company_id=p_company and project_id=p_project and expense_id=p_expense) then raise exception 'Expense allocation already linked' using errcode='22023';end if;
+ insert into public.erp_lpo_expense_matches(id,company_id,project_id,lpo_id,expense_id,expense_version,matched_net_fils,created_by)
+ values(p_id,p_company,p_project,p_lpo,p_expense,p_version,allocated,auth.uid()) returning * into result;
+ return to_jsonb(result);
+end $m20$;
+create function public.erp_match_lpo_expense(p_company integer,p_project uuid,p_id uuid,p_lpo uuid,p_expense uuid,p_version integer,p_confirmed boolean)
+returns jsonb language sql security invoker set search_path=pg_catalog
+return erp_private.match_lpo_expense(p_company,p_project,p_id,p_lpo,p_expense,p_version,p_confirmed);
+revoke all on function erp_private.match_lpo_expense(integer,uuid,uuid,uuid,uuid,integer,boolean),public.erp_match_lpo_expense(integer,uuid,uuid,uuid,uuid,integer,boolean) from public,anon,authenticated,service_role;
+grant execute on function erp_private.match_lpo_expense(integer,uuid,uuid,uuid,uuid,integer,boolean),public.erp_match_lpo_expense(integer,uuid,uuid,uuid,uuid,integer,boolean) to authenticated;
 commit;
