@@ -292,6 +292,37 @@ assert not get("erp_document_wording_options","id=eq."+wid,a)
 assert get("erp_quotes","id=eq."+qid,a)[0]["net_fils"]==525000
 print("MANAGED_DOCUMENT_WORDING_HTTP_PASS")
 
+# Large-register acceptance: 1,005 synthetic expense records, across six
+# paginated reads, with financial report reconciliation and tenant isolation.
+# Local-only guard at the top of this script protects hosted records.
+marker="CI-M20B-"+uuid.uuid4().hex
+day="2026-12-15"
+report_args={"p_company":1,"p_start":day,"p_end":day}
+baseline=rpc("erp_financial_report",report_args,a)["period"]
+bulk=[{"id":str(uuid.uuid4()),"company_id":1,"kind":"admin","expense_date":day,"description":marker+"-"+str(i),"net_fils":10001+i,"vat_fils":0} for i in range(1005)]
+t0=time.monotonic()
+for start in range(0,len(bulk),100):
+    batch=bulk[start:start+100]
+    saved_rows=request("/rest/v1/erp_expenses?select=id",data=batch,token=a)
+    assert len(saved_rows)==len(batch)
+expected={r["id"]:r["net_fils"] for r in bulk}
+actual={}
+for offset in range(0,len(bulk)+200,200):
+    page=get("erp_expenses","company_id=eq.1&description=like."+marker+"-*&select=id,net_fils,gross_fils&order=id&offset="+str(offset)+"&limit=200",a)
+    for row in page:
+        assert row["id"] not in actual
+        assert row["net_fils"]==row["gross_fils"]
+        actual[row["id"]]=row["net_fils"]
+    if len(page)<200:break
+assert actual==expected
+assert not get("erp_expenses","company_id=eq.1&description=like."+marker+"-*&select=id",b)
+after=rpc("erp_financial_report",report_args,a)["period"]
+expected_total=sum(expected.values())
+assert after["expense_gross_fils"]-baseline["expense_gross_fils"]==expected_total
+assert after["admin_cost_fils"]-baseline["admin_cost_fils"]==expected_total
+print("M20B_LARGE_EXPENSE_REGISTER_PASS",len(actual),"rows, reconciled integer fils, elapsed",round(time.monotonic()-t0,2),"seconds")
+
+
 
 request("/rest/v1/erp_members?user_id=eq."+a_id,method="PATCH",data={"active":False},admin=True)
 deny(lambda: rpc("erp_save_project_estimate",args,a))
