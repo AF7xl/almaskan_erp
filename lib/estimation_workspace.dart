@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'document_editor_shell.dart';
 import 'estimate_math.dart';
 import 'quote_math.dart';
+import 'report_export.dart';
 
 typedef EstimateRow = Map<String, dynamic>;
 
@@ -33,6 +34,7 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
   final client = Supabase.instance.client;
   List<EstimateRow> estimates = [];
   Map<String, String> links = {};
+  int? recordedMaterialCost;
   bool busy = false, loading = true, ready = false;
   String? message;
 
@@ -43,7 +45,7 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
   }
 
   Future<void> load() async {
-    setState(() { loading = true; ready = false; message = null; });
+    setState(() { loading = true; ready = false; message = null; recordedMaterialCost=null; });
     try {
       final rows = <EstimateRow>[];
       final conversions = <String, String>{};
@@ -63,8 +65,20 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
         }
         if (page.length < 200) break;
       }
+      int? material;
+      try{
+        final now=DateTime.now().toUtc().add(const Duration(hours:4));
+        final day=now.toIso8601String().substring(0,10);
+        final response=await client.rpc('erp_financial_report',params:{'p_company':widget.companyId,'p_start':day,'p_end':day});
+        if(response is Map){
+          final matches=reportRows(Map<String,dynamic>.from(response),'projects').where((p)=>p['id']==widget.projectId);
+          if(matches.length==1&&matches.first['material_cost_fils']!=null){
+            material=reportFils(matches.first['material_cost_fils']);
+          }
+        }
+      }catch(_){/* Estimates remain available; never show missing actuals as zero. */}
       if (!mounted) return;
-      setState(() { estimates = rows; links = conversions; loading = false; ready = true; });
+      setState(() { estimates = rows; links = conversions; loading = false; ready = true; recordedMaterialCost=material; });
     } catch (_) {
       if (mounted) setState(() { loading = false; message = 'Estimates unavailable. Retry after the database is ready.'; });
     }
@@ -132,8 +146,13 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
               Text('Cost  ${_aed(row['cost_fils'] as int)}'),
               Text('Selling  ${_aed(row['selling_fils'] as int)}'),
               Text('Estimated profit  ${_aed((row['selling_fils'] as int) - (row['cost_fils'] as int))}'),
+              if(recordedMaterialCost!=null)...[
+                Text('Estimated material: ${_aed((row['category_fils'] as List).first as int)}'),
+                Text('Recorded project material-register costs: ${_aed(recordedMaterialCost!)}'),
+              ]else const Text('Recorded material costs unavailable.'),
             ]),
             const SizedBox(height: 8),
+            const Text('Comparison only: the material register may include other allocated purchases; labour and other actual costs are not fully tracked. This is not actual project profit.'),
             Wrap(spacing: 8, runSpacing: 8, children: [
               OutlinedButton(onPressed: busy || loading || !ready || superseded.contains(row['id']) ? null : () => edit(row), child: const Text('Create revision')),
               if (links.containsKey(row['id'])) const Chip(label: Text('Quotation linked'))
