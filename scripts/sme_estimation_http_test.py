@@ -197,6 +197,13 @@ assert get("erp_document_design_snapshots","document_id=eq."+receipt["id"],a)[0]
 assert not get("erp_document_design_snapshots","document_id=eq."+receipt["id"],b)
 assert receipt["amount_fils"]==10000
 print("M20A_INVOICE_RECEIPT_DESIGN_PASS")
+# Expanded brand palette works with existing revision and tenant protections.
+expanded=request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.2",method="PATCH",data={"accent":7419530,"revision":3},token=a)[0]
+assert expanded["accent"]==7419530
+assert get("erp_document_design_snapshots","document_id=eq."+qid,a)[0]==snap
+deny(lambda:request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.3",method="PATCH",data={"accent":16777215,"revision":4},token=a),(400,))
+print("M20A_EXPANDED_PALETTE_PASS")
+
 
 
 # Company-wide reusable cost templates; estimates copy, not reference, rates.
