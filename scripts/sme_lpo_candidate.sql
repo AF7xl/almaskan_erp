@@ -111,7 +111,7 @@ begin
  select jsonb_build_object('legal_name',c.legal_name,'address',c.address,'trn',c.trn) into issuer from public.erp_company c where c.id=p_company;
  if p_cancel then issuer:=old.issuer_snapshot;end if;
  insert into public.erp_project_lpos(id,company_id,project_id,direction,previous_id,revision,quote_id,reference,order_date,counterparty,description,net_fils,vat_fils,items,issuer_snapshot,status,created_by)
- values(p_id,p_company,p_project,p_direction,p_previous,rev,p_quote,ref,p_date,party,descr,p_net,p_vat,next_status,auth.uid()) returning * into result;
+ values(p_id,p_company,p_project,p_direction,p_previous,rev,p_quote,ref,p_date,party,descr,p_net,p_vat,normalized,issuer,next_status,auth.uid()) returning * into result;
  return to_jsonb(result);
 end $m20$;
 create function public.erp_save_simple_lpo(p_company integer,p_project uuid,p_id uuid,p_previous uuid,p_direction text,p_quote uuid,p_reference text,p_date date,p_counterparty text,p_description text,p_net bigint,p_vat bigint,p_cancel boolean,p_items jsonb default '[]'::jsonb)
