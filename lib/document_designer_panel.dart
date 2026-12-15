@@ -78,7 +78,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
       if(!mounted)return;
       await loadSelection(kind);
       if(mounted)setState(()=>storageReady=true);
-    }catch(_){if(mounted)setState(()=>error='Could not load company design settings. Preview is available, but saving is disabled until a successful refresh.');}
+    }catch(_){if(mounted)setState(()=>error='Could not load your designs. Refresh before saving.');}
     finally{if(mounted)setState(()=>loading=false);}
   }
   Future<void> loadSelection(String key) async{
@@ -163,10 +163,10 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     finally{if(mounted)setState(()=>busy=false);}
   }
   @override
-  Widget build(BuildContext context)=>EditorPanel(title:'Document designer',description:'Choose a safe layout for each document type. Preview uses sample amounts; no document is issued.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+  Widget build(BuildContext context)=>EditorPanel(title:'Document designer',description:'Customize your documents. Preview a sample before saving.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     if(loading||busy)const LinearProgressIndicator(),
     if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!)),
-    if(!documentDesignExportsEnabled)const Text('Preview mode: experiment with layouts and export samples. Saving company designs is locked until the release gate is enabled.'),
+    if(!documentDesignExportsEnabled)const Text('Preview mode. You can try layouts and export samples. Saving is currently unavailable.'),
     const SizedBox(height:12),
     DropdownButtonFormField<String>(value:kind,decoration:const InputDecoration(labelText:'Document type'),items:[for(final e in designKinds.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||loading?null:(v){if(v!=null)selectKind(v);}),
     const SizedBox(height:12),
@@ -184,12 +184,12 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     const SizedBox(height:16),
     if(paymentLayout)const Text('Receipt and statement presets control colours and tables; their existing accounting layouts stay fixed.')
     else ...[
-    Text(letterheadReady?'Custom letterhead replaces the separate logo area. Save design to use it on new documents.':'Custom letterhead preview. Permanent storage requires the letterhead database update.'),
+    Text(letterheadReady?'Optional: use your own branded header instead of the separate logo.':'Custom letterhead preview. Saving is currently unavailable.'),
     Wrap(spacing:8,runSpacing:8,children:[
       OutlinedButton.icon(onPressed:busy||loading?null:pickLetterhead,icon:const Icon(Icons.image_outlined),label:Text(letterhead==null?'Upload PNG letterhead':'Replace letterhead')),
       if(letterhead!=null)TextButton(onPressed:busy?null:()=>setState((){letterhead=null;letterheadPath=null;}),child:const Text('Remove letterhead')),
     ]),
-    if(letterhead!=null)Text(letterheadReady?'Header selected. Export a sample, then save the design.':'Header selected for preview only. Export a sample to review it.'),
+    if(letterhead!=null)Text(letterheadReady?'Preview your letterhead, then save.':'Header selected for preview only. Export a sample to review it.'),
     ],
     const SizedBox(height:16),
     Wrap(spacing:8,runSpacing:8,children:[
