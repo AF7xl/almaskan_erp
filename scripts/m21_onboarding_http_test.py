@@ -92,6 +92,11 @@ provision(str(uuid.uuid4()),a,expected=False)
 provision(str(uuid.uuid4()),owner(False),expected=False)
 provision(str(uuid.uuid4()),(str(uuid.uuid4()),None,None),expected=False)
 assert int(sql("select count(*) from public.erp_company;"))==before+2
+# The canonical M22 gate requires a trial or paid entitlement before data access.
+assert call("/rest/v1/erp_company?select=id",a_token,method="GET")==[]
+assert call("/rest/v1/erp_company?select=id",b_token,method="GET")==[]
+for company in (first,second):
+    sql("select erp_private.start_saas_trial(gen_random_uuid(),:'company'::integer);",{"company":company})
 assert call("/rest/v1/erp_company?select=id",a_token,method="GET")==[{"id":first}]
 assert call("/rest/v1/erp_company?select=id",b_token,method="GET")==[{"id":second}]
 assert call("/rest/v1/erp_company_access?select=company_id",a_token,method="GET")==[{"company_id":first}]
