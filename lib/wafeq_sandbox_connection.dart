@@ -176,7 +176,7 @@ class WafeqSandboxController extends ChangeNotifier {
         final value=result['api_status'];
         apiStatus=const ['verified','setup_required','rejected','authorization_required','access_denied','unavailable'].contains(value)?value as String:'unavailable';
         checkedAt=apiStatus=='verified'?result['checked_at']?.toString():null;
-        if(apiStatus=='setup_required')message='Administrator must add WAFEQ_SANDBOX_API_KEY to backend secrets.';
+        if(apiStatus=='setup_required')message='Connection setup is incomplete. Contact your administrator.';
         if(apiStatus=='rejected')message='Check the sandbox key and taxpayer grant in Wafeq. No invoices were submitted.';
       }
     }catch(_){if(!_disposed){apiStatus='unavailable';message='Unable to test API access. Retry.';}}
