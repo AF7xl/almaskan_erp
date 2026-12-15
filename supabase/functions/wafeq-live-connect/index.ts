@@ -1,4 +1,4 @@
-import {scopesForMode,validLiveKey,expectedTin,readLiveAuthorization} from "./live_identity.mjs";
+import {scopesForMode,validLiveKey,expectedTin,readLiveAuthorization,allowedScopedRpc} from "./live_identity.mjs";
 import {compareRegisteredSeller,readReachability,checkLocalArchive} from "./live_preflight.mjs";
 import {createLiveWorkflow} from "./live_workflow.mjs";
 import {createCreditWorkflow} from "./credit_workflow.mjs";
@@ -174,7 +174,7 @@ Deno.serve(async req=>{
       // Every mutation remains behind independent environment and database locks.
       if(!outgoingConfigured||Deno.env.get("WAFEQ_LIVE_SUBMISSION_ENABLED")!=="true"||Deno.env.get("WAFEQ_LIVE_CREDIT_ENABLED")!=="true")return json({status:"blocked",reason:"credit_release_locked"});
       const rpc=async(name:string,args:Record<string,unknown>)=>{
-        if(!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
+        if(!allowedScopedRpc("credit",name,args,company,user)||!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
         const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
         if(!r.ok){await r.body?.cancel();throw Error("credit storage unavailable");}
         return await r.json();
@@ -227,7 +227,7 @@ Deno.serve(async req=>{
     }
     if(["list_supplier_payables","review_incoming_vat","post_incoming_expense","record_supplier_payment","reverse_supplier_payment"].includes(d.action)){
       const rpc=async(name:string,args:Record<string,unknown>)=>{
-        if(!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
+        if(!allowedScopedRpc("supplier",name,args,company,user)||!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
         const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
         if(!r.ok){await r.body?.cancel();throw Error("Supplier accounting unavailable");}
         return await r.json();
@@ -284,7 +284,7 @@ Deno.serve(async req=>{
     if(d.action==="sync_incoming_page"){
       if(!configured||Deno.env.get("WAFEQ_LIVE_INCOMING_ENABLED")!=="true")return json({status:"blocked",reason:"incoming_release_locked"});
       const rpc=async(name:string,args:Record<string,unknown>)=>{
-        if(!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
+        if(!allowedScopedRpc("inbound",name,args,company,user)||!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
         const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
         if(!r.ok){await r.body?.cancel();throw Error("Incoming storage unavailable");}
         return await r.json();
@@ -365,7 +365,7 @@ Deno.serve(async req=>{
       // The hosted release remains fail-closed at both environment and SQL level.
       if(!outgoingConfigured||Deno.env.get("WAFEQ_LIVE_SUBMISSION_ENABLED")!=="true")return json({status:"blocked",reason:"production_release_locked"});
       const rpc=async(name:string,args:Record<string,unknown>)=>{
-        if(!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
+        if(!allowedScopedRpc("outgoing",name,args,company,user)||!await requestAccess(req,user,company))throw Error("Session authorization unavailable");
         const r=await fetch(base+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args)});
         if(!r.ok){await r.body?.cancel();throw Error("workflow storage unavailable");}
         return await r.json();
