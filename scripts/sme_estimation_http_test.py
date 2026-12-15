@@ -149,6 +149,16 @@ deny(lambda: rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_n
 deny(lambda: rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_items":[]},a),(400,))
 assert rpc("erp_save_simple_lpo",supplier,a)==issued
 assert rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4())},a)["reference"]=="LPO-2026-0002"
+expense=add("erp_expenses",{"company_id":1,"kind":"material","expense_date":"2026-12-15","supplier":"CI Supplier","invoice_reference":"CI-LPO-"+uuid.uuid4().hex,"net_fils":6000,"vat_fils":300,"allocation_inputs":[{"project_id":pid,"net_fils":6000}]},a)
+match={"p_company":1,"p_project":pid,"p_id":str(uuid.uuid4()),"p_lpo":issued["id"],"p_expense":expense["id"],"p_version":expense["version"],"p_confirmed":True}
+deny(lambda:rpc("erp_match_lpo_expense",match,b))
+deny(lambda:rpc("erp_match_lpo_expense",{**match,"p_confirmed":False},a))
+deny(lambda:rpc("erp_match_lpo_expense",{**match,"p_version":expense["version"]+1},a),(400,))
+linked=rpc("erp_match_lpo_expense",match,a)
+assert linked["matched_net_fils"]==6000 and rpc("erp_match_lpo_expense",match,a)==linked
+deny(lambda:rpc("erp_match_lpo_expense",{**match,"p_id":str(uuid.uuid4())},a),(400,))
+assert not get("erp_lpo_expense_matches","id=eq."+linked["id"],b)
+assert get("erp_expenses","id=eq."+expense["id"],a)[0]["net_fils"]==6000
 cancelled=rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_previous":issued["id"],"p_reference":issued["reference"],"p_cancel":True},a)
 assert cancelled["status"]=="cancelled" and cancelled["revision"]==2
 assert not get("erp_project_lpos","project_id=eq."+pid,b)
