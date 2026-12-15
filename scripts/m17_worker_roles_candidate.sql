@@ -159,9 +159,18 @@ end $m17$;
 set local role m17_tracking_worker_candidate;
 do $m17$
 begin
- if erp_worker_candidate.erp_live_claim_next_tracking() is not null
- or erp_worker_candidate.erp_live_claim_recovery() is not null
- or erp_worker_candidate.erp_claim_credit_check() is not null then raise exception 'Locked worker claimed a job';end if;
+ begin
+  perform erp_worker_candidate.erp_live_claim_next_tracking();
+  raise exception 'Locked worker claimed a job: erp_live_claim_next_tracking';
+ exception when insufficient_privilege then null;end;
+ begin
+  perform erp_worker_candidate.erp_live_claim_recovery();
+  raise exception 'Locked worker claimed a job: erp_live_claim_recovery';
+ exception when insufficient_privilege then null;end;
+ begin
+  perform erp_worker_candidate.erp_claim_credit_check();
+  raise exception 'Locked worker claimed a job: erp_claim_credit_check';
+ exception when insufficient_privilege then null;end;
  begin
   perform erp_worker_candidate.erp_incoming_claim_sync();
   raise exception 'Tracking worker accessed incoming queue';
@@ -184,6 +193,25 @@ begin
   perform public.erp_record_supplier_payment(1,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),100,current_date,'test');
   raise exception 'Incoming worker accessed financial write';
  exception when insufficient_privilege then null;end;
+end $m17$;
+reset role;
+-- Only this disposable transaction may simulate release. Verify allowed
+-- queue calls execute successfully even with no direct data grants.
+create or replace function public.erp_live_submission_release_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $m17$select true$m17$;
+create or replace function public.erp_live_credit_issue_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $m17$select true$m17$;
+create or replace function public.erp_incoming_release_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $m17$select true$m17$;
+set local role m17_tracking_worker_candidate;
+do $m17$
+begin
+ if erp_worker_candidate.erp_live_claim_next_tracking() is not null
+ or erp_worker_candidate.erp_live_claim_recovery() is not null
+ or erp_worker_candidate.erp_claim_credit_check() is not null then raise exception 'Unexpected persisted queue work';end if;
+end $m17$;
+reset role;
+set local role m17_incoming_worker_candidate;
+do $m17$
+begin
+ if erp_worker_candidate.erp_incoming_claim_sync() is not null then raise exception 'Unexpected persisted incoming queue work';end if;
 end $m17$;
 reset role;
 rollback;
