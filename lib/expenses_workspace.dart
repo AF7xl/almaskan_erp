@@ -35,6 +35,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
   late String kind=widget.projectId==null?'admin':'material';
   late String start=_date(DateTime(_today().year,_today().month,1)),end=_date(_today());
   bool loading=true,busy=false,failed=false,ready=false;
+  int loadGeneration=0;
   final search=TextEditingController();
   bool unallocatedOnly=false,showCancelled=false;
   @override
@@ -42,11 +43,11 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
   String? message;
   @override
   void initState(){super.initState();load();}
-  Future<List<ExpenseRow>> rows(String table,{bool dated=false}) async{
+  Future<List<ExpenseRow>> rows(String table,{String? fromDate,String? toDate}) async{
     final out=<ExpenseRow>[];
     for(var offset=0;;offset+=200){
       var q=client.from(table).select().eq('company_id',widget.companyId);
-      if(dated)q=q.gte('expense_date',start).lte('expense_date',end);
+      if(fromDate!=null&&toDate!=null)q=q.gte('expense_date',fromDate).lte('expense_date',toDate);
       final ordered=table=='erp_project_material_costs'?q.order('expense_id').order('project_id'):q.order('id');
       final page=await ordered.range(offset,offset+199);
       out.addAll(page);if(page.length<200)break;
@@ -56,15 +57,17 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
   Future<void> load() async{
     if(!mounted)return;
     if(start.compareTo(end)>0){setState((){failed=true;message='Choose a valid date range.';});return;}
+    final generation=++loadGeneration;
+    final fromDate=start,toDate=end;
     setState((){loading=true;ready=false;message=null;});
     try{
-      final data=await Future.wait([rows('erp_expenses',dated:true),rows('erp_projects'),rows('erp_project_material_costs',dated:true)]);
-      if(!mounted)return;
+      final data=await Future.wait([rows('erp_expenses',fromDate:fromDate,toDate:toDate),rows('erp_projects'),rows('erp_project_material_costs',fromDate:fromDate,toDate:toDate)]);
+      if(!mounted||generation!=loadGeneration)return;
       setState((){
         expenses=data[0];projects=data[1];splits=data[2];loading=false;failed=false;ready=true;
         expenses.sort((a,b)=>b['expense_date'].toString().compareTo(a['expense_date'].toString()));
       });
-    }catch(_){if(mounted)setState((){loading=false;failed=true;message='Could not load expenses.';});}
+    }catch(_){if(mounted&&generation==loadGeneration)setState((){loading=false;failed=true;message='Could not load expenses.';});}
   }
   List<ExpenseRow> get visible=>widget.projectId==null?expenses.where((r)=>r['kind']==kind&&(showCancelled||r['is_void']!=true)).toList():splits.where((r)=>r['project_id']==widget.projectId).toList();
   int sum(String key)=>visible.fold(0,(s,r)=>s+_f(r[key]));
@@ -100,7 +103,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> export() async{
-    if(busy||loading||failed)return;
+    if(busy||loading||failed||!ready)return;
     setState(()=>busy=true);
     try{
       await saveLiveExpenses(context,expenses.where((r)=>r['is_void']!=true).toList(),splits,widget.companyId,start,end,projectId:widget.projectId);
