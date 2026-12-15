@@ -1,0 +1,128 @@
+"""SME estimate and order acceptance; disposable local CI only."""
+import json
+import secrets
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from urllib.parse import urlparse
+
+cfg = json.load(sys.stdin)
+url = cfg["API_URL"].rstrip("/")
+parsed = urlparse(url)
+if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost")
+        or parsed.port != 54321 or parsed.username or parsed.password
+        or parsed.path or parsed.query or parsed.fragment):
+    raise SystemExit("REFUSED: requires disposable local API")
+anon = cfg.get("ANON_KEY") or cfg.get("PUBLISHABLE_KEY")
+service = cfg.get("SERVICE_ROLE_KEY") or cfg.get("SECRET_KEY")
+if not anon or not service:
+    raise SystemExit("Local keys unavailable")
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+class ApiError(Exception):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"HTTP {status}")
+
+def request(path, method="POST", data=None, token=None, admin=False):
+    key = service if admin else anon
+    req = urllib.request.Request(url + path, method=method,
+        data=None if data is None else json.dumps(data).encode(),
+        headers={"apikey": key, "Authorization": "Bearer " + (token or key),
+                 "Content-Type": "application/json", "Prefer": "return=representation"})
+    try:
+        with opener.open(req, timeout=20) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as exc:
+        raise ApiError(exc.code) from None
+
+def deny(fn, statuses=(401, 403)):
+    try:
+        fn()
+    except ApiError as exc:
+        assert exc.status in statuses, exc
+        return
+    raise AssertionError("Unauthorized request accepted")
+
+def provision(company):
+    email = f"ci-sme-http-{uuid.uuid4().hex}@example.com"
+    password = secrets.token_urlsafe(24)
+    uid = request("/auth/v1/admin/users", data={"email": email, "password": password,
+                  "email_confirm": True}, admin=True)["id"]
+    request("/rest/v1/erp_members", data={"user_id": uid, "company_id": 1,
+                "display_name": "Synthetic SME administrator", "role": "admin"}, admin=True)
+    request("/rest/v1/erp_company_access", data={"user_id": uid, "company_id": company}, admin=True)
+    token = request("/auth/v1/token?grant_type=password", data={"email": email,
+                    "password": password})["access_token"]
+    return uid, token
+
+
+def add(table, payload, token):
+    return request("/rest/v1/" + table, data=payload, token=token)[0]
+
+def get(table, query, token):
+    return request("/rest/v1/" + table + "?" + query, method="GET", token=token)
+
+def rpc(name, args, token=None, admin=False):
+    return request("/rest/v1/rpc/" + name, data=args, token=token, admin=admin)
+
+a_id, a = provision(1)
+b_id, b = provision(2)
+customer = add("erp_customers", {"company_id":1,"name":"CI SME customer"}, a)
+project = add("erp_projects", {"company_id":1,"customer_id":customer["id"],"name":"CI SME project"}, a)
+second = add("erp_projects", {"company_id":1,"customer_id":customer["id"],"name":"CI SME second project"}, a)
+pid = project["id"]
+eid = str(uuid.uuid4())
+line = {"description":"Ceiling installation","quantity":"100","unit":"SQM","section":"Ground floor","material":"22.00","labour":"12.00","transport":"3.00","subcontract":"5.00","other":"0"}
+args = {"p_company":1,"p_project":pid,"p_id":eid,"p_previous":None,"p_subject":"CI estimate","p_markup":"20","p_lines":[line]}
+for attempt in range(15):
+    try:
+        e = rpc("erp_save_project_estimate", args, a)
+        break
+    except ApiError as exc:
+        if exc.status != 404 or attempt == 14:
+            raise
+        time.sleep(1)
+assert e["id"] == eid and e["created_by"] == a_id and e["revision"] == 1
+assert e["category_fils"] == [220000,120000,30000,50000,0]
+assert e["cost_fils"] == 420000 and e["selling_fils"] == 504000
+assert rpc("erp_save_project_estimate", args, a) == e
+assert e["section_headers"] == [{"before":0,"text":"Ground floor"}]
+assert set(e["quote_lines"][0]) == {"description","quantity","unit","rate"}
+assert not get("erp_project_estimates","id=eq."+eid,b)
+deny(lambda: rpc("erp_save_project_estimate",args,b))
+deny(lambda: rpc("erp_save_project_estimate",args,admin=True),(401,403,404))
+deny(lambda: rpc("erp_save_project_estimate",args),(401,403,404))
+deny(lambda: rpc("erp_save_project_estimate",{**args,"p_subject":"changed"},a),(400,))
+deny(lambda: rpc("erp_save_project_estimate",{**args,"p_company":2,"p_id":str(uuid.uuid4())},b))
+deny(lambda: rpc("erp_save_project_estimate",{**args,"p_id":str(uuid.uuid4()),"p_lines":[{**line,"material":"-1"}]},a),(400,))
+deny(lambda: request("/rest/v1/erp_project_estimates?id=eq."+eid,method="PATCH",data={"cost_fils":0},token=a),(401,403,404))
+rev = rpc("erp_save_project_estimate",{**args,"p_id":str(uuid.uuid4()),"p_previous":eid,"p_markup":"25"},a)
+assert rev["revision"]==2 and rev["selling_fils"]==525000
+deny(lambda: rpc("erp_save_project_estimate",{**args,"p_id":str(uuid.uuid4()),"p_previous":eid},a),(400,))
+conv={"p_company":1,"p_project":pid,"p_estimate":rev["id"],"p_confirmed":True}
+deny(lambda: rpc("erp_convert_project_estimate",conv,b))
+deny(lambda: rpc("erp_convert_project_estimate",{**conv,"p_confirmed":False},a))
+deny(lambda: rpc("erp_convert_project_estimate",{**conv,"p_project":second["id"]},a))
+qid=rpc("erp_convert_project_estimate",conv,a)
+assert rpc("erp_convert_project_estimate",conv,a)==qid
+q=get("erp_quotes","id=eq."+qid,a)[0]
+assert q["status"]=="draft" and q["net_fils"]==525000 and q["section_headers"]==e["section_headers"]
+assert "material" not in q["lines"][0] and "labour" not in q["lines"][0]
+assert get("erp_estimate_quote_links","estimate_id=eq."+rev["id"],a)[0]["quote_id"]==qid
+assert not get("erp_estimate_quote_links","estimate_id=eq."+rev["id"],b)
+request("/rest/v1/erp_members?user_id=eq."+a_id,method="PATCH",data={"active":False},admin=True)
+deny(lambda: rpc("erp_save_project_estimate",args,a))
+assert not get("erp_project_estimates","id=eq."+eid,a)
+request("/rest/v1/erp_members?user_id=eq."+a_id,method="PATCH",data={"active":True},admin=True)
+request("/auth/v1/logout?scope=local",token=a)
+deny(lambda: rpc("erp_convert_project_estimate",conv,a))
+print("M19_ESTIMATION_AND_QUOTE_CONVERSION_HTTP_PASS")
