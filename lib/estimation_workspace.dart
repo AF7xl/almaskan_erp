@@ -299,9 +299,12 @@ class _EstimateEditorState extends State<_EstimateEditor> {
             ]),
             if (t != null) Padding(padding: const EdgeInsets.only(top: 12),
               child: Text('Line cost: ${_aed(t.lines[i].costFils)} · Proposed selling rate: ${_aed(t.lines[i].sellingRateFils)} · Selling amount: ${_aed(t.lines[i].sellingFils)}')),
-            Align(alignment: Alignment.centerRight, child: TextButton.icon(
-              onPressed: busy || attempted || rows.length == 1 ? null : () => setState(() => rows.removeAt(i)),
-              icon: const Icon(Icons.delete_outline), label: const Text('Remove item'))),
+            Align(alignment: Alignment.centerRight, child: Wrap(spacing:8,runSpacing:4,children:[
+              TextButton.icon(onPressed:busy||attempted?null:()=>saveBoqItemAsTemplate(context,widget.companyId,rows[i]),
+                icon:const Icon(Icons.save_outlined),label:const Text('Save as cost template')),
+              TextButton.icon(onPressed: busy || attempted || rows.length == 1 ? null : () => setState(() => rows.removeAt(i)),
+                icon: const Icon(Icons.delete_outline), label: const Text('Remove item')),
+            ])),
           ]))),
           const SizedBox(height: 12),
         ],
