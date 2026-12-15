@@ -127,6 +127,28 @@ call("/rest/v1/erp_company_access",data={"user_id":legacy[0],"company_id":1},adm
 lt=login(legacy)
 assert status(lt) is None
 assert call("/rest/v1/erp_company?select=id",lt,method="GET")==[{"id":1}]
+# Billing exceptions are append-only operator review holds, not refunds.
+hold_req=str(uuid.uuid4())
+def hold(request,company,revision,held,reason,reference,expected=True):
+    return sql("select erp_private.set_saas_billing_hold(:'request'::uuid,:'company'::integer,:'revision'::integer,:'held'::boolean,:'reason',:'reference');",
+        {"request":request,"company":company,"revision":revision,"held":str(held).lower(),"reason":reason,"reference":reference},expected)
+assert hold(hold_req,aid,0,True,"dispute_review","synthetic-case")=="1"
+assert status(at)["state"]=="billing_review"
+assert call("/rest/v1/erp_company?select=id",at,method="GET")==[]
+assert call("/rest/v1/rpc/erp_current_live_admin_session",at,{"p_company":aid}) is False
+denied(lambda:call("/rest/v1/erp_customers",at,{"company_id":aid,"name":"Held write"}))
+assert hold(hold_req,aid,0,True,"dispute_review","synthetic-case")=="1"
+hold(hold_req,bid,0,True,"dispute_review","synthetic-case",False)
+hold(str(uuid.uuid4()),aid,0,False,"review_resolved","synthetic-case",False)
+denied(lambda:call("/rest/v1/rpc/set_saas_billing_hold",at,{"p_request":str(uuid.uuid4()),"p_company":aid,"p_expected_revision":1,"p_held":False,"p_reason":"review_resolved","p_reference":"forbidden"}))
+assert hold(str(uuid.uuid4()),aid,1,False,"review_resolved","synthetic-case")=="2"
+assert status(at)["state"]=="active"
+assert call("/rest/v1/erp_customers?id=eq."+customer["id"],at,method="GET")[0]["id"]==customer["id"]
+assert hold(hold_req,aid,0,True,"dispute_review","synthetic-case")=="1"
+assert status(at)["state"]=="active"
+assert status(bt)["state"]=="unsubscribed"
+assert status(lt) is None
+print("M22_BILLING_HOLD_REPLAY_ISOLATION_PASS")
 call("/auth/v1/logout?scope=local",at)
 assert status(at) is None
 assert call("/rest/v1/erp_company?select=id",at,method="GET")==[]
