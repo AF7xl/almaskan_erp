@@ -242,7 +242,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
   Future<void> save() async {
     if (busy) return;
     if (!valid) {
-      setState(() => error = 'Enter a subject and valid quantities, units, costs and markup.');
+      setState(() => error = 'Enter a subject, work description, valid quantity, unit and markup. Leave unused costs blank or enter 0; other costs must be nonnegative numbers.');
       return;
     }
     setState(() { busy = true; attempted = true; error = null; });
@@ -250,7 +250,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
       final response = await Supabase.instance.client.rpc('erp_save_project_estimate', params: {
         'p_company': widget.companyId, 'p_project': widget.projectId,
         'p_id': requestId, 'p_previous': widget.source?['id'], 'p_subject': subject.trim(),
-        'p_markup': markup.trim(), 'p_lines': [for (final row in rows) row.map((key, value) => MapEntry(key, value.trim()))],
+        'p_markup': markup.trim(), 'p_lines': [for (final row in rows) normalizedEstimateLine(row)],
       });
       if (!mounted) return;
       final result = Map<String, dynamic>.from(response as Map);
@@ -314,7 +314,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
               SizedBox(width: 132, child: field('Unit (e.g. SQM)', rows[i]['unit']!, (v) => rows[i]['unit'] = v, maxLength: 20)),
             ]),
             const SizedBox(height: 16),
-            const Text('Estimated costs per unit (AED)'),
+            const Text('Estimated costs per unit (AED) · Blank costs count as zero'),
             const SizedBox(height: 12),
             Wrap(spacing: 12, runSpacing: 12, children: [
               for (var k = 0; k < _costKeys.length; k++)
