@@ -204,6 +204,36 @@ assert get("erp_document_design_snapshots","document_id=eq."+qid,a)[0]==snap
 deny(lambda:request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.3",method="PATCH",data={"accent":16777215,"revision":4},token=a),(400,))
 print("M20A_EXPANDED_PALETTE_PASS")
 
+# Upload a real bounded PNG using the private Storage API, never a public URL.
+import base64
+banner=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAlgAAABkAQAAAAByOnOOAAAAHklEQVR42u3BMQEAAADCoPVPbQwfoAAAAAAAAAB4GB2wAAHeyYHiAAAAAElFTkSuQmCC")
+header_path="1/letterhead/"+str(uuid.uuid4())+".png"
+def header_request(path, token, method="GET", body=None):
+    req=urllib.request.Request(url+"/storage/v1/object/"+path,method=method,data=body,
+      headers={"apikey":anon,"Authorization":"Bearer "+token,"Content-Type":"image/png","x-upsert":"false"})
+    try:
+        with opener.open(req,timeout=20) as response:
+            return response.read()
+    except urllib.error.HTTPError as exc:
+        raise ApiError(exc.code) from None
+deny(lambda:header_request("erp-company-assets/"+header_path,b,"POST",banner),(400,401,403,404))
+header_request("erp-company-assets/"+header_path,a,"POST",banner)
+assert header_request("authenticated/erp-company-assets/"+header_path,a)==banner
+deny(lambda:header_request("authenticated/erp-company-assets/"+header_path,b),(400,401,403,404))
+deny(lambda:header_request("erp-company-assets/"+header_path,a,"PUT",banner),(400,401,403,404,409))
+deny(lambda:request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.3",method="PATCH",data={"letterhead_path":"2/letterhead/"+str(uuid.uuid4())+".png","revision":4},token=a),(400,))
+deny(lambda:request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.3",method="PATCH",data={"letterhead_path":"1/letterhead/"+str(uuid.uuid4())+".png","revision":4},token=a),(400,))
+assert request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.3",method="PATCH",data={"letterhead_path":header_path,"revision":4},token=a)[0]["letterhead_path"]==header_path
+new_quote=add("erp_quotes",{"company_id":1,"project_id":pid,"kind":"quotation","subject":"CI header test","inputs":[{"description":"Test","quantity":"1","unit":"SQM","rate":"100"}]},a)
+request("/rest/v1/erp_quotes?id=eq."+new_quote["id"],method="PATCH",data={"status":"issued"},token=a)
+header_snap=get("erp_document_design_snapshots","document_id=eq."+new_quote["id"],a)[0]
+assert header_snap["design"]["letterhead_path"]==header_path
+request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.4",method="PATCH",data={"letterhead_path":None,"revision":5},token=a)
+assert get("erp_document_design_snapshots","document_id=eq."+new_quote["id"],a)[0]==header_snap
+assert get("erp_document_design_snapshots","document_id=eq."+qid,a)[0]==snap
+print("M20A_LETTERHEAD_IMMUTABILITY_PASS")
+
+
 
 
 # Company-wide reusable cost templates; estimates copy, not reference, rates.
