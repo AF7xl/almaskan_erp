@@ -29,6 +29,10 @@ on:
       - 'scripts/m22_billing_hold_candidate.sql'
       - 'scripts/m21_project_viewer_candidate.sql'
       - 'scripts/m21_project_viewer_http_test.py'
+      - 'scripts/m22_stripe_to_erp_local.sql'
+      - 'scripts/m22_stripe_to_erp_local.py'
+      - 'scripts/m22_stripe_sandbox.py'
+      - 'scripts/m22_stripe_bridge_http_test.py'
       - '.github/workflows/erp-database-validation.yml'
   workflow_dispatch:
 concurrency:
@@ -81,6 +85,14 @@ jobs:
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m22_entitlement_http_test.py
       - name: Verify limited employee permissions, scope and revocation
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m21_project_viewer_http_test.py
+      - name: Stage test-only Stripe bridge in disposable database
+        run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_stripe_to_erp_local.sql
+      - name: Verify signed Stripe fixture activates isolated ERP exactly once
+        run: |
+          python3 -m venv "$RUNNER_TEMP/stripe-bridge"
+          "$RUNNER_TEMP/stripe-bridge/bin/pip" install stripe==12.5.2
+          set -o pipefail
+          npx --yes supabase@2.118.0 status -o json | "$RUNNER_TEMP/stripe-bridge/bin/python" scripts/m22_stripe_bridge_http_test.py
       - name: Stop local test stack
         if: always()
         run: npx --yes supabase@2.118.0 stop
