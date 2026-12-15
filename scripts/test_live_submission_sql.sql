@@ -17,13 +17,40 @@ create or replace function public.erp_live_credit_issue_enabled() returns boolea
 create or replace function public.erp_live_credit_posting_enabled() returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
 create or replace function public.erp_live_submission_release_enabled()
 returns boolean language sql stable security invoker set search_path=pg_catalog as $$select true$$;
+-- Independent review recording candidate: fixture-only, no live permissions.
+create function erp_private.session_outgoing_review(p_company integer,p_draft uuid,p_hash text,p_attempt uuid,p_buyer text,p_tax text,p_history text,p_confirmed boolean)
+returns uuid language plpgsql security definer set search_path=pg_catalog as $m17$
+declare actor uuid:=auth.uid(); result uuid; draft public.erp_einvoice_local_drafts%rowtype;
+begin
+ if p_confirmed is distinct from true or public.erp_current_live_admin_session(p_company) is distinct from true or public.erp_live_submission_release_enabled() is distinct from true
+ then raise exception 'Authorized independent review required' using errcode='42501';end if;
+ select * into draft from public.erp_einvoice_local_drafts where id=p_draft and company_id=p_company and content_sha256=p_hash for update;
+ if not found or draft.prepared_by=actor or not exists(select 1 from public.erp_einvoice_local_reviews r where r.draft_id=p_draft and r.evidence_sha256=p_hash and not r.send_enabled and r.reviewed_by<>actor)
+ or not exists(select 1 from public.erp_invoices i where i.id=draft.invoice_id and i.company_id=p_company and i.version=draft.source_version and i.status='issued')
+ or not exists(select 1 from public.erp_wafeq_live_connections g where g.company_id=p_company and g.attempt_id=p_attempt and g.status='authorized' and g.requested_mode='outgoing')
+ then raise exception 'Current independent evidence required' using errcode='42501';end if;
+ if coalesce(length(btrim(p_buyer)),0) not between 8 and 250 or coalesce(length(btrim(p_tax)),0) not between 8 and 250 or coalesce(length(btrim(p_history)),0) not between 8 and 250
+ then raise exception 'Review references required' using errcode='22023';end if;
+ select id into result from public.erp_live_independent_reviews where company_id=p_company and draft_id=p_draft and evidence_sha256=p_hash and grant_attempt=p_attempt and reviewed_by=actor and buyer_identity_ref=btrim(p_buyer) and tax_scope_ref=btrim(p_tax) and external_history_ref=btrim(p_history) and expires_at>clock_timestamp() order by reviewed_at desc limit 1;
+ if found then return result;end if;
+ insert into public.erp_live_independent_reviews(company_id,draft_id,evidence_sha256,grant_attempt,reviewed_by,buyer_identity_ref,tax_scope_ref,external_history_ref,expires_at)
+ values(p_company,p_draft,p_hash,p_attempt,actor,btrim(p_buyer),btrim(p_tax),btrim(p_history),clock_timestamp()+interval '1 day') returning id into result;
+ return result;
+end $m17$;
+revoke all on function erp_private.session_outgoing_review(integer,uuid,text,uuid,text,text,text,boolean) from public,anon,authenticated,service_role;
+grant execute on function erp_private.session_outgoing_review(integer,uuid,text,uuid,text,text,text,boolean) to authenticated;
+create function public.erp_session_outgoing_review(p_company integer,p_draft uuid,p_hash text,p_attempt uuid,p_buyer text,p_tax text,p_history text,p_confirmed boolean)
+returns uuid language sql security invoker set search_path=pg_catalog
+return erp_private.session_outgoing_review(p_company,p_draft,p_hash,p_attempt,p_buyer,p_tax,p_history,p_confirmed);
+revoke all on function public.erp_session_outgoing_review(integer,uuid,text,uuid,text,text,text,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.erp_session_outgoing_review(integer,uuid,text,uuid,text,text,text,boolean) to authenticated;
 do $$
 declare
  original public.erp_einvoice_local_drafts%rowtype;
  d public.erp_einvoice_local_drafts%rowtype;
  i public.erp_invoices%rowtype;
  v uuid; other_v uuid; mismatch_v uuid; stale_v uuid; rid uuid; attempt uuid:=gen_random_uuid();
- reviewer uuid; independent_reviewer uuid; foreign_reviewer uuid;
+ reviewer uuid; independent_reviewer uuid; foreign_reviewer uuid; actor_claims jsonb; review_id uuid;
  body text; fingerprint text; response jsonb; ev jsonb; claimed jsonb;
  leased jsonb; token uuid; replacement_token uuid; observation jsonb; outcome jsonb;
  credit_request uuid:=gen_random_uuid(); credit_first jsonb; credit_second jsonb; credit_amount jsonb; credit_number jsonb; credit_payload text; credit_response jsonb; credit_doc jsonb; credit_hash text; credit_id uuid; credit_xml text; credit_xml_sha text; credit_observation uuid;
@@ -47,8 +74,35 @@ begin
  values(1,d.id,d.content_sha256,attempt,reviewer,'CI buyer only','CI tax only','CI history only',clock_timestamp()+interval '1 day'),
  (1,d.id,d.content_sha256,attempt,foreign_reviewer,'CI buyer only','CI tax only','CI history only',clock_timestamp()+interval '1 day');
  if public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,fingerprint,attempt) then raise exception 'Self or foreign review accepted'; end if;
- insert into public.erp_live_independent_reviews(company_id,draft_id,evidence_sha256,grant_attempt,reviewed_by,buyer_identity_ref,tax_scope_ref,external_history_ref,expires_at)
- values(1,d.id,d.content_sha256,attempt,independent_reviewer,'CI buyer evidence','CI tax evidence','CI history evidence',clock_timestamp()+interval '1 day');
+ select jsonb_build_object('sub',reviewer,'session_id',s.id,'role','authenticated','is_anonymous',false) into strict actor_claims from auth.sessions s where s.user_id=reviewer order by s.created_at desc limit 1;
+ perform set_config('request.jwt.claims',actor_claims::text,true);
+ execute 'set local role authenticated';
+ begin
+  perform public.erp_session_outgoing_review(1,d.id,d.content_sha256,attempt,'CI buyer evidence','CI tax evidence','CI history evidence',true);
+  raise exception 'Self approval recording accepted';
+ exception when insufficient_privilege then null;end;
+ execute 'reset role';
+ select jsonb_build_object('sub',independent_reviewer,'session_id',s.id,'role','authenticated','is_anonymous',false) into strict actor_claims from auth.sessions s where s.user_id=independent_reviewer order by s.created_at desc limit 1;
+ perform set_config('request.jwt.claims',actor_claims::text,true);
+ execute 'set local role authenticated';
+ begin
+  perform public.erp_session_outgoing_review(1,d.id,repeat('0',64),attempt,'CI buyer evidence','CI tax evidence','CI history evidence',true);
+  raise exception 'Incorrect evidence approved';
+ exception when insufficient_privilege then null;end;
+ begin
+  perform public.erp_session_outgoing_review(2,d.id,d.content_sha256,attempt,'CI buyer evidence','CI tax evidence','CI history evidence',true);
+  raise exception 'Foreign approval accepted';
+ exception when insufficient_privilege then null;end;
+ begin
+  perform public.erp_session_outgoing_review(1,d.id,d.content_sha256,attempt,'CI buyer evidence','CI tax evidence','CI history evidence',false);
+  raise exception 'Unconfirmed review accepted';
+ exception when insufficient_privilege then null;end;
+ review_id:=public.erp_session_outgoing_review(1,d.id,d.content_sha256,attempt,'CI buyer evidence','CI tax evidence','CI history evidence',true);
+ if review_id is null or public.erp_session_outgoing_review(1,d.id,d.content_sha256,attempt,'CI buyer evidence','CI tax evidence','CI history evidence',true) is distinct from review_id then raise exception 'Review retry duplicated';end if;
+ execute 'reset role';
+ perform set_config('request.jwt.claims','{}',true);
+ if not exists(select 1 from public.erp_live_independent_reviews where id=review_id and reviewed_by=independent_reviewer and company_id=1) then raise exception 'Incorrect independent review actor';end if;
+ raise notice 'M17_SESSION_BOUND_INDEPENDENT_REVIEW_CANDIDATE_PASS';
  if not public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,fingerprint,attempt) or public.erp_live_independent_gate(1,reviewer,d.id,d.content_sha256,repeat('0',64),attempt) then raise exception 'Independent gate not bound to exact evidence'; end if;
  -- The second reviewer must still be authorized when approval is used.
  update public.erp_members set active=false where user_id=independent_reviewer;
