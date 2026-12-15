@@ -224,7 +224,7 @@ deny(lambda:header_request("erp-company-assets/"+header_path,a,"PUT",banner),(40
 deny(lambda:request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.3",method="PATCH",data={"letterhead_path":"2/letterhead/"+str(uuid.uuid4())+".png","revision":4},token=a),(400,))
 deny(lambda:request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.3",method="PATCH",data={"letterhead_path":"1/letterhead/"+str(uuid.uuid4())+".png","revision":4},token=a),(400,))
 assert request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.3",method="PATCH",data={"letterhead_path":header_path,"revision":4},token=a)[0]["letterhead_path"]==header_path
-new_quote=add("erp_quotes",{"company_id":1,"project_id":pid,"kind":"quotation","subject":"CI header test","inputs":[{"description":"Test","quantity":"1","unit":"SQM","rate":"100"}]},a)
+new_quote=add("erp_quotes",{"company_id":1,"project_id":pid,"kind":"quotation","subject":"CI header test","lines":[{"description":"Test","quantity":"1","unit":"SQM","rate":"100"}]},a)
 request("/rest/v1/erp_quotes?id=eq."+new_quote["id"],method="PATCH",data={"status":"issued"},token=a)
 header_snap=get("erp_document_design_snapshots","document_id=eq."+new_quote["id"],a)[0]
 assert header_snap["design"]["letterhead_path"]==header_path
