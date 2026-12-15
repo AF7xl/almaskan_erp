@@ -2,7 +2,7 @@
 begin;
 create table public.erp_document_designs(
  company_id integer not null references public.erp_company(id),
- kind text not null check(kind in ('quotation','variation','invoice','tax_invoice','lpo')),
+ kind text not null check(kind in ('quotation','variation','invoice','tax_invoice','lpo','receipt','statement')),
  preset text not null check(preset in ('classic','modern','minimal','corporate','traditional')),
  accent integer not null check(accent in (12920103,2183033,3355443,2316619,6900007)),
  revision integer not null default 1 check(revision>0),
@@ -26,7 +26,7 @@ create trigger design_revision before update on public.erp_document_designs for 
 
 create table public.erp_document_design_snapshots(
  company_id integer not null references public.erp_company(id),
- kind text not null check(kind in ('quotation','variation','invoice','tax_invoice','lpo')),
+ kind text not null check(kind in ('quotation','variation','invoice','tax_invoice','lpo','receipt')),
  document_id uuid not null,
  design jsonb not null,
  primary key(company_id,kind,document_id)
@@ -40,7 +40,9 @@ create policy design_snapshot_read on public.erp_document_design_snapshots for s
 create function erp_private.capture_document_design() returns trigger language plpgsql security definer set search_path=pg_catalog as $$
 declare k text; p public.erp_document_designs%rowtype;
 begin
- if tg_table_name='erp_project_lpos' then
+ if tg_table_name='erp_receipts' then
+   k:='receipt';
+ elsif tg_table_name='erp_project_lpos' then
    if new.direction<>'issued' or new.status<>'recorded' then return new; end if;
    k:='lpo';
  else
@@ -50,7 +52,7 @@ begin
    end if;
    k:=new.kind;
  end if;
- if k not in ('quotation','variation','invoice','tax_invoice','lpo') then return new;end if;
+ if k not in ('quotation','variation','invoice','tax_invoice','lpo','receipt') then return new;end if;
  select * into p from public.erp_document_designs where company_id=new.company_id and kind=k;
  insert into public.erp_document_design_snapshots(company_id,kind,document_id,design)
  values(new.company_id,k,new.id,jsonb_build_object('version',1,'preset',coalesce(p.preset,'classic'),'accent',coalesce(p.accent,12920103)))
@@ -61,4 +63,5 @@ revoke all on function erp_private.capture_document_design() from public,anon,au
 create trigger capture_quote_design after insert or update of status on public.erp_quotes for each row execute function erp_private.capture_document_design();
 create trigger capture_invoice_design after insert or update of status on public.erp_invoices for each row execute function erp_private.capture_document_design();
 create trigger capture_lpo_design after insert on public.erp_project_lpos for each row execute function erp_private.capture_document_design();
+create trigger capture_receipt_design after insert on public.erp_receipts for each row execute function erp_private.capture_document_design();
 commit;
