@@ -190,7 +190,7 @@ Future<void> saveStatementPdf(BuildContext context,Map company,Map customer,Stri
   final assets=await DocumentAssets.fromSnapshot(company);
   final bytes=await buildOutstandingStatementPdf(company,customer,projectName,date,statement,assets:assets);
   if(!context.mounted)return;
-  await showPdfExport(context,'SOA-${_s(customer,'name')}-$date',bytes);
+  await showPdfExport(context,documentPdfFilename('SOA-$date',projectName?.trim().isNotEmpty==true?projectName:_s(customer,'name')),bytes);
 }
 
 Future<Uint8List> buildOutstandingStatementPdf(Map company,Map customer,String? projectName,String date,List<StatementRow> statement,{DocumentAssets assets=const DocumentAssets()}) async{
@@ -253,7 +253,7 @@ Future<Uint8List> buildInvoiceCreditPdf(Map<String,dynamic> credit,{DocumentAsse
 Future<void> saveReceiptCorrectionPdf(BuildContext context,Map<String,dynamic> receipt,Map<String,dynamic> correction)=>exportArchivedPdf(context,correction,'receipt-correction',_s(correction,'correction_number'),() async{
   final assets=await DocumentAssets.fromSnapshot(receipt['company_snapshot'] as Map);
   return buildReceiptCorrectionPdf(receipt,correction,assets:assets);
-});
+},filenameLabel:documentSnapshotLabel(receipt));
 Future<Uint8List> buildReceiptCorrectionPdf(Map<String,dynamic> receipt,Map<String,dynamic> correction,{DocumentAssets assets=const DocumentAssets()}) async{
   final pdf=await _document(),company=receipt['company_snapshot'] as Map,customer=receipt['customer_snapshot'] as Map;
   final isVoid=correction['kind']=='void';
