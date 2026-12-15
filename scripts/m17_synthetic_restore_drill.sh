@@ -26,7 +26,16 @@ COPY (
    union all select 'quotes',to_jsonb(q) from public.erp_quotes q
    union all select 'expenses',to_jsonb(e) from public.erp_expenses e
    union all select 'einvoice_drafts',to_jsonb(d) from public.erp_einvoice_local_drafts d
- ) x order by entity,record->>'id'
+   union all select 'receipts',to_jsonb(r) from public.erp_receipts r
+   union all select 'credits',to_jsonb(c) from public.erp_invoice_credits c
+   union all select 'receipt_corrections',to_jsonb(r) from public.erp_receipt_corrections r
+   union all select 'company_designs',to_jsonb(d) from public.erp_document_designs d
+   union all select 'design_snapshots',to_jsonb(d) from public.erp_document_design_snapshots d
+   union all select 'estimates',to_jsonb(e) from public.erp_project_estimates e
+   union all select 'supplier_orders',to_jsonb(l) from public.erp_project_lpos l
+   union all select 'order_matches',to_jsonb(m) from public.erp_lpo_expense_matches m
+   union all select 'audit_events',to_jsonb(a) from public.erp_audit_events a
+ ) x order by entity,record::text
 ) TO STDOUT;
 SQL
 test -s "$work/backup.copy"
@@ -34,7 +43,7 @@ docker exec "$container" createdb -U postgres -T template0 "$scratch"
 created=true
 docker exec "$container" psql -X -q -U postgres -d "$scratch" -v ON_ERROR_STOP=1 -c 'create table restored_fiscal_archive(entity text not null, record jsonb not null);'
 docker exec -i "$container" psql -X -q -U postgres -d "$scratch" -v ON_ERROR_STOP=1 -c 'COPY restored_fiscal_archive FROM STDIN;' < "$work/backup.copy"
-docker exec "$container" psql -X -q -U postgres -d "$scratch" -v ON_ERROR_STOP=1 -c "COPY (select entity,record from restored_fiscal_archive order by entity,record->>'id') TO STDOUT;" > "$work/restored.copy"
+docker exec "$container" psql -X -q -U postgres -d "$scratch" -v ON_ERROR_STOP=1 -c "COPY (select entity,record from restored_fiscal_archive order by entity,record::text) TO STDOUT;" > "$work/restored.copy"
 # Whole-row equality includes monetary amounts and archived evidence. Verify
 # minimum fixture coverage; no customer data or archive bytes are logged.
 cmp -s "$work/backup.copy" "$work/restored.copy"
@@ -45,6 +54,11 @@ begin
  or not exists(select 1 from restored_fiscal_archive where entity='quotes')
  or not exists(select 1 from restored_fiscal_archive where entity='einvoice_drafts')
  then raise exception 'Missing required synthetic records'; end if;
+ if not exists(select 1 from restored_fiscal_archive where entity='receipts')
+ or not exists(select 1 from restored_fiscal_archive where entity='audit_events')
+ or not exists(select 1 from restored_fiscal_archive where entity='supplier_orders')
+ or not exists(select 1 from restored_fiscal_archive where entity='order_matches')
+ then raise exception 'Missing required expanded synthetic records';end if;
  if exists(select 1 from restored_fiscal_archive where entity='invoices'
  and (record->>'net_fils')::bigint+(record->>'vat_fils')::bigint is distinct from (record->>'total_fils')::bigint)
  then raise exception 'Restored invoice total mismatch';end if;
