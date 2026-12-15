@@ -36,7 +36,7 @@ After legal and M18 hosted release acceptance:
 
 ## Team access (deployed operator-only foundation)
 
-Local integration run 49584279332 passed the real Auth invitation and team lifecycle tests. Hosted migration 20261215160943_m21_controlled_team_lifecycle was applied and checked: two original companies, one member, no team records or commands, both private tables RLS-enabled and no client execution grants. The canonical replay remains subject to the next CI result.
+Local integration run 49584279332 passed the real Auth invitation and team lifecycle tests. Hosted migration 20261215160943_m21_controlled_team_lifecycle was applied and checked: two original companies, one member, no team records or commands, both private tables RLS-enabled and no client execution grants. Canonical migration replay and onboarding/team signed-token tests passed in run 49585873594 and again in 49586777818.
 
 The operator must independently verify approval from the registered,
 active owner. The team function is not an owner-facing API and cannot
@@ -53,8 +53,8 @@ companies are excluded from this controlled team workflow.
 
 ## Acceptance and cost gate
 
-- Canonical migration replay and local team/invite test must pass.
-- Previous Windows build passed. Flutter analysis reported three style lints and the invitation widget test tapped an offscreen sign-out control. These were corrected; require a passing current Flutter run, including the demo build, before closing engineering acceptance.
+- Core M21 engineering acceptance passed: database runs 49585873594 and 49586777818; Flutter run 49585645044 passed analysis, widget tests, PDF checks, web, Windows and demo builds.
+- M22 now requires an explicitly authorized trial or paid period for newly managed tenants. The canonical M21 regression was updated to exercise that transition; final replay remains pending.
 - Verify hosted email delivery, invitation links and redirects with a
   synthetic account only after a dedicated test environment is approved.
 - Do not invite real customers, enable public signup, purchase services,
