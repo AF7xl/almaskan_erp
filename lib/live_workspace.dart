@@ -7,6 +7,7 @@ import 'report_workspace.dart';
 import 'erp_theme.dart';
 import 'einvoicing_workspace.dart';
 import 'mfa_setup.dart';
+import 'subscription_page.dart';
 
 enum ErpModule {
   dashboard('Dashboard', Icons.dashboard_outlined),
@@ -25,9 +26,10 @@ enum ErpModule {
 class LiveWorkspace extends StatefulWidget {
   const LiveWorkspace({
     super.key, required this.displayName, required this.companies,
-    required this.onSignOut, required this.onRefreshAccess, this.reportLoader=loadFinancialReport, this.dashboardLoader=loadDashboardReport,
+    required this.onSignOut, required this.onRefreshAccess, this.subscriptionStatus, this.reportLoader=loadFinancialReport, this.dashboardLoader=loadDashboardReport,
   });
   final String displayName;
+  final Map<String,dynamic>? subscriptionStatus;
   final ReportLoader reportLoader, dashboardLoader;
   final List<Map<String, dynamic>> companies;
   final Future<void> Function() onSignOut, onRefreshAccess;
@@ -108,6 +110,15 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
               const Text('Administrator',style:TextStyle(color:Color(0xFFD4BFC9),fontSize:12)),
             ])),
           ])),
+          if(widget.subscriptionStatus!=null)navAction(title:'Subscription',icon:Icons.workspace_premium_outlined,compact:compact,onTap:(){
+            if(close)Navigator.pop(context);
+            Navigator.of(this.context).push<void>(MaterialPageRoute(builder:(_)=>SubscriptionPage(
+              status:widget.subscriptionStatus!,onRefresh:()async{
+                Navigator.of(this.context).pop();
+                await widget.onRefreshAccess();
+              },
+            )));
+          }),
           navAction(title:'Verify access',icon:Icons.verified_user_outlined,compact:compact,onTap:(){if(close)Navigator.pop(context);widget.onRefreshAccess();}),
           if(mfaSetupTestEnabled)navAction(title:'Two-step verification',icon:Icons.security,compact:compact,onTap:(){
             if(close)Navigator.pop(context);
