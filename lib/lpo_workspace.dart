@@ -188,7 +188,21 @@ class _LpoWorkspaceState extends State<LpoWorkspace> {
     if(busy||!ready)return;
     setState((){busy=true;message=null;});
     try{
-      final bytes=await buildSupplierLpoPdf(row);
+      final project=await client.from('erp_projects').select('name').eq('company_id',widget.companyId).eq('id',widget.projectId).single();
+      final issuer=Map<String,dynamic>.from(row['issuer_snapshot'] as Map);
+      // Old orders predate saved logo paths. Use the current logo only when
+      // the legal identity matches, and never replace saved fiscal details.
+      final current=await client.from('erp_company').select('legal_name,phone,email').eq('id',widget.companyId).single();
+      if(current['legal_name']==issuer['legal_name']){
+        for(final k in ['phone','email']){
+          if((issuer[k]?.toString()??'').trim().isEmpty)issuer[k]=current[k];
+        }
+        if(!issuer.containsKey('document_assets')){
+          issuer['document_assets']=await client.rpc('erp_current_document_assets',params:{'p_company':widget.companyId});
+        }
+      }
+      final assets=await supplierLpoLogo(issuer);
+      final bytes=await buildSupplierLpoPdf({...row,'issuer_snapshot':issuer,'project_name':project['name']},assets:assets);
       if(mounted)await showPdfExport(context,'${row['reference']}-R${row['revision']}.pdf',bytes);
     }catch(_){
       if(mounted)setState(()=>message='Unable to export this supplier order.');
@@ -287,6 +301,7 @@ class _LpoEditorState extends State<_LpoEditor> {
   final requestId = _newLpoId();
   bool busy = false, attempted = false;
   bool get received => widget.direction == 'received';
+  int? orderVat(int? netFils)=>received?decimalScaled(vat.text,2):supplierLpoVat(netFils);
 
   @override
   void initState() {
@@ -321,7 +336,8 @@ class _LpoEditorState extends State<_LpoEditor> {
 
   Future<void> save() async {
     if (busy) return;
-    final n = received ? decimalScaled(net.text, 2) : itemTotal, v = decimalScaled(vat.text, 2);
+    final n = received ? decimalScaled(net.text, 2) : itemTotal;
+    final v=orderVat(n);
     final orderDescription=received?reference.text.trim():description.text.trim();
     if (n == null || n <= 0 || v == null || n > 1000000000000 || v > 1000000000000 ||
         orderDescription.isEmpty || (received && (quoteId == null || reference.text.trim().isEmpty)) ||
@@ -361,7 +377,8 @@ class _LpoEditorState extends State<_LpoEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final n = received ? decimalScaled(net.text, 2) : itemTotal, v = decimalScaled(vat.text, 2);
+    final n = received ? decimalScaled(net.text, 2) : itemTotal;
+    final v=orderVat(n);
     return DocumentEditorShell(title: received ? 'Customer LPO' : 'Supplier LPO',
       subtitle: widget.projectLabel, busy: busy, dirty: true, error: error,
       onCancel: () => Navigator.pop(context, attempted), onSave: save, saveLabel: 'Record LPO',
@@ -414,13 +431,14 @@ class _LpoEditorState extends State<_LpoEditor> {
           Text('Calculated subtotal: AED ${n==null?'—':quoteMoney(n)}'),
         ],
         const SizedBox(height: 12),
-        field('VAT amount as shown on order (AED)', vat, 14, numeric: true),
+        if(received) field('VAT amount as shown on order (AED)', vat, 14, numeric: true)
+        else Text('VAT (5%, automatic): AED ${v==null?'—':quoteMoney(v)}'),
         if (received) const Padding(padding: EdgeInsets.only(top: 12),
           child: Text('A partial order is recorded for reference only; it does not change the existing approved quotation or invoice limits.')),
       ])),
       summary: EditorPanel(title: 'Order summary', child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Net: AED ${n == null ? '—' : quoteMoney(n)}'),
-        Text('VAT: AED ${v == null ? '—' : quoteMoney(v)}'),
+        Text('${received?'VAT':'VAT (5%)'}: AED ${v == null ? '—' : quoteMoney(v)}'),
         const Divider(),
         Text('Total: AED ${n == null || v == null ? '—' : quoteMoney(n + v)}', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 12),
