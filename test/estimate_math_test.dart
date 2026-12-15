@@ -69,6 +69,17 @@ void main() {
     expect(calculateEstimate([line(material: '10000000')], '20'), isNull);
   });
 
+  test('unused blank cost inputs count as zero and match normalized save payload',(){
+    final estimate=calculateEstimate([line(quantity:'500',material:'18.00',labour:'10.00',transport:'2.00',subcontract:'',other:'  ')],'25.00')!;
+    expect(estimate.costFils,1500000);
+    expect(estimate.sellingFils,1875000);
+    expect(estimate.profitFils,375000);
+    expect(estimate.lines.single.toQuoteLine()['rate'],'37.50');
+    expect(normalizedEstimateLine({'description':'  Work  ','quantity':'500','section':'','unit':'SQM','subcontract':'','other':'  ','material':'18.00'}),{'description':'Work','quantity':'500','section':'','unit':'SQM','subcontract':'0','other':'0','material':'18.00'});
+    expect(calculateEstimate([line(quantity:'',subcontract:'')],'25'),isNull);
+    expect(calculateEstimate([line(subcontract:'abc')],'25'),isNull);
+  });
+
   test('zero sales has no defined margin', () {
     final estimate = calculateEstimate([
       line(material: '0', labour: '0', transport: '0', subcontract: '0'),
