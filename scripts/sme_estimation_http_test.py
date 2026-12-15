@@ -126,9 +126,24 @@ assert q["status"]=="draft" and q["net_fils"]==525000 and q["section_headers"]==
 assert "material" not in q["lines"][0] and "labour" not in q["lines"][0]
 assert get("erp_estimate_quote_links","estimate_id=eq."+rev["id"],a)[0]["quote_id"]==qid
 assert not get("erp_estimate_quote_links","estimate_id=eq."+rev["id"],b)
+# Designer preferences are company-scoped; issuing captures immutable values.
+pref={"company_id":1,"kind":"quotation","preset":"modern","accent":2183033,"revision":1}
+add("erp_document_designs",pref,a)
+deny(lambda:add("erp_document_designs",{**pref,"company_id":1,"kind":"invoice"},b))
+deny(lambda:add("erp_document_designs",{**pref,"kind":"invoice","accent":16777215},a),(400,))
+assert not get("erp_document_designs","company_id=eq.1",b)
+assert not get("erp_document_design_snapshots","document_id=eq."+qid,a)
+deny(lambda:add("erp_document_design_snapshots",{"company_id":1,"kind":"quotation","document_id":qid,"design":{}},a),(401,403,404))
 # LPOs are informational orders, not billing events.
 request("/rest/v1/erp_quotes?id=eq."+qid,method="PATCH",data={"status":"issued"},token=a)
 request("/rest/v1/erp_quotes?id=eq."+qid,method="PATCH",data={"status":"approved"},token=a)
+snap=get("erp_document_design_snapshots","document_id=eq."+qid,a)[0]
+assert snap["design"]=={"version":1,"preset":"modern","accent":2183033}
+assert not get("erp_document_design_snapshots","document_id=eq."+qid,b)
+deny(lambda:request("/rest/v1/erp_document_design_snapshots?document_id=eq."+qid,method="PATCH",data={"design":{}},token=a),(401,403,404))
+deny(lambda:request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation",method="PATCH",data={"preset":"minimal","revision":1},token=a),(400,))
+assert request("/rest/v1/erp_document_designs?company_id=eq.1&kind=eq.quotation&revision=eq.1",method="PATCH",data={"preset":"minimal","accent":3355443,"revision":2},token=a)[0]["revision"]==2
+assert get("erp_document_design_snapshots","document_id=eq."+qid,a)[0]==snap
 lid=str(uuid.uuid4())
 lpo={"p_company":1,"p_project":pid,"p_id":lid,"p_previous":None,"p_direction":"received","p_quote":qid,"p_reference":"CI-CUSTOMER-001","p_date":"2026-12-15","p_counterparty":"","p_description":"Approved ceiling works","p_net":525000,"p_vat":26250,"p_cancel":False}
 received=rpc("erp_save_simple_lpo",lpo,a)
@@ -145,6 +160,9 @@ supplier={**lpo,"p_id":str(uuid.uuid4()),"p_direction":"issued","p_quote":None,"
 issued=rpc("erp_save_simple_lpo",supplier,a)
 assert issued["reference"]=="LPO-2026-0001"
 assert issued["items"][0]["amount_fils"]==10000
+assert get("erp_document_design_snapshots","document_id=eq."+issued["id"],a)[0]["design"]=={"version":1,"preset":"classic","accent":12920103}
+assert not get("erp_document_design_snapshots","document_id=eq."+lid,a)
+print("M20A_ISSUANCE_DESIGN_SNAPSHOT_PASS")
 deny(lambda: rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_net":10001},a),(400,))
 deny(lambda: rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_items":[]},a),(400,))
 assert rpc("erp_save_simple_lpo",supplier,a)==issued
