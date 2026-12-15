@@ -193,7 +193,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
         Text(connection.invoicePermission?'Invoice permissions: Read + write':'Invoice permissions: Read only'),
         Text(connection.apiLabel,style:TextStyle(color:connection.apiVerified?const Color(0xFF167548):ErpStyle.muted,fontWeight:FontWeight.w700)),
       ],
-      if(connection.checkedAt!=null)Text('API check (UTC): ${connection.checkedAt}'),
+      if(connection.checkedAt!=null)Text('Last connection check (UTC): ${connection.checkedAt}'),
       const SizedBox(height:12),
       Wrap(spacing:10,runSpacing:8,children:[
         OutlinedButton.icon(onPressed:()=>selectTab(1),icon:const Icon(Icons.settings_outlined),label:const Text('Manage connection')),
@@ -203,17 +203,17 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     ])),
     const SizedBox(height:12),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      heading('Production activation','Live sending is locked. Sandbox documents never become production documents.'),
+      heading('Production activation','Live sending is not available yet.'),
       const SizedBox(height:8),
-      const Text('Requires live ASP subscription, separate business onboarding and grant, verified parties and tax treatment, plus live delivery and reporting acceptance.'),
+      const Text('Connect your live ASP account and complete the required business checks before sending real invoices.'),
     ])),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      heading('Local draft history','Find prepared invoices and outstanding review requirements.'),
+      heading('Local draft history','Review prepared invoices.'),
       const SizedBox(height:12),
       OutlinedButton(onPressed:()=>selectTab(5),child:const Text('Open draft register')),
     ])),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      heading('Outgoing invoice readiness','Review existing ERP invoices separately. Real invoice transmission is disabled.'),
+      heading('Outgoing invoice readiness','Review issued invoices before preparing them for e-invoicing.'),
       const SizedBox(height:12),
       OutlinedButton(onPressed:()=>selectTab(2),child:const Text('Review issued ERP invoices')),
     ])),
@@ -239,7 +239,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   }
   void readinessDetails(EInvoiceReadiness row)=>showEInvoicePreparation(context,[row]);
   Widget readiness()=>panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    heading('Outgoing invoice readiness','Select issued tax invoices, then review their amounts and missing information. Real submission is disabled in sandbox. Search all issued documents; displayed in pages of 50.'),
+    heading('Outgoing invoice readiness','Find issued invoices and review missing information. Real sending is disabled.'),
     const SizedBox(height:12),
     const Align(alignment:Alignment.centerLeft,child:Chip(label:Text('Read-only preparation'))),
     const SizedBox(height:12),
@@ -273,7 +273,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
           TextButton(onPressed:chosen.isEmpty?null:()=>setState(()=>selectedInvoices.clear()),child:const Text('Clear selection')),
         ]),
         const SizedBox(height:8),
-        const Text('Only issued tax invoices with basic checks passed can be selected. Other documents can still be reviewed. No real invoices are sent.',style:TextStyle(color:ErpStyle.muted,fontSize:12)),
+        const Text('Select eligible tax invoices, or open any document for review.',style:TextStyle(color:ErpStyle.muted,fontSize:12)),
         const SizedBox(height:10),
         if(visible.isEmpty)Text(rows.isEmpty?'No issued invoices found for this company.':'No invoices match the filters.')
         else table(['Select','Invoice no.','Customer','Type','Issued date (UAE)','Total','Readiness','Actions'],[
@@ -301,7 +301,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:const Color(0xFFFFF5DD),border:Border.all(color:const Color(0xFFE8C46C)),borderRadius:BorderRadius.circular(10)),
       child:const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Icon(Icons.science_outlined,color:Color(0xFF996000)),SizedBox(width:10),
-        Expanded(child:Text('Sandbox — FTA reporting is simulated. No real invoice transmission or live billing.',style:TextStyle(color:Color(0xFF805000),fontWeight:FontWeight.w700))),
+        Expanded(child:Text('Test mode — no real invoices are sent or reported to the FTA.',style:TextStyle(color:Color(0xFF805000),fontWeight:FontWeight.w700))),
       ])),
     const SizedBox(height:12),
     panel(Wrap(spacing:8,runSpacing:8,children:[
@@ -319,7 +319,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     if(tab==0)overview()
     else if(tab==1)WafeqSandboxConnection(controller:connection)
     else if(tab==2)readiness()
-    else if(tab==6)...[heading('Administrator diagnostics','Fictional sandbox test documents only. Technical validation, delivery and XML checks.'),const SizedBox(height:12),metrics(),sandboxTable(),WafeqSampleValidation(controller:connection),WafeqPercentageValidation(controller:connection)]
+    else if(tab==6)...[heading('Connection diagnostics','Use test invoices to check your connection and delivery.'),const SizedBox(height:12),metrics(),sandboxTable(),WafeqSampleValidation(controller:connection),WafeqPercentageValidation(controller:connection)]
     else if(tab==8)EInvoiceSubmissionRegister(key:ValueKey('submission-register-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==7)WafeqLiveSetup(key:ValueKey('live-setup-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==5)EInvoiceDraftRegister(key:ValueKey('draft-register-${widget.companyId}'),companyId:widget.companyId,call:widget.connectionCall)
