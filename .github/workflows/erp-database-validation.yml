@@ -7,6 +7,7 @@ on:
       - 'scripts/local_erp_test.py'
       - 'scripts/test_live_submission_sql.sql'
       - 'scripts/audit_locked_release.sql'
+      - 'scripts/m18_security_health.sql'
       - 'scripts/m17_session_register_http_test.py'
       - 'scripts/m17_synthetic_restore_drill.sh'
       - 'scripts/m17_worker_roles_candidate.sql'
@@ -45,6 +46,10 @@ jobs:
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/sme_estimation_http_test.py
       - name: Synthetic selected-data export and isolated restore drill
         run: bash scripts/m17_synthetic_restore_drill.sh
+      - name: Verify operator security health report
+        run: |
+          set -o pipefail
+          docker exec -i supabase_db_almaskan_erp_local psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m18_security_health.sql | python3 -c 'import json,sys; h=json.load(sys.stdin); assert all(h[k]==0 for k in ("unprotected_public_tables","non_invoker_public_views","anonymous_erp_access","anonymous_erp_functions","public_buckets")), "Exposure detected"; assert h["session_policies"]==3 and h["active_audit_triggers"]>=22; assert h["client_audit_write"] is False and h["production_einvoice_enabled"] is False; assert h["audit_events_last_24h"]>0; print("M18_OPERATOR_HEALTH_REPORT_PASS")'
       - name: Stop local test stack
         if: always()
         run: npx --yes supabase@2.118.0 stop
