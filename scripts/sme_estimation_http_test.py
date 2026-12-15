@@ -177,8 +177,19 @@ assert linked["matched_net_fils"]==6000 and rpc("erp_match_lpo_expense",match,a)
 deny(lambda:rpc("erp_match_lpo_expense",{**match,"p_id":str(uuid.uuid4())},a),(400,))
 assert not get("erp_lpo_expense_matches","id=eq."+linked["id"],b)
 assert get("erp_expenses","id=eq."+expense["id"],a)[0]["net_fils"]==6000
-cancelled=rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_previous":issued["id"],"p_reference":issued["reference"],"p_cancel":True},a)
-assert cancelled["status"]=="cancelled" and cancelled["revision"]==2
+
+# A new supplier-order revision must not reset its matched allowance.
+revision_args={**supplier,"p_id":str(uuid.uuid4()),"p_previous":issued["id"],"p_reference":issued["reference"]}
+deny(lambda:rpc("erp_save_simple_lpo",{**revision_args,"p_counterparty":"Different supplier"},a),(400,))
+deny(lambda:rpc("erp_save_simple_lpo",{**revision_args,"p_net":5000,"p_vat":250,"p_items":[{"description":"Gypsum board","quantity":"5","unit":"NOS","rate":"10.00"}]},a),(400,))
+order_revision=rpc("erp_save_simple_lpo",revision_args,a)
+assert order_revision["revision"]==2
+extra_expense=add("erp_expenses",{"company_id":1,"kind":"material","expense_date":"2026-12-15","supplier":"CI Supplier","invoice_reference":"CI-LPO-"+uuid.uuid4().hex,"net_fils":5000,"vat_fils":250,"allocation_inputs":[{"project_id":pid,"net_fils":5000}]},a)
+deny(lambda:rpc("erp_match_lpo_expense",{**match,"p_id":str(uuid.uuid4()),"p_lpo":order_revision["id"],"p_expense":extra_expense["id"],"p_version":extra_expense["version"]},a),(400,))
+print("LPO_REVISION_MATCH_LIMIT_PASS")
+
+cancelled=rpc("erp_save_simple_lpo",{**supplier,"p_id":str(uuid.uuid4()),"p_previous":order_revision["id"],"p_reference":issued["reference"],"p_cancel":True},a)
+assert cancelled["status"]=="cancelled" and cancelled["revision"]==3
 assert not get("erp_project_lpos","project_id=eq."+pid,b)
 deny(lambda: request("/rest/v1/erp_project_lpos?id=eq."+lid,method="PATCH",data={"net_fils":0},token=a),(401,403,404))
 assert not get("erp_invoices","project_id=eq."+pid,a)
