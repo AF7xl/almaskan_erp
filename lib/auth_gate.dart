@@ -30,6 +30,10 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     subscription = client.auth.onAuthStateChange.listen((state) {
+      // Password setup stays on the same restricted screen after saving.
+      // No ERP access is granted by an Auth user update.
+      if (state.event == AuthChangeEvent.userUpdated && setupUserId != null &&
+          client.auth.currentUser?.id == setupUserId) return;
       // Token refresh does not change the authenticated identity. Avoid destroying open forms.
       refresh(preserve: state.event == AuthChangeEvent.tokenRefreshed && member != null);
     },
@@ -47,7 +51,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     preserve=preserve&&user?.id==verifiedUserId;
     if (!mounted) return;
     if (!preserve || user == null) {
-      setState(() { verifiedUserId=null; setupUserId=null; member = null; companies = []; setupUserId=null; needsMfa=false; mfaFactors={}; error = null; loading = user != null; });
+      setState(() { verifiedUserId=null; setupUserId=null; member = null; companies = []; needsMfa=false; mfaFactors={}; error = null; loading = user != null; });
     }
     if (user == null) return;
     try {
@@ -87,7 +91,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       });
     } catch (_) {
       if (!mounted || generation != request) return;
-      setState(() { member = null; companies = []; needsMfa=false; mfaFactors={}; error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
+      setState(() { member = null; companies = []; setupUserId=null; needsMfa=false; mfaFactors={}; error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
     }
   }
   @override
