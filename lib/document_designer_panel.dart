@@ -166,7 +166,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
   Widget build(BuildContext context)=>EditorPanel(title:'Document designer',description:'Customize your documents. Preview a sample before saving.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     if(loading||busy)const LinearProgressIndicator(),
     if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!)),
-    if(!documentDesignExportsEnabled)const Text('Preview mode. You can try layouts and export samples. Saving is currently unavailable.'),
+
     const SizedBox(height:12),
     DropdownButtonFormField<String>(value:kind,decoration:const InputDecoration(labelText:'Document type'),items:[for(final e in designKinds.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:busy||loading?null:(v){if(v!=null)selectKind(v);}),
     const SizedBox(height:12),
@@ -192,6 +192,10 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     if(letterhead!=null)Text(letterheadReady?'Preview your letterhead, then save.':'Header selected for preview only. Export a sample to review it.'),
     ],
     const SizedBox(height:16),
+    if(!loading&&!busy&&!documentDesignExportsEnabled)
+      const Padding(padding:EdgeInsets.only(bottom:10),child:Text('Design saving is not enabled in this version. You can still preview and export samples.'))
+    else if(!loading&&!busy&&(!storageReady||(letterhead!=null&&!letterheadReady)))
+      const Padding(padding:EdgeInsets.only(bottom:10),child:Text('Your saved designs could not be loaded. Refresh before saving.')),
     Wrap(spacing:8,runSpacing:8,children:[
       FilledButton.icon(onPressed:busy||loading||!storageReady||(letterhead!=null&&!letterheadReady)||!documentDesignExportsEnabled?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
       OutlinedButton.icon(onPressed:busy||loading?null:previewPdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export actual sample PDF')),
