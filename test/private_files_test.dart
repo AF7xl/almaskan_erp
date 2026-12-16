@@ -21,7 +21,10 @@ void main() {
   test('company logos normalize PNG, JPEG and WebP to PNG with dimensions and transparency preserved',() async{
     const fixtures={'png':'iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAYAAAC09K7GAAAAHklEQVR4nGNkYGBg+M/A8J8BCpiQOQwMDAxMDGgAAJg0BAKrhiPLAAAAAElFTkSuQmCC','jpg':'/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAADAAQDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDilVUUKqhVUYAAwAKKKK+ZP3BK2iP/2Q==','jpeg':'/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAADAAQDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDilVUUKqhVUYAAwAKKKK+ZP3BK2iP/2Q==','webp':'UklGRh4AAABXRUJQVlA4TBIAAAAvA4AAEA8Q8x/zH4w7PET0Pww='};
     for(final entry in fixtures.entries){
-      final normalized=await normalizeCompanyAsset(base64Decode(entry.value),entry.key);
+      final original=base64Decode(entry.value);
+      expect(stillImageDimensions(original,entry.key),(4,3));
+      expect(await validPrivateFileContent(original,entry.key,maxBytes:companyAssetMaxBytes),isTrue);
+      final normalized=await normalizeCompanyAsset(original,entry.key);
       expect(validFileHeader(normalized,'png'),isTrue);
       expect(normalized.length,lessThanOrEqualTo(companyAssetMaxBytes));
       expect(await validPrivateFileContent(normalized,'png',maxBytes:companyAssetMaxBytes),isTrue);
@@ -47,6 +50,12 @@ void main() {
     await rejects(Uint8List(companyAssetMaxBytes+1),'png','larger than 2 MB');
     await rejects(Uint8List.fromList([137,80,78,71,13,10,26,10]),'png','damaged');
     await rejects(animated,'webp','Animated');
+    final png=base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAYAAAC09K7GAAAAHklEQVR4nGNkYGBg+M/A8J8BCpiQOQwMDAxMDGgAAJg0BAKrhiPLAAAAAElFTkSuQmCC');
+    ByteData.sublistView(png).setUint32(16,100000);
+    await rejects(png,'png','very large dimensions');
+    final hugeWebp=Uint8List.fromList(webp);
+    ByteData.sublistView(hugeWebp).setUint32(21,0x0fffffff,Endian.little);
+    await rejects(hugeWebp,'webp','very large dimensions');
     expect(()=>projectFileName('logo.webp','test-id'),throwsFormatException);
   });
   test('project filenames are sanitized and use allowed extensions',(){
