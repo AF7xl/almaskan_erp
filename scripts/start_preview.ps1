@@ -1,0 +1,49 @@
+# Local preview launcher. No hosted database, cloud deployment or real payments.
+param([Parameter(Mandatory=$true)][ValidateSet('website','admin','erp')][string]$View)
+$ErrorActionPreference = 'Stop'
+if (-not (Test-Path 'lib/main.dart') -or -not (Test-Path 'supabase/config.toml')) {
+    throw 'Run from the almaskan_erp repository root.'
+}
+if ($View -eq 'website') {
+    flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3001 --target lib/demo_main.dart
+    if ($LASTEXITCODE -ne 0) { throw 'Website preview failed.' }
+    exit
+}
+if (-not (Select-String -Path 'supabase/config.toml' -Pattern '^project_id = "almaskan_erp_local"$' -Quiet)) {
+    throw 'Unexpected local Supabase project.'
+}
+docker info --format '{{.ServerVersion}}' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Start Docker Desktop first.' }
+npx --yes supabase@2.118.0 start | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Local Supabase start failed.' }
+$configJson = (npx --yes supabase@2.118.0 status -o json | Out-String)
+if ($LASTEXITCODE -ne 0) { throw 'Local Supabase status failed.' }
+$config = $configJson | ConvertFrom-Json
+if ($config.API_URL -notin @('http://127.0.0.1:54321','http://localhost:54321')) {
+    throw 'Refused nonlocal database.'
+}
+$publicKey = $config.ANON_KEY
+if (-not $publicKey) { $publicKey = $config.PUBLISHABLE_KEY }
+if (-not $publicKey) { throw 'Local public key missing.' }
+# Install candidate only in the dedicated local container, not via linked CLI.
+$exists = (docker exec supabase_db_almaskan_erp_local psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select (to_regclass('erp_private.registration_gate') is not null)::int;" | Out-String).Trim()
+if ($LASTEXITCODE -ne 0) { throw 'Could not inspect local registration schema.' }
+if ($exists -eq '0') {
+    Get-Content -Raw scripts/m26_registration_candidate.sql | docker exec -i supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE -ne 0) { throw 'Local registration candidate failed. Do not reset your database.' }
+} elseif ($exists -ne '1') { throw 'Unexpected local schema status.' }
+docker exec supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1 -c "update erp_private.registration_gate set enabled=true; notify pgrst, 'reload schema';"
+if ($LASTEXITCODE -ne 0) { throw 'Local registration gate could not be prepared.' }
+$common = @('--dart-define=ERP_ENV=local','--dart-define=ERP_BACKEND_URL=http://127.0.0.1:54321',"--dart-define=ERP_BACKEND_PUBLIC_KEY=$publicKey",'--dart-define=ERP_COMMERCIAL_REGISTRATION=true')
+if ($View -eq 'admin') {
+    $configJson | python scripts/m26_rehearse_customer_local.py --operator
+    if ($LASTEXITCODE -ne 0) { throw 'Local operator not provisioned.' }
+    Remove-Variable configJson,config
+    flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3002 @common --dart-define=ERP_OPERATOR_CONSOLE=true
+} else {
+    $configJson | python scripts/m26_rehearse_customer_local.py
+    if ($LASTEXITCODE -ne 0) { throw 'Local customer not provisioned.' }
+    Remove-Variable configJson,config
+    flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3003 @common
+}
+if ($LASTEXITCODE -ne 0) { throw 'Local preview failed.' }
