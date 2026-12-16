@@ -66,5 +66,6 @@ jobs:
               print("Already reported")
               sys.exit(0)
           body=issue_body(report,repo)
-          subprocess.run(["gh","issue","create","--repo",repo,"--title",marker,"--body",body],check=True,timeout=45)
+          owner=repo.split("/",1)[0]
+          subprocess.run(["gh","issue","create","--repo",repo,"--title",marker,"--body",body,"--assignee",owner],check=True,timeout=45)
           PY
