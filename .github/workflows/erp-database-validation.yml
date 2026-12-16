@@ -90,7 +90,7 @@ jobs:
       - name: Verify signed Stripe fixture activates isolated ERP exactly once
         run: |
           python3 -m venv "$RUNNER_TEMP/stripe-bridge"
-          "$RUNNER_TEMP/stripe-bridge/bin/pip" install stripe==12.5.2
+          "$RUNNER_TEMP/stripe-bridge/bin/pip" install stripe==17.1.0
           set -o pipefail
           npx --yes supabase@2.118.0 status -o json | "$RUNNER_TEMP/stripe-bridge/bin/python" scripts/m22_stripe_bridge_http_test.py
       - name: Stop local test stack
