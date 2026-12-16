@@ -304,6 +304,59 @@ Future<Map<String,dynamic>> quotationWithCurrentContactDetails(Map row) async{
   final current=await Supabase.instance.client.from('erp_company').select('legal_name,address,trn,phone,email').eq('id',id).single();
   return supplementQuotationProfile(row,current);
 }
+/// Resolve missing profile fields and the current logo for a quotation
+/// presentation copy only. Do not alter the stored quotation, its tax identity,
+/// or its original signature/stamp. A different issuer must never be substituted.
+Map<String,dynamic> quotationPresentationProfile(Map row,Map current,Map currentAssets){
+  final result=Map<String,dynamic>.from(row);
+  final id=row['company_id'];
+  final kind=row['kind']?.toString()??'quotation';
+  if(id is! int||current['id']!=id||!{'quotation','variation'}.contains(kind)){
+    throw StateError('Quotation company mismatch');
+  }
+  final company=Map<String,dynamic>.from(row['company_snapshot'] as Map? ?? {});
+  if(company['id']!=null&&company['id']!=id)throw StateError('Quotation company mismatch');
+  for(final key in ['legal_name','trn']){
+    final saved=docField(company,key).trim();
+    final latest=docField(current,key).trim();
+    if(saved.isNotEmpty&&latest.isNotEmpty&&saved!=latest)return result;
+  }
+  var changed=false;
+  for(final key in ['legal_name','address','trn','phone','email']){
+    if(docField(company,key).trim().isEmpty&&docField(current,key).trim().isNotEmpty){
+      company[key]=current[key];
+      changed=true;
+    }
+  }
+  final logo=currentAssets['logo'];
+  if(logo is String&&logo.trim().isNotEmpty){
+    if(!logo.startsWith('$id/')||logo.split('/').any((s)=>s=='..'||s=='.')){
+      throw StateError('Invalid company logo reference');
+    }
+    final paths=Map<String,dynamic>.from(company['document_assets'] as Map? ?? {});
+    if(paths['logo']!=logo){
+      paths['logo']=logo;
+      company['document_assets']=paths;
+      changed=true;
+    }
+  }
+  if(changed){
+    result['company_snapshot']=company;
+    result['preview_branding_updated']=true;
+  }
+  return result;
+}
+
+Future<Map<String,dynamic>> loadQuotationPresentationProfile(Map row) async{
+  final id=row['company_id'];
+  if(id is! int)throw StateError('Quotation company missing');
+  final client=Supabase.instance.client;
+  final current=await client.from('erp_company').select('id,legal_name,address,trn,phone,email').eq('id',id).single();
+  final assets=await client.rpc('erp_current_document_assets',params:{'p_company':id});
+  if(assets!=null&&assets is! Map)throw StateError('Company branding unavailable');
+  return quotationPresentationProfile(row,current,assets as Map? ?? {});
+}
+
 Future<Map<String,Uint8List>> previewAssets(Map company) async{
   final paths=company['document_assets'] as Map? ?? {};
   final result=<String,Uint8List>{};
@@ -428,14 +481,26 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
   var displayDoc=doc;
   String? profileNotice;
   bool updatedQuotationLayout=false;
+  final savedQuotation=saved&&!doc.invoice&&{'quotation','variation'}.contains(doc.row['kind']?.toString()??'quotation');
   if(saved){
     try{
-      final row=await quotationWithCurrentContactDetails(doc.row);
+      final row=savedQuotation?await loadQuotationPresentationProfile(doc.row):await quotationWithCurrentContactDetails(doc.row);
       displayDoc=CommercialDocument(row,invoice:doc.invoice,design:doc.design);
-      if(row['preview_profile_supplemented']==true){
+      if(row['preview_branding_updated']==true){
+        profileNotice='Showing current company branding and missing profile details. Original saved quotation is unchanged.';
+      }else if(row['preview_profile_supplemented']==true){
         profileNotice='Missing contact details supplied from the current company profile. Original saved document is unchanged.';
       }
     }catch(_){
+      if(savedQuotation){
+        if(!context.mounted)return;
+        await showDialog<void>(context:context,builder:(context)=>AlertDialog(
+          title:const Text('Quotation preview unavailable'),
+          content:const Text('Company branding could not be loaded. Please retry.'),
+          actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
+        ));
+        return;
+      }
       profileNotice='Could not load current company contact details. Showing the original saved details.';
     }
   }
@@ -446,7 +511,7 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
       if(companyId is! int)throw StateError('Company missing from preview');
       final kind=doc.row['kind']?.toString()??(doc.invoice?'invoice':'quotation');
       final DocumentDesign? selected;
-      if(saved&&!doc.invoice&&{'quotation','variation'}.contains(kind)){
+      if(savedQuotation){
         final layouts=await loadQuotationLayouts(doc.row);
         selected=layouts.currentLayout;
         updatedQuotationLayout=layouts.changed;
