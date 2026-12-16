@@ -122,7 +122,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
       await load();
       if(mounted)actionFeedback(context,'Expense cancelled successfully. Removed from active expenses, allocations and financial totals.');
     }catch(_){
-      if(mounted)actionFeedback(context,'Cancellation not confirmed. Refresh and review before retrying.');
+      if(mounted)actionFeedback(context,'We couldn’t confirm cancellation. Refresh the expense list before trying again.');
     }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> history(ExpenseRow row) async{
@@ -356,7 +356,7 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
       }
       if(mounted){actionFeedback(context,'Expense saved successfully.');Navigator.pop(context,true);}
     }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
-    catch(_){if(mounted)setState(()=>error='Save not confirmed. Retry or refresh the register.');}
+    catch(_){if(mounted)setState(()=>error='We couldn’t confirm your expense was saved. Try again or refresh the list.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget field(TextEditingController c,String label,{bool numeric=false,int maxLines=1,Key? key})=>TextField(key:key,controller:c,enabled:!busy,maxLines:maxLines,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState((){}));
