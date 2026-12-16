@@ -37,6 +37,7 @@ on:
       - 'scripts/m23_operations_http_test.py'
       - 'scripts/m26_registration_candidate.sql'
       - 'scripts/m26_registration_http_test.py'
+      - 'scripts/m26_rehearse_customer_local.py'
       - '.github/workflows/erp-database-validation.yml'
   workflow_dispatch:
 concurrency:
@@ -103,6 +104,8 @@ jobs:
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m26_registration_candidate.sql
       - name: Verify controlled registration MFA review and separate trial
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m26_registration_http_test.py
+      - name: Verify fresh local full ERP customer rehearsal without credential output
+        run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m26_rehearse_customer_local.py --verify-only
       - name: Stop local test stack
         if: always()
         run: npx --yes supabase@2.118.0 stop
