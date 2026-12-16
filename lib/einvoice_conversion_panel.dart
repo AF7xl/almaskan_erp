@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
@@ -281,7 +280,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
           const Text('Structured draft prepared — not approved for sending',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold)),
           if(draft['archive_status']=='saved_locally')...[
             const Text('Saved securely in local draft history.',style:TextStyle(fontWeight:FontWeight.w700)),
-            if(!widget.simple)SelectableText('Draft ID: ${draft['archive_id']}'),
+            
           ],
           Text('Earlier billing: ${_money(draft['draft_prior_net_fils'])} • Remaining: ${_money(draft['draft_remaining_fils'])}'),
           Text('Invoice total: ${_money(draft['total_fils'])}'),
@@ -293,7 +292,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
             if(draft['local_recheck'] is Map&&draft['local_recheck']['status']=='local_evidence_matches'&&draft['local_recheck']['send_enabled']==false)
               const Text('Local invoice checks passed. Production review still required.',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold))
             else const Text('Draft prepared but local recheck not confirmed. Review or retry before proceeding.',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
-          ]else ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('View structured invoice data'),children:[SelectableText(const JsonEncoder.withIndent('  ').convert(draft['draft']))]),
+          ]else const Text('The invoice details above are ready for review. Live sending remains unavailable.'),
         ]else Text(draft['status']=='unavailable'?'Unable to build draft. Retry.':_message(draft['draft_reason']??draft['reason']),style:const TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
         if(draft['draft_requirements'] is List)for(final code in draft['draft_requirements'] as List)Text('• ${_message(code)}'),
       ],
