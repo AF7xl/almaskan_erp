@@ -54,19 +54,33 @@ def check_customer(customer,expected):
     if customer.get("id")!=expected or customer.get("livemode") is not False or customer.get("deleted"):
         raise ValueError("Unexpected sandbox customer")
 
+def plain_object(value):
+    """Stripe 17 resources are not iterable mappings; normalize at the SDK boundary."""
+    if isinstance(value,dict):
+        return {k:plain_object(v) for k,v in value.items()}
+    if isinstance(value,list):
+        return [plain_object(v) for v in value]
+    convert=getattr(value,"to_dict",None)
+    if callable(convert):
+        return plain_object(convert())
+    legacy=getattr(value,"to_dict_recursive",None)
+    if callable(legacy):
+        return plain_object(legacy())
+    return value
+
 def provider_client(sdk,key):
     """Use the instance-scoped current SDK; no global API configuration."""
     from types import SimpleNamespace
     client=sdk.StripeClient(test_key(key),stripe_version=API_VERSION)
     def resource(service):
         return SimpleNamespace(
-            retrieve=lambda id:service.retrieve(id),
-            list=lambda **kw:service.list(kw),
+            retrieve=lambda id:plain_object(service.retrieve(id)),
+            list=lambda **kw:plain_object(service.list(kw)),
             create=lambda **kw:write(service.create,kw),
             modify=lambda id,**kw:write(service.update,kw,id))
     def write(method,params,*args):
         idem=params.pop("idempotency_key",None)
-        return method(*args,params,options={"idempotency_key":idem} if idem else {})
+        return plain_object(method(*args,params,options={"idempotency_key":idem} if idem else {}))
     v=client.v1
     return SimpleNamespace(Customer=resource(v.customers),Price=resource(v.prices),
         Subscription=resource(v.subscriptions),Invoice=resource(v.invoices),
@@ -180,7 +194,9 @@ def verify_event(stripe,body,signature,secret,now=None):
     if len(ts)!=1 or not ts[0].isdigit() or abs((time.time() if now is None else now)-int(ts[0]))>300:
         raise ValueError("Webhook timestamp outside tolerance")
     event=stripe.Webhook.construct_event(body,signature,secret,tolerance=300)
-    event=event.to_dict_recursive() if hasattr(event,"to_dict_recursive") else dict(event)
+    event=plain_object(event)
+    if not isinstance(event,dict):
+        raise ValueError("Invalid event object")
     if event.get("livemode") is not False or event.get("object")!="event" or event.get("account"):
         raise ValueError("Only direct-account test events accepted")
     identifier(event.get("id"),"evt_")
