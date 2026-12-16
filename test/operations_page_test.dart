@@ -16,7 +16,8 @@ void main() {
         commands.add('$company:$action:$revision:$reason:$reference');
       },
     )));
-    await tester.ensureVisible(find.text('Start trial'));
+    await tester.scrollUntilVisible(find.text('Start trial'), 250, scrollable:find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Start trial'));
     await tester.pumpAndSettle();
     expect(commands,isEmpty);
