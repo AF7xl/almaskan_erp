@@ -1,0 +1,51 @@
+name: ERP maintenance delivery smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/erp-maintenance-delivery-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  synthetic-delivery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Create verify and close synthetic maintenance issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,subprocess,sys
+          sys.path.insert(0,"scripts")
+          from m24_ci_triage import summarize,issue_body
+          repo=os.environ["REPO"]
+          report=summarize({"name":"ERP validation","head_sha":os.environ["HEAD_SHA"],
+              "id":int(os.environ["RUN_ID"]),"run_attempt":int(os.environ["ATTEMPT"]),"conclusion":"failure"},
+              [{"name":"validate","conclusion":"failure","steps":[
+                  {"name":"Analyze","conclusion":"failure"},
+                  {"name":"SYNTHETIC_PRIVATE_MARKER","conclusion":"failure"}]}])
+          body="SYNTHETIC DELIVERY TEST ONLY — not an actual failure.\n\n"+issue_body(report,repo)
+          assert "SYNTHETIC_PRIVATE_MARKER" not in body
+          title=f"[ERP synthetic smoke] Run {report['run_id']} attempt {report['attempt']}"
+          def gh(*args):
+              return subprocess.check_output(["gh",*args],text=True,timeout=45).strip()
+          url=gh("issue","create","--repo",repo,"--title",title,"--body",body)
+          number=url.rsplit("/",1)[-1]
+          assert number.isdigit()
+          actual=json.loads(gh("issue","view",number,"--repo",repo,"--json","title,body,state"))
+          assert actual["title"]==title and actual["body"].strip()==body.strip() and actual["state"]=="OPEN"
+          gh("issue","close",number,"--repo",repo,"--reason","completed")
+          assert json.loads(gh("issue","view",number,"--repo",repo,"--json","state"))["state"]=="CLOSED"
+          print("M24_SYNTHETIC_WORKFLOW_ISSUE_DELIVERY_PASS")
+          PY
