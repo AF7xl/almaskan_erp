@@ -10,17 +10,18 @@ import 'pdf_export_dialog.dart';
 
 Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote) async{
   final layouts=await loadQuotationLayouts(quote);
+  final presentation=await loadQuotationPresentationProfile(quote);
   if(!context.mounted)return;
   final number=quote['quote_number'] as String;
-  Future<Uint8List> render(DocumentDesign design) async{
-    final assets=await withIssuedLetterhead(await DocumentAssets.fromSnapshot(quote['company_snapshot'] as Map),design,quote['company_id'] as int);
-    final row=await quotationWithCurrentContactDetails(quote);
+  Future<Uint8List> render(DocumentDesign design,Map<String,dynamic> row) async{
+    final assets=await withIssuedLetterhead(await DocumentAssets.fromSnapshot(row['company_snapshot'] as Map? ?? {}),design,quote['company_id'] as int);
     return buildQuotationPdf(row,assets:assets,design:design);
   }
-  if(layouts.changed){
+  final changed=layouts.changed||presentation['preview_branding_updated']==true;
+  if(changed){
     final updated=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Export quotation'),
-      content:const Text('Your quotation design has changed. Export with your current design or download the original layout. The saved quotation and its amounts will not change.'),
+      content:const Text('Your quotation design or company branding has changed. Export with your current design or download the original layout. The saved quotation and its amounts will not change.'),
       actions:[
         TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),
         OutlinedButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Original layout')),
@@ -29,7 +30,7 @@ Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote) as
     ));
     if(updated==null||!context.mounted)return;
     if(updated){
-      final bytes=await render(layouts.currentLayout);
+      final bytes=await render(layouts.currentLayout,presentation);
       if(!isPdfBytes(bytes)||bytes.length>15728640)throw StateError('Invalid PDF');
       if(!context.mounted)return;
       // A new presentation copy, never an overwrite of the original archive.
@@ -37,7 +38,7 @@ Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote) as
       return;
     }
   }
-  await exportArchivedPdf(context,quote,'quote',number,()=>render(layouts.originalLayout),allowUpdatedLayout:layouts.original==null&&!layouts.changed);
+  await exportArchivedPdf(context,quote,'quote',number,()=>render(layouts.originalLayout,quote),allowUpdatedLayout:layouts.original==null&&!changed);
 }
 
 Future<Uint8List> buildQuotationPdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets(),DocumentDesign design=DocumentDesign.classic}) async{
