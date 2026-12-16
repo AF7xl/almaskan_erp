@@ -62,6 +62,28 @@ void main(){
       }
     }
   });
+  test('saved quotation uses current preference without changing its original layout',(){
+    const originalPath='1/letterhead/12345678-1234-1234-1234-123456789abc.png';
+    final original=DocumentDesign.fromSnapshot({'version':1,'preset':'classic','accent':0xC52527,'letterhead_path':originalPath});
+    final selected=QuotationLayouts(original:original,preference:DocumentDesign.corporate);
+    expect(selected.changed,isTrue);
+    expect(selected.currentLayout.preset,DocumentPreset.corporate);
+    expect(selected.currentLayout.letterheadPath,isNull);
+    expect(selected.originalLayout.letterheadPath,originalPath);
+    expect(selected.originalLayout.preset,DocumentPreset.classic);
+    expect(QuotationLayouts(original:original,preference:null).changed,isFalse);
+    expect(QuotationLayouts(original:null,preference:null).currentLayout,same(DocumentDesign.classic));
+    expect(QuotationLayouts(original:null,preference:DocumentDesign.modern).changed,isTrue);
+    expect(QuotationLayouts(original:DocumentDesign.modern,preference:DocumentDesign.modern.withAccent(0x333333)).changed,isTrue);
+    expect(QuotationLayouts(original:original,preference:DocumentDesign.classic).changed,isTrue);
+    final row=quote();
+    final before=CommercialDocument(row,invoice:false,design:selected.originalLayout);
+    final after=CommercialDocument(row,invoice:false,design:selected.currentLayout);
+    expect(after.number,before.number);
+    expect(after.totals,before.totals);
+    expect(after.companyDetails,before.companyDetails);
+    expect(after.displayEntries,before.displayEntries);
+  });
   test('unknown and invalid snapshots use original design',(){
     expect(DocumentDesign.fromSnapshot(null),same(DocumentDesign.classic));
     expect(DocumentDesign.fromSnapshot({'version':2}),same(DocumentDesign.classic));
