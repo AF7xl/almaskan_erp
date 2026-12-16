@@ -93,7 +93,7 @@ alter table erp_private.saas_operator_commands enable row level security;
 revoke all on erp_private.saas_operator_commands from public,anon,authenticated,service_role;
 create function erp_private.saas_operator_command(
  p_request uuid,p_company integer,p_action text,p_revision integer,p_reason text,p_reference text
-) returns jsonb language plpgsql security definer set search_path=pg_catalog as $
+) returns jsonb language plpgsql security definer set search_path=pg_catalog as $operator$
 declare actor_id uuid:=auth.uid(); prior erp_private.saas_operator_commands%rowtype;
  response jsonb; rev integer; trial_end date;
 begin
@@ -128,7 +128,7 @@ begin
  insert into erp_private.saas_operator_commands(request_id,actor,company_id,action,expected_revision,reason,evidence_reference,result)
  values(p_request,actor_id,p_company,p_action,p_revision,p_reason,p_reference,response);
  return response;
-end $;
+end $operator$;
 revoke all on function erp_private.saas_operator_command(uuid,integer,text,integer,text,text) from public,anon,authenticated,service_role;
 grant execute on function erp_private.saas_operator_command(uuid,integer,text,integer,text,text) to authenticated;
 create function public.erp_saas_operator_command(
