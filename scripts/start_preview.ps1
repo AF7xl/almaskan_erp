@@ -44,6 +44,6 @@ if ($View -eq 'admin') {
     $configJson | python scripts/m26_rehearse_customer_local.py
     if ($LASTEXITCODE -ne 0) { throw 'Local customer not provisioned.' }
     Remove-Variable configJson,config
-    flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3003 @common
+    flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3003 @common --dart-define=ERP_DOCUMENT_DESIGNS=true
 }
 if ($LASTEXITCODE -ne 0) { throw 'Local preview failed.' }
