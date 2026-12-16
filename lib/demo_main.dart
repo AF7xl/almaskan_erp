@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'erp_theme.dart';
 import 'workspace.dart';
 import 'marketing_page.dart';
+import 'infit_brand.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,7 +18,7 @@ class ErpDemoApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'ERP — Sample workspace',
+    title: 'InfitBooks — From projects to payments',
     theme: buildErpTheme(),
     home: Builder(builder:(context)=>MarketingPage(openWorkspace:(){
       Navigator.of(context).push(MaterialPageRoute<void>(builder:(context)=>Column(children:[
@@ -30,7 +31,7 @@ class ErpDemoApp extends StatelessWidget {
     builder: (context, child) => Column(
       children: [
         Material(
-          color: ErpStyle.sidebar,
+          color: InfitBrand.forest,
           child: const SafeArea(
             bottom: false,
             child: SizedBox(
