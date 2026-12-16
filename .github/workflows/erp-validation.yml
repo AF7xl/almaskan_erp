@@ -63,6 +63,8 @@ jobs:
           rm -rf build/web
           flutter build web --release --target lib/demo_main.dart
           python3 scripts/check_public_demo.py build/web
+          python3 scripts/m25_prepare_web_release.py build/web demo "$GITHUB_SHA"
+          python3 scripts/m25_verify_web_release.py build/web demo "$GITHUB_SHA"
   windows-release:
     runs-on: windows-2022
     timeout-minutes: 40
