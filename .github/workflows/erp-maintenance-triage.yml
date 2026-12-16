@@ -38,7 +38,7 @@ jobs:
           import json, os, re, subprocess, sys
           from pathlib import Path
           sys.path.insert(0,"scripts")
-          from m24_ci_triage import summarize
+          from m24_ci_triage import summarize, issue_body
           repo=os.environ["REPO"]
           run_id=os.environ["RUN_ID"]
           attempt=os.environ["RUN_ATTEMPT"]
@@ -65,12 +65,6 @@ jobs:
           if any(issue["title"]==marker for issue in existing):
               print("Already reported")
               sys.exit(0)
-          body=(
-              "Automated regression report. No customer data or raw logs included.\n\n"
-              f"Workflow: {report['workflow']}\n\nCommit: `{report['commit']}`\n\n"
-              f"Run: https://github.com/{repo}/actions/runs/{report['run_id']}\n\n"
-              "Failed checks:\n"+ "\n".join("- "+x["job"]+": "+x["check"] for x in report["findings"])+
-              "\n\nReview the restricted scope of the failure, reproduce with synthetic data, add a regression test, and review a proposed fix before deployment. Do not paste secrets or customer records."
-          )
+          body=issue_body(report,repo)
           subprocess.run(["gh","issue","create","--repo",repo,"--title",marker,"--body",body],check=True,timeout=45)
           PY
