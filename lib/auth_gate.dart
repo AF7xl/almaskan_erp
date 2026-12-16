@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'live_workspace.dart';
 import 'erp_theme.dart';
+import 'infit_brand.dart';
 import 'mfa_challenge.dart';
 import 'invite_password_setup.dart';
 import 'subscription_page.dart';
@@ -54,7 +55,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       onError: (Object e) {
         if (!mounted) return;
         request++;
-        setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; registrationState=null; reviewQueue=false; setupUserId = null; loading = false; error = 'Session unavailable. Retry or sign out.'; });
+        setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; registrationState=null; reviewQueue=false; setupUserId = null; loading = false; error = 'Your session has ended. Please try again or sign in.'; });
       });
     refresh();
   }
@@ -90,7 +91,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           operationsOverview=result==null?null:Map<String,dynamic>.from(result as Map);
           member=null; companies=[]; viewerWorkspace=null; subscriptionStatus=null;
           verifiedUserId=operationsOverview==null?null:user.id;
-          error=operationsOverview==null?'Operator access requires an approved account and multi-factor authentication.':null;
+          error=operationsOverview==null?'Administrator access requires an approved account and two-step verification.':null;
           needsMfa=false; mfaFactors={}; loading=false;
         });
         return;
@@ -153,7 +154,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       });
     } catch (_) {
       if (!mounted || generation != request) return;
-      setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; setupUserId=null; needsMfa=false; mfaFactors={}; error = 'Unable to verify company access. Retry or sign out.'; loading = false; });
+      setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; setupUserId=null; needsMfa=false; mfaFactors={}; error = 'We couldn’t open your company workspace. Please try again or sign in.'; loading = false; });
     }
   }
   @override
@@ -173,7 +174,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       await refresh();
     } catch (_) {
       if (!mounted) return;
-      setState(() { signingOut=false; loading=false; error = 'Sign-out failed. Try again.'; });
+      setState(() { signingOut=false; loading=false; error = 'We couldn’t sign you out. Please try again.'; });
     }
   }
   @override
@@ -305,7 +306,7 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await Supabase.instance.client.auth.signInWithPassword(email: email.text.trim(), password: password.text);
     } catch (_) {
-      if (mounted) setState(() => message = 'Unable to sign in. Check your credentials or contact your administrator.');
+      if (mounted) setState(() => message = 'Unable to sign in. Check your email and password, or contact your administrator.');
     } finally {
       if (mounted) setState(() { busy = false; password.clear(); });
     }
@@ -317,7 +318,7 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
   Widget loginForm(BuildContext context)=>ConstrainedBox(constraints:const BoxConstraints(maxWidth:440),child:Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
-    const Icon(Icons.apartment_rounded,size:42,color:ErpStyle.brand),
+    const Center(child:InfitWordmark(size:30)),
     const SizedBox(height:24),
     Text('Welcome back',textAlign:TextAlign.center,style:Theme.of(context).textTheme.headlineLarge),
     const SizedBox(height:8),Text('Sign in to your company workspace.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodyMedium?.copyWith(color:ErpStyle.muted)),
@@ -341,15 +342,14 @@ class _LoginPageState extends State<LoginPage> {
           throw StateError('Email confirmation must be enabled');
         }
       }))),child:const Text('Create an account'))
-    else Text('Accounts are issued by the company administrator.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
+    else Text('Need an account? Contact your company administrator.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
   ])));
   Widget brandPanel()=>Container(color:ErpStyle.sidebar,padding:const EdgeInsets.all(48),child:Center(child:SingleChildScrollView(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Container(width:64,height:64,decoration:BoxDecoration(color:ErpStyle.selected,borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.apartment_rounded,color:Colors.white,size:36)),
-    const SizedBox(height:28),const Text('AL MASKAN',style:TextStyle(color:Colors.white,fontSize:16,fontWeight:FontWeight.w800,letterSpacing:2)),
-    const SizedBox(height:18),const Text('One workspace.\nEvery project.',style:TextStyle(color:Colors.white,fontSize:40,fontWeight:FontWeight.w800,height:1.15)),
-    const SizedBox(height:18),const Text('Manage quotations, project billing, payments and expenses in your company workspace.',style:TextStyle(color:Color(0xFFE8DDE2),fontSize:17,height:1.5)),
+    const InfitWordmark(dark:true,size:30),
+    const SizedBox(height:18),const Text('From projects\nto payments.',style:TextStyle(color:Colors.white,fontSize:40,fontWeight:FontWeight.w800,height:1.15)),
+    const SizedBox(height:18),const Text('Manage quotations, project billing, payments and expenses in your company workspace.',style:TextStyle(color:Color(0xFFDAE7E0),fontSize:17,height:1.5)),
     const SizedBox(height:36),
-    for(final item in [(Icons.folder_open_outlined,'Project documents'),(Icons.receipt_long_outlined,'Invoices & payments'),(Icons.lock_outline,'Company-specific access')])Padding(padding:const EdgeInsets.only(bottom:18),child:Row(children:[Icon(item.$1,color:const Color(0xFFE8DDE2)),const SizedBox(width:14),Expanded(child:Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:15)))])),
+    for(final item in [(Icons.folder_open_outlined,'Project documents'),(Icons.receipt_long_outlined,'Invoices & payments'),(Icons.lock_outline,'Company-specific access')])Padding(padding:const EdgeInsets.only(bottom:18),child:Row(children:[Icon(item.$1,color:const Color(0xFFDAE7E0)),const SizedBox(width:14),Expanded(child:Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:15)))])),
   ])))));
   @override
   Widget build(BuildContext context)=>Scaffold(body:LayoutBuilder(builder:(context,c){
