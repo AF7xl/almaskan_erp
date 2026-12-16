@@ -19,7 +19,7 @@ class ErpDemoApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'InfitBooks — From projects to payments',
-    theme: buildErpTheme(),
+    theme: buildErpTheme().copyWith(colorScheme:ColorScheme.fromSeed(seedColor:InfitBrand.forest,primary:InfitBrand.forest,secondary:InfitBrand.green)),
     home: Builder(builder:(context)=>MarketingPage(openWorkspace:(){
       Navigator.of(context).push(MaterialPageRoute<void>(builder:(context)=>Column(children:[
         Material(color:Colors.white,child:Align(alignment:Alignment.centerLeft,
