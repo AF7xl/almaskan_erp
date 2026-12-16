@@ -33,6 +33,8 @@ on:
       - 'scripts/m22_stripe_to_erp_local.py'
       - 'scripts/m22_stripe_sandbox.py'
       - 'scripts/m22_stripe_bridge_http_test.py'
+      - 'scripts/m23_operations_overview_candidate.sql'
+      - 'scripts/m23_operations_http_test.py'
       - '.github/workflows/erp-database-validation.yml'
   workflow_dispatch:
 concurrency:
@@ -93,6 +95,10 @@ jobs:
           "$RUNNER_TEMP/stripe-bridge/bin/pip" install stripe==17.1.0
           set -o pipefail
           npx --yes supabase@2.118.0 status -o json | "$RUNNER_TEMP/stripe-bridge/bin/python" scripts/m22_stripe_bridge_http_test.py
+      - name: Stage isolated M23 super-admin candidate
+        run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m23_operations_overview_candidate.sql
+      - name: Verify real MFA super-admin isolation and audited operations
+        run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m23_operations_http_test.py
       - name: Stop local test stack
         if: always()
         run: npx --yes supabase@2.118.0 stop
