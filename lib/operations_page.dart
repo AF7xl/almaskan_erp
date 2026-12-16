@@ -6,7 +6,8 @@ typedef OperationsCommand = Future<void> Function(
 
 class OperationsPage extends StatefulWidget {
   const OperationsPage({super.key, required this.overview,
-    required this.onRefresh, required this.onSignOut, required this.onCommand});
+    required this.onRefresh, required this.onSignOut, required this.onCommand,this.onRegistration});
+  final VoidCallback? onRegistration;
   final Map<String, dynamic> overview;
   final Future<void> Function() onRefresh, onSignOut;
   final OperationsCommand onCommand;
@@ -110,6 +111,7 @@ class _OperationsPageState extends State<OperationsPage> {
     };
     return Scaffold(
       appBar: AppBar(title:const Text('ERP Operations'),actions:[
+        if(widget.onRegistration!=null)IconButton(tooltip:'Company access requests',onPressed:busy?null:widget.onRegistration,icon:const Icon(Icons.person_add_alt_1_outlined)),
         IconButton(tooltip:'Maintenance centre',onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const MaintenancePage())),icon:const Icon(Icons.monitor_heart_outlined)),
         IconButton(tooltip:'Refresh',onPressed:busy?null:widget.onRefresh,icon:const Icon(Icons.refresh)),
         TextButton(onPressed:busy?null:widget.onSignOut,child:const Text('Sign out')),
