@@ -106,6 +106,8 @@ jobs:
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m26_registration_http_test.py
       - name: Verify fresh local full ERP customer rehearsal without credential output
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m26_rehearse_customer_local.py --verify-only
+      - name: Verify separate local operator MFA rehearsal
+        run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m26_rehearse_customer_local.py --operator --verify-only
       - name: Stop local test stack
         if: always()
         run: npx --yes supabase@2.118.0 stop
