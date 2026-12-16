@@ -57,3 +57,35 @@ CI scripts/m26_registration_http_test.py exercises disabled gate,
 duplicate requests, signed session isolation, real TOTP review, replay,
 unsubscribed access denial, separate trial, rejection. Check actual
 results before promotion. UI tests cover password mismatch and pending.
+
+## Customer rehearsal (full ERP, not the public demo)
+
+M26 initial signed MFA registration/approval/trial test passed in database
+CI 49765907271. Marketing page, public isolation and compiled release
+package passed app CI 49765202371. These are not commercial hosting
+acceptance.
+
+On Windows, with Docker Desktop, Node, Python, Flutter and Chrome installed,
+from the repository root run:
+`powershell -ExecutionPolicy Bypass -File scripts/start_customer_rehearsal.ps1`
+
+This uses only the dedicated local Supabase API at port 54321. It starts
+the stack without resetting it or linking a hosted project; creates a
+new synthetic confirmed Auth user, managed tenant and trial via trusted
+local SQL; verifies entitlement and exact tenant scope via signed API;
+then launches the real ERP in Chrome. The terminal displays only the
+fresh synthetic login, never a service key. Do not use real company data,
+real documents, actual payment cards or real tax identifiers. The local
+test bypasses email delivery/approval solely to rehearse the full ERP;
+public signup remains off. Test login is not a real customer.
+No data sync to hosted systems. Local e-invoice and Stripe live flags
+remain off. If the stack is stale or migrations fail, stop and inspect;
+do not reset or delete data automatically.
+
+Rehearse settings/profile/numbering and branding, customer, project,
+estimate, quotation/revision/approval, LPO, invoice and tax invoice,
+payment allocation, material expense, PDF export, report, subscription
+status and sign-out. Test a narrow browser as well. Extended signed
+new-tenant business journey is wired into CI; check actual results.
+Hosted email, browser end-to-end acceptance, production subscription
+webhook, real backup/restore and operational security remain launch gates.
