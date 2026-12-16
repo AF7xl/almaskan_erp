@@ -40,11 +40,12 @@ jobs:
           title=f"[ERP synthetic smoke] Run {report['run_id']} attempt {report['attempt']}"
           def gh(*args):
               return subprocess.check_output(["gh",*args],text=True,timeout=45).strip()
-          url=gh("issue","create","--repo",repo,"--title",title,"--body",body)
+          url=gh("issue","create","--repo",repo,"--title",title,"--body",body,"--assignee",repo.split("/",1)[0])
           number=url.rsplit("/",1)[-1]
           assert number.isdigit()
-          actual=json.loads(gh("issue","view",number,"--repo",repo,"--json","title,body,state"))
+          actual=json.loads(gh("issue","view",number,"--repo",repo,"--json","title,body,state,assignees"))
           assert actual["title"]==title and actual["body"].strip()==body.strip() and actual["state"]=="OPEN"
+          assert any(a["login"].lower()==repo.split("/",1)[0].lower() for a in actual["assignees"])
           gh("issue","close",number,"--repo",repo,"--reason","completed")
           assert json.loads(gh("issue","view",number,"--repo",repo,"--json","state"))["state"]=="CLOSED"
           print("M24_SYNTHETIC_WORKFLOW_ISSUE_DELIVERY_PASS")
