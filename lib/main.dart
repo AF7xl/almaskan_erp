@@ -47,7 +47,7 @@ Future<void> startErp() async {
     }
   } catch (_) {
     runApp(const MaterialApp(home:Scaffold(body:Center(
-      child:Text('ERP environment configuration invalid. Contact support.'),
+      child:Text('We couldn’t open your workspace. Please contact support.'),
     ))));
     return;
   }
@@ -67,11 +67,11 @@ class AlMaskanApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: testMode ? 'Al Maskan ERP — TEST' : staging ? 'Al Maskan ERP — STAGING' : 'Al Maskan ERP',
+      title: testMode ? 'InfitBooks — Local test' : staging ? 'InfitBooks — Staging' : 'InfitBooks',
       theme: buildErpTheme(),
       home: demo ? const Workspace() : const AuthGate(),
       builder: (testMode || staging) ? (context, child) => Column(children: [
-        Container(color: const Color(0xFF651E30), width: double.infinity,
+        Container(color: const Color(0xFF102D27), width: double.infinity,
           padding: const EdgeInsets.all(6), child: Text(staging ? 'STAGING — synthetic data only' : 'LOCAL TEST DATABASE — synthetic data only',
             textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
         Expanded(child: child ?? const SizedBox.shrink()),
