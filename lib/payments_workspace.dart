@@ -324,7 +324,7 @@ class _ReceiptEditorState extends State<ReceiptEditor>{
       }
       if(mounted)Navigator.pop(context,true);
     }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
-    catch(_){if(mounted)setState(()=>error='Save not confirmed. Retry the same request or close and refresh.');}
+    catch(_){if(mounted)setState(()=>error='We couldn’t confirm your payment was saved. Try again, or close and refresh to check it.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget field(TextEditingController c,String label,{bool numeric=false,int maxLines=1,Key? key})=>TextField(key:key,controller:c,enabled:!busy,maxLines:maxLines,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState((){}));
