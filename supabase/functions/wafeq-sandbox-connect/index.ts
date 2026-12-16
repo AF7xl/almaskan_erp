@@ -681,10 +681,11 @@ async function previewErpInvoice(user:string,company:number,invoiceId:unknown,op
   const ids=[...new Set([row.id,...history.map(x=>x.id),...manualCandidates.map(x=>x.id)])];
   if(!ids.every(previewUuid))return {status:"blocked",reason:"invalid_history",send_enabled:false};
   const filter="in.("+ids.join(",")+")";
-  const [credits,removals,sellerProfiles]=await Promise.all([
+  const [credits,removals,sellerProfiles,currentSellers]=await Promise.all([
     rest("erp_invoice_credits",{select:"invoice_id,project_id,net_fils,vat_fils,total_fils,created_at,credit_date",company_id:"eq."+company,invoice_id:filter,limit:"101"}),
     rest("erp_record_removals",{select:"record_id",company_id:"eq."+company,entity:"eq.erp_invoices",record_id:filter,limit:"101"}),
-    rest("erp_einvoice_company_profiles",{select:"tin,street,city,emirate",company_id:"eq."+company,limit:"1"})
+    rest("erp_einvoice_company_profiles",{select:"tin,street,city,emirate,licence_number,licence_authority",company_id:"eq."+company,limit:"1"}),
+    rest("erp_company",{select:"id,legal_name,trn,address",id:"eq."+company,limit:"1"})
   ]);
   const mark=(x:Record<string,unknown>)=>{
     const matching=credits.filter(c=>c.invoice_id===x.id);
@@ -703,10 +704,10 @@ async function previewErpInvoice(user:string,company:number,invoiceId:unknown,op
     currentBuyer=buyers[0]??null;buyerProfile=profiles[0]??null;
   }
   if(!await activeAccess(user,company))return {status:"blocked",reason:"access_denied",send_enabled:false};
-  const prepared=guideErpInvoice(mark(row),{history:history.map(mark),historyComplete,sellerProfile:sellerProfiles[0]??null,buyerProfile,currentBuyer,manualCandidates:manualCandidates.map(mark),manualCandidatesComplete},options);
+  const prepared=guideErpInvoice(mark(row),{history:history.map(mark),historyComplete,sellerProfile:sellerProfiles[0]??null,currentSeller:currentSellers[0]??null,buyerProfile,currentBuyer,manualCandidates:manualCandidates.map(mark),manualCandidatesComplete},options);
   if(options===null||prepared.draft_status!=="draft_prepared")return prepared;
   // Point-in-time local evidence only; not a transactional approval or send queue.
-  const evidence={draft_status:"draft_prepared",send_enabled:false,draft:prepared.draft,confirmed_stage:prepared.confirmed_stage,supply_date:prepared.supply_date,base_fils:prepared.base_fils,net_fils:prepared.net_fils,vat_fils:prepared.vat_fils,total_fils:prepared.total_fils,prior_net_fils:prepared.draft_prior_net_fils,remaining_fils:prepared.draft_remaining_fils,history_mode:prepared.history_mode,prior_credit_count:prepared.reversed_history_count,draft_requirements:prepared.draft_requirements,seller_snapshot:{name:row.company_snapshot?.legal_name,trn:row.company_snapshot?.trn,address:row.company_snapshot?.address},seller_profile:sellerProfiles[0]??null,buyer_snapshot:{id:row.customer_snapshot?.id,name:row.customer_snapshot?.name,trn:row.customer_snapshot?.trn,address:row.customer_snapshot?.address}};
+  const evidence={draft_status:"draft_prepared",send_enabled:false,draft:prepared.draft,confirmed_stage:prepared.confirmed_stage,supply_date:prepared.supply_date,base_fils:prepared.base_fils,net_fils:prepared.net_fils,vat_fils:prepared.vat_fils,total_fils:prepared.total_fils,prior_net_fils:prepared.draft_prior_net_fils,remaining_fils:prepared.draft_remaining_fils,history_mode:prepared.history_mode,prior_credit_count:prepared.reversed_history_count,draft_requirements:prepared.draft_requirements,seller_snapshot:{name:row.company_snapshot?.legal_name,trn:row.company_snapshot?.trn,address:row.company_snapshot?.address},seller_profile:sellerProfiles[0]?{tin:sellerProfiles[0].tin,street:sellerProfiles[0].street,city:sellerProfiles[0].city,emirate:sellerProfiles[0].emirate}:null,buyer_snapshot:{id:row.customer_snapshot?.id,name:row.customer_snapshot?.name,trn:row.customer_snapshot?.trn,address:row.customer_snapshot?.address}};
   const fingerprint=hex(await digest(JSON.stringify({source_version:row.version,evidence})));
   if(recheckHash!==null){
     if(!await activeAccess(user,company))return {status:"blocked",reason:"access_denied",send_enabled:false};
