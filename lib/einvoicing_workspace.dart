@@ -161,7 +161,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       const SizedBox(height:16),
       if(connection.busy&&s==null)const LinearProgressIndicator()
       else if(connection.status==null)const Text('Connection status unavailable. Refresh to load the register.')
-      else if(s==null||s['invoice_number']==null)Text(state=='connection_changed'?'The saved sample belongs to a different authorization.':'No saved sandbox invoice available.')
+      else if(s==null||s['invoice_number']==null)Text(state=='connection_changed'?'This test invoice belongs to a different provider connection.':'No saved test invoice available.')
       else table(['Invoice no.','Counterparty','Saved date (UAE)','Total','Status','Delivery','Tax report','Actions'],[
         DataRow(cells:[
           DataCell(SizedBox(width:180,child:Text(s['invoice_number'].toString(),maxLines:2,overflow:TextOverflow.ellipsis)),onTap:sampleDetails),
@@ -203,7 +203,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     ])),
     const SizedBox(height:12),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      heading('Production activation','Live sending is not available yet.'),
+      heading('Live e-invoicing','Live sending is not available yet.'),
       const SizedBox(height:8),
       const Text('Connect your live ASP account and complete the required business checks before sending real invoices.'),
     ])),
@@ -312,14 +312,14 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       tabButton(3,'Incoming Invoices',Icons.inbox_outlined,'einvoice-incoming-tab'),
       tabButton(4,'Credit Notes',Icons.assignment_return_outlined,'einvoice-credit-tab'),
       tabButton(1,'ASP Connection',Icons.link,'einvoice-connection-tab'),
-      tabButton(6,'Diagnostics',Icons.science_outlined,'einvoice-diagnostics-tab'),
+      tabButton(6,'Connection checks',Icons.science_outlined,'einvoice-diagnostics-tab'),
       tabButton(7,'Live setup',Icons.verified_user_outlined,'einvoice-live-tab'),
     ])),
     const SizedBox(height:12),
     if(tab==0)overview()
     else if(tab==1)WafeqSandboxConnection(controller:connection)
     else if(tab==2)readiness()
-    else if(tab==6)...[heading('Connection diagnostics','Use test invoices to check your connection and delivery.'),const SizedBox(height:12),metrics(),sandboxTable(),WafeqSampleValidation(controller:connection),WafeqPercentageValidation(controller:connection)]
+    else if(tab==6)...[heading('Connection checks','Check your provider connection using test invoices. No real invoices are sent.'),const SizedBox(height:12),metrics(),sandboxTable(),WafeqSampleValidation(controller:connection),WafeqPercentageValidation(controller:connection)]
     else if(tab==8)EInvoiceSubmissionRegister(key:ValueKey('submission-register-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==7)WafeqLiveSetup(key:ValueKey('live-setup-${widget.companyId}'),companyId:widget.companyId)
     else if(tab==5)EInvoiceDraftRegister(key:ValueKey('draft-register-${widget.companyId}'),companyId:widget.companyId,call:widget.connectionCall)
