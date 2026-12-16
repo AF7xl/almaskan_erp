@@ -66,7 +66,7 @@ begin
  from records
  ), listed as (select * from records order by id limit 100)
  select jsonb_build_object('as_of',today,'summary',to_jsonb(summary),
- 'companies',(select coalesce(jsonb_agg(to_jsonb(l) order by l.id),'[]'::jsonb) from listed),
+ 'companies',(select coalesce(jsonb_agg(to_jsonb(l) order by l.id),'[]'::jsonb) from listed l),
  'list_limit',100,'currency','AED','monthly_price_fils',39900,
  'recorded_paid_periods_fils',(select coalesce(sum(amount_fils),0) from erp_private.saas_subscription_periods),
  'active_plan_value_fils',summary.paid_active*39900)
