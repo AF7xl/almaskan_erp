@@ -114,10 +114,14 @@ until commercial and security gates are accepted.
   passed; current-format signed initial/renewal integration is in CI.
   Do not treat mocked provider responses as a real webhook acceptance.
 - Test clock advance is not exposed by the currently connected Stripe
-  operations (search attempted). Actual automatic renewal and completed
-  cancellation at clock advancement remain unverified. Local renewal and
-  expiry regression already passed. Hosted Checkout completion and actual
-  webhook-to-ERP integration are still pending.
+  operations (search attempted). The user advanced a separate sandbox test clock to 2027-01-17 02:00 UTC.
+  Stripe returned both the initial and automatic renewal invoices as paid,
+  each AED 399, zero remaining, mode false. The renewal invoice payment
+  links to a succeeded AED 399 PaymentIntent. Next period ends 2027-02-16.
+  This verifies actual provider renewal. The current-format local signed
+  initial/renewal integration also passed (49742569645, M22 marker before
+  later M23 failure). Hosted Checkout completion, actual webhook-to-ERP
+  delivery and completed cancellation at clock advancement remain pending.
 
 ## Release
 Require complete CI and hosted acceptance, licensed business and owner
