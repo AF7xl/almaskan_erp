@@ -31,6 +31,14 @@ class ReleaseTests(unittest.TestCase):
             p.write_text("synthetic")
             with self.assertRaises(ValueError):prepare(self.root,"demo","a"*40)
             p.unlink()
+    def test_generated_flutter_metadata_removed(self):
+        (self.root/"canvaskit").mkdir()
+        (self.root/"canvaskit"/"canvaskit.js.map").write_text("fixture")
+        (self.root/".last_build_id").write_text("fixture")
+        report=prepare(self.root,"demo","a"*40)
+        self.assertNotIn("canvaskit/canvaskit.js.map",report["files"])
+        self.assertFalse((self.root/".last_build_id").exists())
+        verify(self.root,"demo","a"*40)
     def test_promotion_and_rollback_integrity(self):
         prepare(self.root,"production","a"*40)
         self.assertEqual(verify(self.root,"production","a"*40)["commit"],"a"*40)
