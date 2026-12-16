@@ -16,7 +16,7 @@ List<({int number,String title})> parseMaintenanceIssues(Object? payload) {
     final title=item['title'], number=item['number'], user=item['user'];
     if (title is! String || !_reportTitle.hasMatch(title) ||
         number is! int || number<=0 || item['state']!='open' ||
-        user is! Map || user['login']!='github-actions[bot]') continue;
+        user is! Map || user['login']!='github-actions[bot]') { continue; }
     result.add((number:number,title:title));
   }
   return result;
@@ -58,8 +58,10 @@ class _MaintenancePageState extends State<MaintenancePage> {
       final ok=await launchUrl(Uri.https('github.com',path),mode:LaunchMode.externalApplication);
       if (!ok) throw StateError('Unable to open reports');
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content:Text('Unable to open GitHub. Check your browser.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content:Text('Unable to open GitHub. Check your browser.')));
+      }
     }
   }
   @override
@@ -75,8 +77,9 @@ class _MaintenancePageState extends State<MaintenancePage> {
         const SizedBox(height:16),
         FutureBuilder<List<({int number,String title})>>(future:feed,builder:(context,snapshot){
           if(snapshot.connectionState!=ConnectionState.done)return const LinearProgressIndicator();
-          if(snapshot.hasError||!snapshot.hasData)return const Card(child:Padding(
-            padding:EdgeInsets.all(16),child:Text('Report feed unavailable. Check GitHub directly.')));
+          if(snapshot.hasError||!snapshot.hasData) {
+            return const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Report feed unavailable. Check GitHub directly.')));
+          }
           final reports=snapshot.data!;
           return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
@@ -98,7 +101,6 @@ class _MaintenancePageState extends State<MaintenancePage> {
         Text('Alert channels',style:Theme.of(context).textTheme.titleMedium),
         const ListTile(leading:Icon(Icons.notifications_outlined),title:Text('GitHub assignment alerts'),subtitle:Text('Regression issues are assigned to the repository owner. Email and mobile delivery depend on GitHub notification settings.')),
         const ListTile(leading:Icon(Icons.monitor_heart_outlined),title:Text('Customer runtime monitoring'),subtitle:Text('Remote collection not connected. Local diagnostics are available in a separate opt-in build.')),
-        const ListTile(leading:Icon(Icons.chat_outlined),title:Text('WhatsApp critical alerts'),subtitle:Text('Not configured. Requires an approved messaging account and destination.')),
         const ListTile(leading:Icon(Icons.auto_fix_high_outlined),title:Text('AI investigation'),subtitle:Text('Open a sanitized report for investigation in ChatGPT or Codex. No autonomous repair or deployment is enabled.')),
       ]))),
   );
