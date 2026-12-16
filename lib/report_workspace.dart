@@ -171,10 +171,10 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
         padding:const EdgeInsets.all(18),
         decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(ErpStyle.radius)),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Container(width:36,height:36,decoration:BoxDecoration(color:const Color(0xFFF5EAED),borderRadius:BorderRadius.circular(10)),child:Icon(item.$3,color:ErpStyle.brand,size:21)),
+          Container(width:36,height:36,decoration:BoxDecoration(color:const Color(0xFFE5F1DF),borderRadius:BorderRadius.circular(10)),child:Icon(item.$3,color:ErpStyle.brand,size:21)),
           const SizedBox(height:14),
           Text(item.$1,style:Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height:6),Text(item.$2,style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800,color:ErpStyle.brand)),
+          const SizedBox(height:8),FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(item.$2,style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800,color:ErpStyle.ink))),
         ]),
       )),
     ]);
@@ -222,7 +222,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
   Widget dashboard(ReportRow r,ReportRow current,ReportRow period){
     final attention=reportSection(r,'attention'),activity=reportRows(r,'activity').take(2).toList(),missingLpos=reportRows(r,'missing_variation_lpos');
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      EditorPanel(title:'Period overview',description:'Financial activity for the dates you select.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      EditorPanel(title:'Period overview',description:'Invoices, payments and expenses for your selected period.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(children:[Expanded(child:rangeSelector()),const SizedBox(width:8),IconButton(onPressed:load,icon:const Icon(Icons.refresh),tooltip:'Refresh dashboard')]),
         if(error!=null)Padding(padding:const EdgeInsets.only(top:10),child:Text(error!,style:const TextStyle(color:Colors.red))),
         const SizedBox(height:20),
@@ -239,7 +239,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
         ('Outstanding payments',_money(current['outstanding_fils']),Icons.account_balance_wallet_outlined),
       ])),
       const SizedBox(height:18),
-      EditorPanel(title:'Monthly document activity',description:'Number of saved / issued documents in active registers, not financial amounts.',child:MonthlyDocumentChart(
+      EditorPanel(title:'Monthly document activity',description:'Number of quotations and invoices by month.',child:MonthlyDocumentChart(
         months:reportRows(r,'monthly_submissions'),end:end,
       )),
       const SizedBox(height:18),
@@ -251,7 +251,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
           const Divider(),
           attentionLine('Material purchases not fully allocated',reportFils(attention['unallocated_expenses']),widget.onNavigate==null?null:()=>widget.onNavigate!('expenses')),
         ])),
-        EditorPanel(title:'Recent activity',description:'Latest 2 recorded activities · all dates',child:Column(children:[
+        EditorPanel(title:'Recent activity',description:'Latest updates across your company',child:Column(children:[
           if(activity.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:18),child:Text('No activity yet. Add a project to get started.')),
           for(var i=0;i<activity.length;i++)...[
             ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.history,color:ErpStyle.muted),title:Text(activity[i]['title'].toString()),subtitle:Text('${activity[i]['detail']}\n${activityDate(activity[i]['at'])}')),
