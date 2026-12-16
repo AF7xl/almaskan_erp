@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from m25_prepare_web_release import prepare
+from m25_verify_web_release import verify
 
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
@@ -30,4 +31,15 @@ class ReleaseTests(unittest.TestCase):
             p.write_text("synthetic")
             with self.assertRaises(ValueError):prepare(self.root,"demo","a"*40)
             p.unlink()
+    def test_promotion_and_rollback_integrity(self):
+        prepare(self.root,"production","a"*40)
+        self.assertEqual(verify(self.root,"production","a"*40)["commit"],"a"*40)
+        for target,commit in [("staging","a"*40),("production","b"*40)]:
+            with self.assertRaises(ValueError):verify(self.root,target,commit)
+        extra=self.root/"unexpected.txt"
+        extra.write_text("unexpected")
+        with self.assertRaises(ValueError):verify(self.root,"production","a"*40)
+        extra.unlink()
+        (self.root/"main.dart.js").write_text("tampered")
+        with self.assertRaises(ValueError):verify(self.root,"production","a"*40)
 if __name__=="__main__":unittest.main()
