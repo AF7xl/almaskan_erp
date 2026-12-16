@@ -139,7 +139,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     setState(()=>deleting=true);
     try{
       final confirm=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
-        title:Text('Delete $label?'),
+        scrollable:true,icon:Icon(Icons.delete_outline,color:Theme.of(context).colorScheme.error),title:Text('Delete $label?'),
         content:Text('Permanently remove "${row['name']}" from the active register? Unused records are deleted. Linked records are archived, and removing a customer also hides its projects from active registers. Zero-value archived records are excluded from current reports. Actual financial history remains until properly corrected.'),
         actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:()=>Navigator.pop(context,true),child:const Text('Delete permanently'))],
       ));
