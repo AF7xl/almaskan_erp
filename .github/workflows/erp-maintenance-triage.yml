@@ -1,0 +1,76 @@
+name: ERP maintenance triage
+on:
+  workflow_run:
+    workflows: ["ERP validation", "ERP local database validation"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+  issues: write
+concurrency:
+  group: maintenance-triage-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+  cancel-in-progress: false
+jobs:
+  report:
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push' &&
+      contains(fromJSON('["failure","timed_out","action_required","startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout trusted default branch only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Report sanitized failure without logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0,"scripts")
+          from m24_ci_triage import summarize
+          repo=os.environ["REPO"]
+          run_id=os.environ["RUN_ID"]
+          attempt=os.environ["RUN_ATTEMPT"]
+          if not re.fullmatch(r"[0-9]+",run_id) or not re.fullmatch(r"[0-9]+",attempt):
+              raise SystemExit("Invalid run identity")
+          def gh(*args):
+              return subprocess.check_output(["gh",*args],text=True,timeout=45)
+          def get(path):
+              return json.loads(gh("api",path))
+          run=get(f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}")
+          if run.get("head_repository",{}).get("full_name")!=repo or run.get("head_branch")!="main" or run.get("event")!="push":
+              raise SystemExit("Unexpected run identity")
+          jobs=[]
+          for page in range(1,6):
+              data=get(f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100&page={page}")
+              batch=data.get("jobs",[])
+              jobs.extend(batch)
+              if len(batch)<100:break
+          report=summarize(run,jobs)
+          marker=f"[ERP CI] Run {report['run_id']} attempt {report['attempt']}"
+          # Check both open and closed issues. Never modify or reopen manually
+          # closed reports; one report per failed attempt.
+          existing=json.loads(gh("issue","list","--repo",repo,"--state","all","--search",f'"{marker}" in:title',"--json","title","number","--limit","100"))
+          if any(issue["title"]==marker for issue in existing):
+              print("Already reported")
+              sys.exit(0)
+          body=(
+              "Automated regression report. No customer data or raw logs included.\n\n"
+              f"Workflow: {report['workflow']}\n\nCommit: `{report['commit']}`\n\n"
+              f"Run: https://github.com/{repo}/actions/runs/{report['run_id']}\n\n"
+              "Failed checks:\n"+ "\n".join("- "+x["job"]+": "+x["check"] for x in report["findings"])+
+              "\n\nReview the restricted scope of the failure, reproduce with synthetic data, add a regression test, and review a proposed fix before deployment. Do not paste secrets or customer records."
+          )
+          subprocess.run(["gh","issue","create","--repo",repo,"--title",marker,"--body",body],check=True,timeout=45)
+          PY
