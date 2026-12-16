@@ -46,6 +46,8 @@ jobs:
         run: flutter analyze
       - name: Test
         run: flutter test
+      - name: Browser image upload regression (Chrome)
+        run: flutter test --platform chrome test/private_files_test.dart
       - name: PDF design rendering and content acceptance
         run: |
           command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
