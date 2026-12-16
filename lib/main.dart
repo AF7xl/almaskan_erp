@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth_gate.dart';
 import 'erp_theme.dart';
 import 'runtime_diagnostics.dart';
+import 'erp_environment.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,44 +19,57 @@ Future<void> main() async {
 }
 
 Future<void> startErp() async {
-  const demo = bool.fromEnvironment('ERP_DEMO');
-  const testMode = bool.fromEnvironment('ERP_TEST');
-  const testUrl = String.fromEnvironment('ERP_TEST_URL');
-  const testKey = String.fromEnvironment('ERP_TEST_KEY');
-  if (testMode && !demo) {
-    final uri = Uri.tryParse(testUrl);
-    if (uri == null || uri.scheme != 'http' ||
-        !{'127.0.0.1', 'localhost'}.contains(uri.host) ||
-        uri.port != 54321 || testKey.isEmpty) {
-      runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Test configuration invalid. A local Supabase URL and public key are required.')))));
-      return;
+  const legacyTest=bool.fromEnvironment('ERP_TEST');
+  const legacyDemo=bool.fromEnvironment('ERP_DEMO');
+  const target=String.fromEnvironment('ERP_ENV');
+  const url=String.fromEnvironment('ERP_BACKEND_URL');
+  const key=String.fromEnvironment('ERP_BACKEND_PUBLIC_KEY');
+  const legacyUrl=String.fromEnvironment('ERP_TEST_URL');
+  const legacyKey=String.fromEnvironment('ERP_TEST_KEY');
+  late final ErpEnvironmentConfig config;
+  try {
+    if ((url.isNotEmpty||key.isNotEmpty)&&(legacyUrl.isNotEmpty||legacyKey.isNotEmpty)) {
+      throw const FormatException('Mixed backend configuration');
     }
-  }
-  if (!demo) {
-    await Supabase.initialize(
-      url: testMode ? testUrl : 'https://njzotqunubczpvhzmysb.supabase.co',
-      anonKey: testMode ? testKey : 'sb_publishable_PuX0EuK7AVbq--UVlnLi6w_8XbceJnA',
-      debug: false,
+    config=ErpEnvironmentConfig.resolve(
+      target:target,legacyTest:legacyTest,legacyDemo:legacyDemo,
+      url:url.isNotEmpty?url:legacyUrl,key:key.isNotEmpty?key:legacyKey,
+      projectRef:const String.fromEnvironment('ERP_PROJECT_REF'),
+      otherHostedRef:const String.fromEnvironment('ERP_OTHER_HOSTED_REF'),
     );
+    if(const bool.fromEnvironment('ERP_OPERATOR_CONSOLE') &&
+        config.environment==ErpEnvironment.demo) {
+      throw const FormatException('Operator and demo cannot be combined');
+    }
+  } catch (_) {
+    runApp(const MaterialApp(home:Scaffold(body:Center(
+      child:Text('ERP environment configuration invalid. Contact support.'),
+    ))));
+    return;
   }
-  runApp(const AlMaskanApp(demo: demo, testMode: testMode));
+  final demo=config.environment==ErpEnvironment.demo;
+  if(!demo){
+    await Supabase.initialize(url:config.url,anonKey:config.publicKey,debug:false);
+  }
+  runApp(AlMaskanApp(demo:demo,testMode:config.environment==ErpEnvironment.local,
+    staging:config.environment==ErpEnvironment.staging));
 }
 
 class AlMaskanApp extends StatelessWidget {
-  const AlMaskanApp({super.key, this.demo = false, this.testMode = false});
-  final bool demo, testMode;
+  const AlMaskanApp({super.key, this.demo = false, this.testMode = false, this.staging = false});
+  final bool demo, testMode, staging;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: testMode ? 'Al Maskan ERP — TEST' : 'Al Maskan ERP',
+      title: testMode ? 'Al Maskan ERP — TEST' : staging ? 'Al Maskan ERP — STAGING' : 'Al Maskan ERP',
       theme: buildErpTheme(),
       home: demo ? const Workspace() : const AuthGate(),
-      builder: testMode ? (context, child) => Column(children: [
+      builder: (testMode || staging) ? (context, child) => Column(children: [
         Container(color: const Color(0xFF651E30), width: double.infinity,
-          padding: const EdgeInsets.all(6), child: const Text('LOCAL TEST DATABASE — synthetic data only',
-            textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+          padding: const EdgeInsets.all(6), child: Text(staging ? 'STAGING — synthetic data only' : 'LOCAL TEST DATABASE — synthetic data only',
+            textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
         Expanded(child: child ?? const SizedBox.shrink()),
       ]) : null,
     );
