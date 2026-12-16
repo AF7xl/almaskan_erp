@@ -9,6 +9,7 @@ import 'invite_password_setup.dart';
 import 'subscription_page.dart';
 import 'project_viewer_page.dart';
 import 'operations_page.dart';
+import 'registration_pages.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -29,6 +30,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   Map<String,dynamic>? subscriptionStatus;
   Map<String,dynamic>? viewerWorkspace;
   Map<String,dynamic>? operationsOverview;
+  static const commercialRegistration=bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION');
+  String? registrationState;
+  bool reviewQueue=false;
   static const operatorConsole=bool.fromEnvironment('ERP_OPERATOR_CONSOLE');
   bool signingOut = false;
   bool needsMfa=false;
@@ -50,7 +54,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       onError: (Object e) {
         if (!mounted) return;
         request++;
-        setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; setupUserId = null; loading = false; error = 'Session unavailable. Retry or sign out.'; });
+        setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; registrationState=null; reviewQueue=false; setupUserId = null; loading = false; error = 'Session unavailable. Retry or sign out.'; });
       });
     refresh();
   }
@@ -129,7 +133,14 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         setState(() => subscriptionStatus=billing);
         return;
       }
+      String? applicantState;
+      if(commercialRegistration && !valid && viewer==null && profile==null){
+        final result=await client.rpc('erp_registration_status');
+        if(!mounted||generation!=request||client.auth.currentUser?.id!=user.id)return;
+        if(result is Map)applicantState=result['state'] as String?;
+      }
       setState(() {
+        registrationState=applicantState;
         member = valid && companyProfiles.isNotEmpty ? profile : null;
         verifiedUserId=member==null?null:user.id;
         companies = companyProfiles;
@@ -183,7 +194,25 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       await refresh();
     });}
     if (operatorConsole && operationsOverview!=null && error==null) {
+      if(commercialRegistration && reviewQueue){
+        final identity=verifiedUserId;
+        void guard(){
+          if(identity==null||identity!=client.auth.currentUser?.id||identity!=verifiedUserId||signingOut||operationsOverview==null)throw StateError('Operator session changed');
+        }
+        return RegistrationQueuePage(key:ValueKey(identity),back:(){setState(()=>reviewQueue=false);refresh();},
+          load:()async{
+            guard();
+            final result=await client.rpc('erp_registration_queue');
+            guard();
+            return (result as List).map((r)=>Map<String,dynamic>.from(r as Map)).toList();
+          },review:(id,decision,reference)async{
+            guard();
+            await client.rpc('erp_review_registration',params:{'p_request':id,'p_decision':decision,'p_reference':reference});
+            guard();
+          });
+      }
       return OperationsPage(overview:operationsOverview!,onRefresh:()=>refresh(),
+        onRegistration:commercialRegistration?()=>setState(()=>reviewQueue=true):null,
         onSignOut:signOut,onCommand:(company,action,revision,reason,reference) async {
           final identity=client.auth.currentUser?.id;
           if (identity==null || identity!=verifiedUserId || signingOut || operationsOverview==null) {
@@ -212,6 +241,16 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     final viewer = viewerWorkspace;
     if (profile == null && viewer != null && error == null) {
       return ProjectViewerPage(workspace: viewer, onRefresh: () => refresh(), onSignOut: signOut);
+    }
+    final applicant=registrationState;
+    if(commercialRegistration && profile==null && applicant!=null && error==null){
+      final identity=client.auth.currentUser?.id;
+      return RegistrationRequestPage(key:ValueKey(identity),state:applicant,refresh:()=>refresh(),signOut:signOut,
+        submit:(legal,short,name)async{
+          if(identity==null||identity!=client.auth.currentUser?.id||signingOut)throw StateError('Session changed');
+          await client.rpc('erp_request_registration',params:{'p_legal':legal,'p_short':short,'p_name':name});
+          if(identity!=client.auth.currentUser?.id)throw StateError('Session changed');
+        });
     }
     final setupIdentity = setupUserId;
     if (profile == null && setupIdentity != null && error == null &&
@@ -293,7 +332,16 @@ class _LoginPageState extends State<LoginPage> {
     FilledButton(onPressed:busy?null:login,child:Text(busy?'Signing in…':'Sign in')),
     if(busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
     const SizedBox(height:20),
-    Text('Accounts are issued by the company administrator.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
+    if(const bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION') && !const bool.fromEnvironment('ERP_OPERATOR_CONSOLE'))
+      TextButton(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>RegistrationSignup(signUp:(email,password)async{
+        final client=Supabase.instance.client;
+        final result=await client.auth.signUp(email:email,password:password);
+        if(result.session!=null){
+          await client.auth.signOut();
+          throw StateError('Email confirmation must be enabled');
+        }
+      }))),child:const Text('Create an account'))
+    else Text('Accounts are issued by the company administrator.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
   ])));
   Widget brandPanel()=>Container(color:ErpStyle.sidebar,padding:const EdgeInsets.all(48),child:Center(child:SingleChildScrollView(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
     Container(width:64,height:64,decoration:BoxDecoration(color:ErpStyle.selected,borderRadius:BorderRadius.circular(16)),child:const Icon(Icons.apartment_rounded,color:Colors.white,size:36)),
