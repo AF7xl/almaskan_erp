@@ -37,7 +37,7 @@ Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote) as
       return;
     }
   }
-  await exportArchivedPdf(context,quote,'quote',number,()=>render(layouts.originalLayout),allowUpdatedLayout:layouts.original==null);
+  await exportArchivedPdf(context,quote,'quote',number,()=>render(layouts.originalLayout),allowUpdatedLayout:layouts.original==null&&!layouts.changed);
 }
 
 Future<Uint8List> buildQuotationPdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets(),DocumentDesign design=DocumentDesign.classic}) async{
