@@ -259,7 +259,7 @@ class _MarketingPageState extends State<MarketingPage>{
           const SizedBox(height:8),
           const Text('Prelaunch product preview. Fictional demonstration only. Live e-invoicing and subscriptions are disabled. Commercial naming and release remain subject to clearance. Do not enter real business information.',style:TextStyle(color:muted,fontSize:12,height:1.5)),
           const SizedBox(height:12),
-        ]))))),
+        ])))))),
     ));
   }
 }
