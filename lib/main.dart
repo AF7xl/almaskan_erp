@@ -3,9 +3,21 @@ import 'workspace.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth_gate.dart';
 import 'erp_theme.dart';
+import 'runtime_diagnostics.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  const diagnostics = bool.fromEnvironment('ERP_LOCAL_DIAGNOSTICS');
+  const demo = bool.fromEnvironment('ERP_DEMO');
+  if (diagnostics && !demo) {
+    installRuntimeDiagnostics();
+    await runWithStartupDiagnostics(startErp);
+  } else {
+    await startErp();
+  }
+}
+
+Future<void> startErp() async {
   const demo = bool.fromEnvironment('ERP_DEMO');
   const testMode = bool.fromEnvironment('ERP_TEST');
   const testUrl = String.fromEnvironment('ERP_TEST_URL');
