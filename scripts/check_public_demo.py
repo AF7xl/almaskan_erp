@@ -1,7 +1,7 @@
-"""Check a standalone demo web build before any public hosting.
+"""Check the standalone public marketing web build before any hosting.
 
 Static packaging checks only; browser network/UX acceptance and ownership
-approval are separate. Never publish a live ERP build as a public demo.
+approval are separate. Never publish a live ERP build as the public website.
 """
 from pathlib import Path
 import sys
@@ -11,12 +11,12 @@ def verify(root):
     script=root/"main.dart.js"
     if not script.is_file() or not (root/"index.html").is_file():
         raise SystemExit("Missing compiled demo")
-    markers=(b"DEMONSTRATION ONLY",b"Fictional data")
+    markers=(b"InfitBooks",b"Start free trial",b"No payments are collected",b"not an accredited service provider")
     bundle=script.read_bytes()
     if not all(m in bundle for m in markers):
-        raise SystemExit("Missing fictional-data banner")
+        raise SystemExit("Missing public website launch and e-invoicing status disclosures")
     forbidden=(b"njzotqunubczpvhzmysb",b"sb_publishable_",b"sb_secret_",b"service_role",
-               b"/auth/v1/token",b"/rest/v1/erp_company")
+               b"/auth/v1/token",b"/rest/v1/erp_company",b"127.0.0.1:3003",b"DEMONSTRATION ONLY")
     for f in root.rglob("*"):
         if f.is_file() and f.suffix.lower() in {".js",".json",".html",".map",".wasm",".txt",".yaml",".env"}:
             data=f.read_bytes()
