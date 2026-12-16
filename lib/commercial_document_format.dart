@@ -427,6 +427,7 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
   String? assetError;
   var displayDoc=doc;
   String? profileNotice;
+  bool updatedQuotationLayout=false;
   if(saved){
     try{
       final row=await quotationWithCurrentContactDetails(doc.row);
@@ -444,7 +445,14 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
     try{
       if(companyId is! int)throw StateError('Company missing from preview');
       final kind=doc.row['kind']?.toString()??(doc.invoice?'invoice':'quotation');
-      final selected=saved?await issuedDocumentDesign(doc.row,kind):await draftDocumentDesign(companyId,kind);
+      final DocumentDesign? selected;
+      if(saved&&!doc.invoice&&{'quotation','variation'}.contains(kind)){
+        final layouts=await loadQuotationLayouts(doc.row);
+        selected=layouts.currentLayout;
+        updatedQuotationLayout=layouts.changed;
+      }else{
+        selected=saved?await issuedDocumentDesign(doc.row,kind):await draftDocumentDesign(companyId,kind);
+      }
       if(selected!=null){
         displayDoc=CommercialDocument(displayDoc.row,invoice:doc.invoice,design:selected);
         final path=selected.letterheadPath;
@@ -467,6 +475,7 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
       if(!saved)const Text('Preview · number assigned when saved',style:TextStyle(color:Colors.grey,fontSize:12)),
       if(assetError!=null)Text(assetError,style:const TextStyle(color:Colors.red)),
       if(profileNotice!=null)Text(profileNotice,style:const TextStyle(color:Colors.grey,fontSize:12)),
+      if(updatedQuotationLayout)const Text('Showing your current quotation design. The original saved quotation is unchanged.',style:TextStyle(color:Colors.grey,fontSize:12)),
       const SizedBox(height:12),
       SingleChildScrollView(scrollDirection:Axis.horizontal,child:CommercialPreviewSheet(doc:displayDoc,assets:assets)),
     ]))),
