@@ -49,6 +49,11 @@ jobs:
           python3 scripts/check_document_design_pdfs.py "$RUNNER_TEMP/erp-pdf-design"
       - name: Build web
         run: flutter build web --release
+      - name: Compile separate operator web console
+        run: |
+          rm -rf build/web
+          flutter build web --release --dart-define=ERP_OPERATOR_CONSOLE=true
+          test -s build/web/main.dart.js
       - name: Compile standalone synthetic demo and check isolation
         run: |
           rm -rf build/web
