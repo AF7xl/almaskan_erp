@@ -84,6 +84,32 @@ void main(){
     expect(after.companyDetails,before.companyDetails);
     expect(after.displayEntries,before.displayEntries);
   });
+  test('current quotation branding fills missing issuer and logo without altering saved data',(){
+    final row={...quote(),'company_id':1,'company_snapshot':{'id':1,'document_assets':{'signature':'1/signature/original.png'}}};
+    final current={'id':1,'legal_name':'Synthetic Company LLC','address':'Dubai, UAE','trn':'100000000000001','phone':'0500000000','email':'test@example.com'};
+    final assets={'logo':'1/logo/current.png','signature':'1/signature/new.png','stamp':'1/stamp/new.png'};
+    final result=quotationPresentationProfile(row,current,assets);
+    final doc=CommercialDocument(result,invoice:false);
+    expect(result['preview_branding_updated'],isTrue);
+    expect(doc.company['legal_name'],current['legal_name']);
+    expect(doc.companyDetails,containsAll(['Dubai, UAE','TRN: 100000000000001','0500000000','test@example.com']));
+    expect(doc.company['document_assets'],{'logo':'1/logo/current.png','signature':'1/signature/original.png'});
+    expect(row['company_snapshot'],{'id':1,'document_assets':{'signature':'1/signature/original.png'}});
+    final original=CommercialDocument(row,invoice:false);
+    expect(doc.number,original.number);
+    expect(doc.totals,original.totals);
+    expect(doc.displayEntries,original.displayEntries);
+    expect(doc.customerDetails,original.customerDetails);
+    expect(()=>quotationPresentationProfile(row,{...current,'id':2},assets),throwsStateError);
+    expect(()=>quotationPresentationProfile(row,current,{'logo':'2/logo/current.png'}),throwsStateError);
+    final historical={...row,'company_snapshot':{'legal_name':'Other issuer','trn':'100000000000002'}};
+    expect(quotationPresentationProfile(historical,current,assets),historical);
+    final existing={...row,'company_snapshot':{'legal_name':current['legal_name'],'trn':current['trn'],'address':'Original address','document_assets':{'logo':'1/logo/old.png'}}};
+    final updated=CommercialDocument(quotationPresentationProfile(existing,current,assets),invoice:false);
+    expect(updated.company['address'],'Original address');
+    expect(updated.company['document_assets'],{'logo':'1/logo/current.png'});
+    expect(()=>quotationPresentationProfile({...row,'kind':'tax_invoice'},current,assets),throwsStateError);
+  });
   test('unknown and invalid snapshots use original design',(){
     expect(DocumentDesign.fromSnapshot(null),same(DocumentDesign.classic));
     expect(DocumentDesign.fromSnapshot({'version':2}),same(DocumentDesign.classic));
