@@ -245,7 +245,7 @@ Future<Uint8List> buildInvoiceCreditPdf(Map<String,dynamic> credit,{DocumentAsse
       if(_s(customer,'trn').isNotEmpty)pw.Text('TRN: ${_s(customer,'trn')}'),
       pw.Text('Original invoice: ${_s(original,'invoice_number')}'),pw.Text('Original issue: ${_s(original,'issued_at')}'),
       pw.Text('Supply date: ${_s(original,'supply_date')}'),pw.Text('Project: ${_s(project,'name')}'),
-      pw.Text('Quotation: ${_s(original,'quote_number')}'),pw.Text('Supply: ${_s(original,'subject')}'),
+      pw.Text('Quotation: ${quotationReference(original['quote_number'])}'),pw.Text('Supply: ${_s(original,'subject')}'),
       pw.SizedBox(height:12),
       _table(['Original supply value','Corrected value','Reduction AED','VAT reduction AED'],[[_m(credit['net_fils']),'0.00',_m(credit['net_fils']),_m(credit['vat_fils'])]],{0:pw.Alignment.centerRight,1:pw.Alignment.centerRight,2:pw.Alignment.centerRight,3:pw.Alignment.centerRight}),
       pw.SizedBox(height:12),pw.Text('Total credit AED ${_m(credit['total_fils'])}',style:pw.TextStyle(fontWeight:pw.FontWeight.bold)),
