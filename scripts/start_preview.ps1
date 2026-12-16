@@ -5,7 +5,7 @@ if (-not (Test-Path 'lib/main.dart') -or -not (Test-Path 'supabase/config.toml')
     throw 'Run from the almaskan_erp repository root.'
 }
 if ($View -eq 'website') {
-    flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3001 --target lib/demo_main.dart
+    flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3001 --target lib/demo_main.dart --dart-define=INFIT_LOCAL_TRIAL=true
     if ($LASTEXITCODE -ne 0) { throw 'Website preview failed.' }
     exit
 }
