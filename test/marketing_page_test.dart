@@ -4,6 +4,30 @@ import 'package:almaskan_erp/marketing_page.dart';
 import 'package:almaskan_erp/demo_main.dart';
 
 void main(){
+  testWidgets('Branded desktop preview switches real sample metrics and FAQ',(tester)async{
+    tester.view.physicalSize=const Size(1440,1000);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const ErpDemoApp());
+    await tester.pumpAndSettle();
+    expect(find.text('FICTIONAL WORKSPACE'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('preview-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Total issued tax invoices'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('preview-3')));
+    await tester.pumpAndSettle();
+    expect(find.text('Received payments'),findsOneWidget);
+    expect(find.text('Outstanding issued invoices'),findsOneWidget);
+    await tester.tap(find.text('FAQ'));
+    await tester.pumpAndSettle();
+    final q=find.text('Can I subscribe today?');
+    await tester.ensureVisible(q);
+    await tester.tap(q);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('only after launch acceptance'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
   testWidgets('Landing page opens the fictional workspace and returns',(tester)async{
     await tester.pumpWidget(const ErpDemoApp());
     await tester.pumpAndSettle();
