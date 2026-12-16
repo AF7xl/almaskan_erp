@@ -42,7 +42,7 @@ String recordDeletionError(bool project,PostgrestException error){
   if(error.code=='42501'||error.code=='401'||error.code=='403'||message.contains('company access denied')||message.contains('permission denied')){
     return 'You do not have permission to delete this $label in the selected company. Sign in with an active company administrator account.';
   }
-  return 'Deletion was not confirmed. Refresh the register before retrying. Error code: ${error.code??'unknown'}.';
+  return 'Deletion was not confirmed. Refresh the list and check the record before trying again.';
 }
 
 typedef RecordDeleter=Future<void> Function(String table,int companyId,String id);
@@ -101,7 +101,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       setState((){customers=lists[0];projects=lists[1];contacts=lists[2];loading=false;});
       await loadBalances(run);
     }catch(_){
-      if(mounted&&run==generation)setState((){loading=false;error='Could not load company records. Retry.';});
+      if(mounted&&run==generation)setState((){loading=false;error='We couldn’t load your records. Please try again.';});
     }
   }
   Future<void> loadBalances(int run) async{
@@ -506,7 +506,7 @@ class _RecordEditorState extends State<RecordEditor> {
       }
       if(mounted)Navigator.pop(context,true);
     }catch(_){
-      if(mounted)setState(()=>error='Save could not be confirmed. Retry to check the same record, or close and refresh.');
+      if(mounted)setState(()=>error='We couldn’t confirm your changes. Try saving again, or close and refresh to check the record.');
     }finally{if(mounted)setState(()=>busy=false);}
   }
   @override
