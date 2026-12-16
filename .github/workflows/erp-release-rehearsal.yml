@@ -1,0 +1,74 @@
+name: ERP release approval rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full tested main commit SHA
+        required: true
+        type: string
+      confirm:
+        description: Type REVIEW-DEMO to prepare a demonstration release only
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: erp-release-rehearsal
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && github.actor == 'AF7xl'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm exact tested main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EXPECTED: ${{ inputs.commit }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          [[ "$CONFIRM" == REVIEW-DEMO && "$EXPECTED" =~ ^[0-9a-f]{40}$ && "$EXPECTED" == "$GITHUB_SHA" ]]
+          python3 - <<'PY'
+          import json,os,subprocess
+          repo=os.environ["REPO"]; sha=os.environ["EXPECTED"]
+          runs=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs?head_sha={sha}&branch=main&event=push&per_page=100"],text=True))["workflow_runs"]
+          matches=[r for r in runs if r["name"]=="ERP validation" and r["head_sha"]==sha and r["head_branch"]=="main" and r.get("head_repository",{}).get("full_name")==repo]
+          if not matches or max(matches,key=lambda r:r["id"])["conclusion"]!="success":
+              raise SystemExit("Latest exact-commit validation has not passed")
+          print("Exact application validation passed")
+          PY
+  package:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build isolated fictional demo
+        run: |
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+          flutter build web --release --target lib/demo_main.dart
+          python3 scripts/check_public_demo.py build/web
+          python3 scripts/m25_prepare_web_release.py build/web demo "$GITHUB_SHA"
+          python3 scripts/m25_verify_web_release.py build/web demo "$GITHUB_SHA"
+      - name: Upload fictional demo candidate only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: erp-demo-${{ github.sha }}
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Record rehearsal outcome
+        run: |
+          echo "### Demo candidate prepared; no deployment performed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Production release remains disabled pending environment reviewer protection, hosting credentials and acceptance." >> "$GITHUB_STEP_SUMMARY"
