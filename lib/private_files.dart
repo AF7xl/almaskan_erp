@@ -14,6 +14,8 @@ const projectFilesBucket = 'erp-project-files';
 const expenseFilesBucket = 'erp-expense-files';
 const companyAssetsBucket = 'erp-company-assets';
 const _types = {'pdf':'application/pdf','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg'};
+const companyAssetExtensions = ['png','jpg','jpeg','webp'];
+const companyAssetMaxBytes = 2097152;
 const assetSlots = {'logo':'Logo','stamp':'Company stamp','signature':'Authorized signature'};
 
 String _uuid() {
@@ -42,6 +44,7 @@ bool validFileHeader(Uint8List bytes,String extension) {
     'pdf'=>starts([37,80,68,70,45]),
     'png'=>starts([137,80,78,71,13,10,26,10]),
     'jpg'||'jpeg'=>starts([255,216,255]),
+    'webp'=>bytes.length>=12&&starts([82,73,70,70])&&bytes[8]==87&&bytes[9]==69&&bytes[10]==66&&bytes[11]==80,
     _=>false,
   };
 }
@@ -71,6 +74,66 @@ Future<bool> validPrivateFileContent(Uint8List bytes,String extension,{required 
     return true;
   }catch(_){return false;}
   finally{codec?.dispose();descriptor?.dispose();buffer?.dispose();}
+}
+
+/// Decode and normalize a single company branding image to a PNG. Keep the
+/// existing storage format, size limit and versioned document references.
+/// This client-side check is not a substitute for server-side access control.
+Future<Uint8List> normalizeCompanyAsset(Uint8List bytes,String extension) async{
+  final ext=extension.toLowerCase();
+  if(!companyAssetExtensions.contains(ext)){
+    throw const FormatException('Choose a PNG, JPG, JPEG or WebP image.');
+  }
+  if(bytes.isEmpty){
+    throw const FormatException('This image is empty. Choose another image.');
+  }
+  if(bytes.length>companyAssetMaxBytes){
+    throw const FormatException('This image is larger than 2 MB. Choose a smaller image.');
+  }
+  if(!validFileHeader(bytes,ext)){
+    throw const FormatException('The image does not match its file format. Choose the original PNG, JPG, JPEG or WebP file.');
+  }
+  // Extended WebP declares animation in its VP8X flags. Reject it even
+  // on platforms whose decoder might expose only a single frame.
+  if(ext=='webp'&&bytes.length>=21&&
+      bytes[12]==86&&bytes[13]==80&&bytes[14]==56&&bytes[15]==88&&
+      (bytes[20]&2)!=0){
+    throw const FormatException('Animated images are not supported. Choose a still image.');
+  }
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
+  ui.Codec? codec;
+  ui.Image? image;
+  try{
+    buffer=await ui.ImmutableBuffer.fromUint8List(bytes);
+    descriptor=await ui.ImageDescriptor.encoded(buffer);
+    if(!boundedImageDimensions(descriptor.width,descriptor.height)){
+      throw const FormatException('This image has very large dimensions. Resize it before uploading.');
+    }
+    codec=await descriptor.instantiateCodec();
+    if(codec.frameCount!=1){
+      throw const FormatException('Animated images are not supported. Choose a still image.');
+    }
+    image=(await codec.getNextFrame()).image;
+    final encoded=await image.toByteData(format:ui.ImageByteFormat.png);
+    if(encoded==null||encoded.lengthInBytes==0){
+      throw const FormatException('We couldn’t prepare this image. Choose another image.');
+    }
+    if(encoded.lengthInBytes>companyAssetMaxBytes){
+      throw const FormatException('The image exceeds 2 MB after conversion to PNG. Resize it and try again.');
+    }
+    final png=encoded.buffer.asUint8List(encoded.offsetInBytes,encoded.lengthInBytes);
+    if(!validFileHeader(png,'png')){
+      throw const FormatException('We couldn’t prepare this image. Choose another image.');
+    }
+    return png;
+  }on FormatException{
+    rethrow;
+  }catch(_){
+    throw const FormatException('We couldn’t open this image. It may be damaged. Choose another image.');
+  }finally{
+    image?.dispose();codec?.dispose();descriptor?.dispose();buffer?.dispose();
+  }
 }
 
 /// Deletion is deliberately limited to ordinary project attachments.
@@ -133,17 +196,42 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
     setState((){busy=true;message=null;});
     try{
       final picked=await FilePicker.platform.pickFiles(type:FileType.custom,
-        allowedExtensions:assets?['png']:['pdf','png','jpg','jpeg'],withData:true);
+        allowedExtensions:assets?companyAssetExtensions:['pdf','png','jpg','jpeg'],withData:true);
       if(picked==null||!mounted)return;
       final file=picked.files.single;
       final bytes=file.bytes;
-      final maxBytes=assets?2097152:6291456;
-      if(bytes==null||bytes.isEmpty||bytes.length>maxBytes)throw FormatException('Select a non-empty file under ${assets?2:6} MB.');
+      final maxBytes=assets?companyAssetMaxBytes:6291456;
+      if(bytes==null||bytes.isEmpty){
+        throw const FormatException('This file is empty or could not be read. Choose another file.');
+      }
+      if(bytes.length>maxBytes){
+        throw FormatException('This file is larger than ${assets?2:6} MB. Choose a smaller file.');
+      }
       final ext=file.extension?.toLowerCase()??'';
-      if((assets&&ext!='png')||!_types.containsKey(ext)||!await validPrivateFileContent(bytes,ext,maxBytes:maxBytes))throw const FormatException('File is damaged, too large, or not a supported document.');
+      late final Uint8List uploadBytes;
+      late final String mimeType;
+      if(assets){
+        if(!assetSlots.containsKey(slot)){
+          throw const FormatException('Choose the logo, stamp or signature to upload.');
+        }
+        uploadBytes=await normalizeCompanyAsset(bytes,ext);
+        mimeType='image/png';
+      }else{
+        if(!_types.containsKey(ext)){
+          throw const FormatException('Choose a PDF, PNG or JPEG document.');
+        }
+        if(!validFileHeader(bytes,ext)){
+          throw const FormatException('The file does not match its file format.');
+        }
+        if(!await validPrivateFileContent(bytes,ext,maxBytes:maxBytes)){
+          throw const FormatException('We couldn’t open this document. It may be damaged or exceed the supported image dimensions.');
+        }
+        uploadBytes=bytes;
+        mimeType=_types[ext]!;
+      }
       if(!mounted)return;
       final name=assets?'$slot/${_uuid()}.png':projectFileName(file.name,_uuid());
-      await client.storage.from(bucket).uploadBinary('$folder/$name',bytes,fileOptions:FileOptions(contentType:_types[ext],upsert:false,cacheControl:'0'));
+      await client.storage.from(bucket).uploadBinary('$folder/$name',uploadBytes,fileOptions:FileOptions(contentType:mimeType,upsert:false,cacheControl:'0'));
       if(!mounted)return;
       setState((){failed=false;message='File uploaded.';});
       actionFeedback(context,'File uploaded successfully.');
@@ -242,7 +330,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
   @override
   Widget build(BuildContext context)=>EditorPanel(
     title:assets?'Company document assets':widget.expenseId!=null?'Expense invoice attachments':'Drawings & documents',
-    description:assets?'PNG only, up to 2 MB per asset. Replacements apply to future issued documents; old versions are retained.':'Private PDF, PNG and JPEG files, up to 6 MB each.',
+    description:assets?'PNG, JPG, JPEG or WebP, up to 2 MB. Images are saved as PNG. Replacements apply to future documents; previous versions are retained.':'Private PDF, PNG and JPEG files, up to 6 MB each.',
     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(spacing:10,runSpacing:10,children:[
         OutlinedButton.icon(onPressed:busy||loading?null:load,icon:const Icon(Icons.refresh),label:const Text('Refresh files')),
