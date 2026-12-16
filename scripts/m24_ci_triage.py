@@ -47,6 +47,17 @@ def summarize(run,jobs):
     return {"workflow":workflow,"commit":sha,"run_id":run_id,"attempt":attempt,
         "findings":[{"job":j,"check":s} for j,s in sorted(findings or {("unknown","inspect_workflow")})]}
 
+def issue_body(report,repo):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repo):
+        raise ValueError("Invalid repository")
+    return (
+        "Automated regression report. No customer data or raw logs included.\n\n"
+        f"Workflow: {report['workflow']}\n\nCommit: `{report['commit']}`\n\n"
+        f"Run: https://github.com/{repo}/actions/runs/{report['run_id']}\n\n"
+        "Failed checks:\n"+"\n".join("- "+x["job"]+": "+x["check"] for x in report["findings"])+
+        "\n\nReproduce with synthetic data and review a tested fix before deployment."
+    )
+
 def main():
     raw=sys.stdin.read(524289)
     if len(raw)>524288:
