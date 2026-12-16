@@ -53,27 +53,170 @@ bool validFileHeader(Uint8List bytes,String extension) {
 /// This is client-side validation, not a malware scanner or server trust boundary.
 bool boundedImageDimensions(int width,int height)=>width>0&&height>0&&width<=8192&&height<=8192&&width*height<=16000000;
 
+/// Read bounded image dimensions from the encoded file before decoding pixels.
+/// Flutter 3.29.3's web ImageDescriptor.encoded does not expose width/height.
+/// Keep this independent of platform decoders and reject animation before decode.
+(int,int) stillImageDimensions(Uint8List bytes,String ext){
+  const invalid=FormatException('We couldn’t open this image. It may be damaged. Choose another image.');
+  const animated=FormatException('Animated images are not supported. Choose a still image.');
+  if(!validFileHeader(bytes,ext)){
+    throw invalid;
+  }
+  final data=ByteData.sublistView(bytes);
+  bool tag(int offset,String name)=>offset>=0&&offset+name.length<=bytes.length&&
+    List.generate(name.length,(i)=>bytes[offset+i]==name.codeUnitAt(i)).every((v)=>v);
+  int u24(int i)=>bytes[i]|(bytes[i+1]<<8)|(bytes[i+2]<<16);
+  (int,int) checked(int w,int h){
+    if(!boundedImageDimensions(w,h)){
+      throw const FormatException('This image has very large dimensions. Resize it before uploading.');
+    }
+    return (w,h);
+  }
+  if(ext=='png'){
+    if(bytes.length<33||data.getUint32(8)!=13||!tag(12,'IHDR')){
+      throw invalid;
+    }
+    final dimensions=checked(data.getUint32(16),data.getUint32(20));
+    var offset=8;
+    var seenData=false;
+    while(offset+12<=bytes.length){
+      final size=data.getUint32(offset);
+      if(size>bytes.length-offset-12){
+        throw invalid;
+      }
+      if(tag(offset+4,'acTL')||tag(offset+4,'fcTL')||tag(offset+4,'fdAT')){
+        throw animated;
+      }
+      if(tag(offset+4,'IHDR')&&offset!=8){
+        throw invalid;
+      }
+      if(tag(offset+4,'IDAT')){
+        seenData=true;
+      }
+      if(tag(offset+4,'IEND')){
+        if(size!=0||!seenData){
+          throw invalid;
+        }
+        return dimensions;
+      }
+      offset+=12+size;
+    }
+    throw invalid;
+  }
+  if(ext=='jpg'||ext=='jpeg'){
+    var offset=2;
+    (int,int)? dimensions;
+    while(offset<bytes.length){
+      if(bytes[offset++]!=255){
+        throw invalid;
+      }
+      while(offset<bytes.length&&bytes[offset]==255){offset++;}
+      if(offset>=bytes.length){
+        throw invalid;
+      }
+      final marker=bytes[offset++];
+      if(marker==0xd9||marker==0x00||marker==0xd8){
+        throw invalid;
+      }
+      if(marker==0x01||(marker>=0xd0&&marker<=0xd7)){
+        continue;
+      }
+      if(offset+2>bytes.length){
+        throw invalid;
+      }
+      final size=data.getUint16(offset);
+      if(size<2||size>bytes.length-offset){
+        throw invalid;
+      }
+      if(marker==0xc0||marker==0xc1||marker==0xc2){
+        if(dimensions!=null||size<8){
+          throw invalid;
+        }
+        dimensions=checked(data.getUint16(offset+5),data.getUint16(offset+3));
+      }
+      if(marker==0xda){
+        if(dimensions==null){
+          throw invalid;
+        }
+        return dimensions;
+      }
+      offset+=size;
+    }
+    throw invalid;
+  }
+  if(ext=='webp'){
+    if(bytes.length<20||data.getUint32(4,Endian.little)!=bytes.length-8){
+      throw invalid;
+    }
+    var offset=12;
+    (int,int)? canvas,pixels;
+    while(offset+8<=bytes.length){
+      final size=data.getUint32(offset+4,Endian.little);
+      final payload=offset+8;
+      if(size>bytes.length-payload||size+(size&1)>bytes.length-payload){
+        throw invalid;
+      }
+      if(tag(offset,'ANIM')||tag(offset,'ANMF')){
+        throw animated;
+      }
+      if(tag(offset,'VP8X')){
+        if(size!=10||canvas!=null||offset!=12){
+          throw invalid;
+        }
+        if((bytes[payload]&2)!=0){
+          throw animated;
+        }
+        canvas=checked(u24(payload+4)+1,u24(payload+7)+1);
+      }else if(tag(offset,'VP8 ')){
+        if(pixels!=null||size<10||!tag(payload+3,'\x9d\x01\x2a')){
+          throw invalid;
+        }
+        pixels=checked(data.getUint16(payload+6,Endian.little)&0x3fff,
+          data.getUint16(payload+8,Endian.little)&0x3fff);
+      }else if(tag(offset,'VP8L')){
+        if(pixels!=null||size<5||bytes[payload]!=0x2f){
+          throw invalid;
+        }
+        final bits=data.getUint32(payload+1,Endian.little);
+        pixels=checked((bits&0x3fff)+1,((bits>>14)&0x3fff)+1);
+      }
+      offset=payload+size+(size&1);
+    }
+    if(offset!=bytes.length||pixels==null||(canvas!=null&&canvas!=pixels)){
+      throw invalid;
+    }
+    return pixels;
+  }
+  throw invalid;
+}
+
+Future<ui.Image> _decodeStillImage(Uint8List bytes,String ext) async{
+  stillImageDimensions(bytes,ext);
+  final codec=await ui.instantiateImageCodec(bytes);
+  try{
+    if(codec.frameCount!=1){
+      throw const FormatException('Animated images are not supported. Choose a still image.');
+    }
+    final image=(await codec.getNextFrame()).image;
+    if(!boundedImageDimensions(image.width,image.height)){
+      image.dispose();
+      throw const FormatException('This image has very large dimensions. Resize it before uploading.');
+    }
+    return image;
+  }finally{codec.dispose();}
+}
+
 Future<bool> validPrivateFileContent(Uint8List bytes,String extension,{required int maxBytes}) async{
   if(bytes.isEmpty||bytes.length>maxBytes||!validFileHeader(bytes,extension))return false;
   if(extension=='pdf'){
-    // Require a plausible end marker. Full PDF parsing remains the viewer's job.
     final tail=String.fromCharCodes(bytes.skip(bytes.length>2048?bytes.length-2048:0));
     return tail.contains('%%EOF');
   }
-  ui.ImmutableBuffer? buffer;
-  ui.ImageDescriptor? descriptor;
-  ui.Codec? codec;
   try{
-    buffer=await ui.ImmutableBuffer.fromUint8List(bytes);
-    descriptor=await ui.ImageDescriptor.encoded(buffer);
-    if(!boundedImageDimensions(descriptor.width,descriptor.height))return false;
-    codec=await descriptor.instantiateCodec();
-    if(codec.frameCount!=1)return false;
-    final frame=await codec.getNextFrame();
-    frame.image.dispose();
+    final image=await _decodeStillImage(bytes,extension);
+    image.dispose();
     return true;
   }catch(_){return false;}
-  finally{codec?.dispose();descriptor?.dispose();buffer?.dispose();}
 }
 
 /// Decode and normalize a single company branding image to a PNG. Keep the
@@ -93,28 +236,9 @@ Future<Uint8List> normalizeCompanyAsset(Uint8List bytes,String extension) async{
   if(!validFileHeader(bytes,ext)){
     throw const FormatException('The image does not match its file format. Choose the original PNG, JPG, JPEG or WebP file.');
   }
-  // Extended WebP declares animation in its VP8X flags. Reject it even
-  // on platforms whose decoder might expose only a single frame.
-  if(ext=='webp'&&bytes.length>=21&&
-      bytes[12]==86&&bytes[13]==80&&bytes[14]==56&&bytes[15]==88&&
-      (bytes[20]&2)!=0){
-    throw const FormatException('Animated images are not supported. Choose a still image.');
-  }
-  ui.ImmutableBuffer? buffer;
-  ui.ImageDescriptor? descriptor;
-  ui.Codec? codec;
   ui.Image? image;
   try{
-    buffer=await ui.ImmutableBuffer.fromUint8List(bytes);
-    descriptor=await ui.ImageDescriptor.encoded(buffer);
-    if(!boundedImageDimensions(descriptor.width,descriptor.height)){
-      throw const FormatException('This image has very large dimensions. Resize it before uploading.');
-    }
-    codec=await descriptor.instantiateCodec();
-    if(codec.frameCount!=1){
-      throw const FormatException('Animated images are not supported. Choose a still image.');
-    }
-    image=(await codec.getNextFrame()).image;
+    image=await _decodeStillImage(bytes,ext);
     final encoded=await image.toByteData(format:ui.ImageByteFormat.png);
     if(encoded==null||encoded.lengthInBytes==0){
       throw const FormatException('We couldn’t prepare this image. Choose another image.');
@@ -132,7 +256,7 @@ Future<Uint8List> normalizeCompanyAsset(Uint8List bytes,String extension) async{
   }catch(_){
     throw const FormatException('We couldn’t open this image. It may be damaged. Choose another image.');
   }finally{
-    image?.dispose();codec?.dispose();descriptor?.dispose();buffer?.dispose();
+    image?.dispose();
   }
 }
 
@@ -175,7 +299,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       if(assets){
         final response=await client.rpc('erp_current_document_assets',params:{'p_company':widget.companyId});
         if(response==null)throw StateError('Asset access unavailable');
-        if(mounted)setState((){currentAssets=Map<String,String>.from(response as Map);loading=false;failed=false;ready=true;});
+        if(mounted)setState((){currentAssets=Map<String,String>.from(response as Map);loading=false;ready=true;});
         return;
       }
       final list=<String>[];
@@ -186,7 +310,7 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       }
       if(!mounted)return;
       list.sort();
-      setState((){names=list;loading=false;ready=true;failed=false;});
+      setState((){names=list;loading=false;ready=true;});
     }catch(_){
       if(mounted)setState((){loading=false;failed=true;message='Could not load private files. Retry.';});
     }
