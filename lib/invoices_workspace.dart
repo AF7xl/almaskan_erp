@@ -451,7 +451,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
     Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:date,icon:const Icon(Icons.calendar_today_outlined,size:18),label:Text('Supply date: $supplyDate'))),
   ]));
   Widget methodCard(String key,String label,String detail,IconData icon)=>Material(
-    color:mode==key?const Color(0xFFF5EAED):Colors.white,borderRadius:BorderRadius.circular(12),
+    color:mode==key?const Color(0xFFE8F2E8):Colors.white,borderRadius:BorderRadius.circular(12),
     child:InkWell(borderRadius:BorderRadius.circular(12),onTap:busy?null:()=>setState(()=>mode=key),child:Container(
       padding:const EdgeInsets.all(16),
       decoration:BoxDecoration(border:Border.all(color:mode==key?ErpStyle.brand:ErpStyle.line,width:mode==key?1.5:1),borderRadius:BorderRadius.circular(12)),
@@ -491,7 +491,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
     final item=items[index],charge=charges?[index];
     return Container(key:ObjectKey(item),padding:const EdgeInsets.symmetric(vertical:18),decoration:const BoxDecoration(border:Border(bottom:BorderSide(color:ErpStyle.line))),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Container(width:30,height:30,alignment:Alignment.center,decoration:BoxDecoration(color:const Color(0xFFF1F0F3),borderRadius:BorderRadius.circular(8)),child:Text('${index+1}',style:const TextStyle(fontWeight:FontWeight.w700))),
+        Container(width:30,height:30,alignment:Alignment.center,decoration:BoxDecoration(color:const Color(0xFFEFF4EF),borderRadius:BorderRadius.circular(8)),child:Text('${index+1}',style:const TextStyle(fontWeight:FontWeight.w700))),
         const SizedBox(width:12),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(item.line['description'].toString(),style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15)),
@@ -524,7 +524,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
         const SizedBox(height:8),Text(item.mode=='display'?'Progress is printed for information. The entered charge is billed.':'Cumulative completion value minus previously billed amount.',style:Theme.of(context).textTheme.bodySmall),
       ],
       const SizedBox(height:14),
-      Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:const Color(0xFFF5EAED),borderRadius:BorderRadius.circular(9)),child:Wrap(alignment:WrapAlignment.spaceBetween,spacing:16,runSpacing:8,children:[
+      Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:const Color(0xFFE8F2E8),borderRadius:BorderRadius.circular(9)),child:Wrap(alignment:WrapAlignment.spaceBetween,spacing:16,runSpacing:8,children:[
         info('CHARGE NOW',charge==null?'Check values':money(charge)),
         info('REMAINING AFTER THIS INVOICE',charge==null?'—':money(item.contract-item.prior-charge)),
       ])),
@@ -548,7 +548,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
       else...[
         totalLine('Current invoice net',net),totalLine('VAT (5%)',vat),totalLine('Remaining after invoice',contract-priorNet-net),
         const SizedBox(height:12),
-        Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFF5EAED),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFE8F2E8),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           const Text('TOTAL INCLUDING VAT',style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,color:ErpStyle.brand)),
           const SizedBox(height:8),Text(money(net+vat),key:const ValueKey('invoice-total'),style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900,color:ErpStyle.brand)),
           const SizedBox(height:8),Text(amountWords(net+vat),style:const TextStyle(fontSize:12,color:ErpStyle.muted)),
