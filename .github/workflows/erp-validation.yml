@@ -41,7 +41,6 @@ jobs:
       - name: Analyze
         run: flutter analyze
       - name: Test
-        if: always()
         run: flutter test
       - name: PDF design rendering and content acceptance
         run: |
@@ -49,7 +48,6 @@ jobs:
           ERP_PDF_DESIGN_FIXTURES="$RUNNER_TEMP/erp-pdf-design" flutter test test/document_design_test.dart
           python3 scripts/check_document_design_pdfs.py "$RUNNER_TEMP/erp-pdf-design"
       - name: Build web
-        if: always()
         run: flutter build web --release
       - name: Compile standalone synthetic demo and check isolation
         run: |
