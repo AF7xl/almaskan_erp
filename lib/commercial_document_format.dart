@@ -14,6 +14,18 @@ final documentPdfRed=PdfColor.fromHex('#C52527');
 String docField(Map row,String key)=>row[key]?.toString()??'';
 String docMoney(Object? value)=>quoteMoney((value as num?)?.toInt()??0);
 
+/// Customer-facing quotation reference only. Never use it as a database key.
+/// Invoice and tax invoice numbers must retain their unique issued identifiers.
+String quotationReference(Object? value)=>(value?.toString()??'').replaceFirst(RegExp(r'-R[1-9][0-9]*$'),'');
+String visibleQuotationNumber(Map row){
+  final number=docField(row,'quote_number');
+  if(number.isEmpty)return '';
+  final base=docField(row,'base_number');
+  if(base.isNotEmpty)return base;
+  if(row['revision']==0)return number;
+  return quotationReference(number);
+}
+
 /// Display-only short address for Sharjah-based issuers. Never overwrite
 /// company records, addresses of recipients, or statutory tax-document data.
 String commercialIssuerAddress(Map company,{bool statutory=false}){
@@ -56,7 +68,7 @@ class CommercialDocument{
   Map get project=>row['project_snapshot'] as Map? ?? {};
   List get lines=>row['lines'] as List? ?? [];
   String get title=>invoice?(row['kind']=='tax_invoice'?'Tax Invoice':'Invoice'):(row['kind']=='variation'?'Variation Quote':'Quote');
-  String get number=>docField(row,invoice?'invoice_number':'quote_number');
+  String get number=>invoice?docField(row,'invoice_number'):visibleQuotationNumber(row);
   String get date=>commercialDate(row['issued_at']??row['created_at']);
   bool get taxInvoice=>invoice&&row['kind']=='tax_invoice';
   bool get simpleTax=>taxInvoice&&row['billing_mode']=='tax_percent';
@@ -103,7 +115,7 @@ class CommercialDocument{
   List<(String,String)> get meta=>[
     (invoice?'Invoice Date':'Quote Date',date),
     if(invoice)...[
-      ('P.O. / QTN No.',[docField(project,'lpo_number'),docField(row,'quote_number')].where((s)=>s.isNotEmpty).join(' / ')),
+      ('P.O. / QTN No.',[docField(project,'lpo_number'),quotationReference(row['quote_number'])].where((s)=>s.isNotEmpty).join(' / ')),
       if(taxInvoice&&commercialDate(row['supply_date']).isNotEmpty&&commercialDate(row['supply_date'])!=date)
         ('Supply date',commercialDate(row['supply_date'])),
     ]else ('Kind Attn.',docField(row,'attention')),
@@ -304,9 +316,9 @@ Future<Map<String,dynamic>> quotationWithCurrentContactDetails(Map row) async{
   final current=await Supabase.instance.client.from('erp_company').select('legal_name,address,trn,phone,email').eq('id',id).single();
   return supplementQuotationProfile(row,current);
 }
-/// Resolve missing profile fields and the current logo for a quotation
-/// presentation copy only. Do not alter the stored quotation, its tax identity,
-/// or its original signature/stamp. A different issuer must never be substituted.
+/// Current company branding for quotation presentation copies only.
+/// The stable company ID (not the editable legal name or TRN) identifies the
+/// issuer. Never mutate stored quotation content, original assets or tax invoices.
 Map<String,dynamic> quotationPresentationProfile(Map row,Map current,Map currentAssets){
   final result=Map<String,dynamic>.from(row);
   final id=row['company_id'];
@@ -316,14 +328,9 @@ Map<String,dynamic> quotationPresentationProfile(Map row,Map current,Map current
   }
   final company=Map<String,dynamic>.from(row['company_snapshot'] as Map? ?? {});
   if(company['id']!=null&&company['id']!=id)throw StateError('Quotation company mismatch');
-  for(final key in ['legal_name','trn']){
-    final saved=docField(company,key).trim();
-    final latest=docField(current,key).trim();
-    if(saved.isNotEmpty&&latest.isNotEmpty&&saved!=latest)return result;
-  }
   var changed=false;
   for(final key in ['legal_name','address','trn','phone','email']){
-    if(docField(company,key).trim().isEmpty&&docField(current,key).trim().isNotEmpty){
+    if(docField(current,key).trim().isNotEmpty&&docField(company,key)!=docField(current,key)){
       company[key]=current[key];
       changed=true;
     }
@@ -487,7 +494,7 @@ Future<void> showCommercialPreview(BuildContext context,CommercialDocument doc,{
       final row=savedQuotation?await loadQuotationPresentationProfile(doc.row):await quotationWithCurrentContactDetails(doc.row);
       displayDoc=CommercialDocument(row,invoice:doc.invoice,design:doc.design);
       if(row['preview_branding_updated']==true){
-        profileNotice='Showing current company branding and missing profile details. Original saved quotation is unchanged.';
+        profileNotice='Showing current company branding. Original saved quotation is unchanged.';
       }else if(row['preview_profile_supplemented']==true){
         profileNotice='Missing contact details supplied from the current company profile. Original saved document is unchanged.';
       }
