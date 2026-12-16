@@ -99,7 +99,9 @@ class _PdfExportDialogState extends State<_PdfExportDialog>{
   }
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(
+    icon:Icon(Icons.file_download_outlined,color:Theme.of(context).colorScheme.primary),
     title:Text('Export ${widget.extension=='xlsx'?'Excel':widget.extension=='pdf'?'PDF':'file'}'),
+    scrollable:true,
     content:SizedBox(width:440,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       TextField(controller:name,enabled:!busy,autofocus:true,decoration:const InputDecoration(labelText:'File name'),onSubmitted:(_)=>save()),
       const SizedBox(height:12),
