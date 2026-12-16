@@ -9,7 +9,7 @@ void actionFeedback(BuildContext context,String message){
   }
 }
 Future<bool> deleteUnusedRecord(BuildContext context,{required String table,required int companyId,required String id,required String label,int? version}) async{
-  final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:Text('Delete $label?'),content:const Text('This record will be permanently removed. This action cannot be undone. Issued financial documents are protected.'),actions:[
+  final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(scrollable:true,icon:Icon(Icons.delete_outline,color:Theme.of(context).colorScheme.error),title:Text('Delete $label?'),content:const Text('This record will be permanently removed. This action cannot be undone. Issued financial documents are protected.'),actions:[
     TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),
     FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:()=>Navigator.pop(context,true),child:const Text('Delete permanently')),
   ]));
@@ -37,6 +37,7 @@ class _CancelExpenseDialogState extends State<CancelExpenseDialog>{
   void dispose(){controller.dispose();super.dispose();}
   @override
   Widget build(BuildContext context)=>AlertDialog(
+    icon:Icon(Icons.warning_amber_rounded,color:Theme.of(context).colorScheme.error),
     title:const Text('Cancel expense?'),
     content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       const Text('This removes the amount from active balances. The original entry, attachments and history remain available.'),
@@ -59,6 +60,7 @@ class _CancelQuoteDialogState extends State<CancelQuoteDialog>{
   void dispose(){reason.dispose();super.dispose();}
   @override
   Widget build(BuildContext context)=>AlertDialog(
+    icon:Icon(Icons.warning_amber_rounded,color:Theme.of(context).colorScheme.error),
     title:Text('Cancel ${widget.number}?'),
     content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Text('Cancel this quotation and all its saved revisions. It will disappear from active quotations and contract totals. Original documents remain in cancellation history. Delete unfinished revisions and cancel linked invoices first.'),
@@ -88,9 +90,10 @@ Future<void> retainRemovedRecord(int companyId,String entity,String id) async{
 }
 Future<bool> removeFromRegister(BuildContext context,{required int companyId,required String entity,required String id,required String label}) async{
   final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
+    scrollable:true,icon:Icon(Icons.inventory_2_outlined,color:Theme.of(context).colorScheme.error),
     title:Text('Remove $label from active register?'),
     content:const Text('This cannot be undone from the app. The record and linked files will remain in Removed records for accounting history. Existing balances and payment obligations will not change. Use financial cancellation if the amount itself is incorrect.'),
-    actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:()=>Navigator.pop(context,true),child:const Text('Remove from register'))],
+    actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error),onPressed:()=>Navigator.pop(context,true),child:const Text('Remove permanently from register'))],
   ));
   if(ok!=true||!context.mounted)return false;
   try{
