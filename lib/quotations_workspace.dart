@@ -105,7 +105,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     if(busy)return;
     setState(()=>busy=true);
     try{
-      final confirmed=await showDialog<bool>(context:context,builder:(_)=>UnapproveQuoteDialog(number:row['quote_number'].toString()));
+      final confirmed=await showDialog<bool>(context:context,builder:(_)=>UnapproveQuoteDialog(number:visibleQuotationNumber(row)));
       if(confirmed!=true||!mounted)return;
       await client.from('erp_quote_unapprovals').insert({'company_id':widget.companyId,'quote_id':row['id'],'expected_version':row['version']}).select('id').single();
       if(!mounted)return;
@@ -163,7 +163,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     if(busy)return;
     setState(()=>busy=true);
     try{
-      final reason=await showDialog<String>(context:context,builder:(_)=>CancelQuoteDialog(number:row['quote_number'].toString()));
+      final reason=await showDialog<String>(context:context,builder:(_)=>CancelQuoteDialog(number:visibleQuotationNumber(row)));
       if(reason==null||!mounted)return;
       await client.from('erp_quote_cancellations').insert({'company_id':widget.companyId,'family_id':row['family_id'],'quote_id':row['id'],'reason':reason}).select('family_id').single();
       if(!mounted)return;
@@ -269,7 +269,7 @@ class QuotationCardHeading extends StatelessWidget{
       'issued'=>const Color(0xFF315D91),_=>ErpStyle.muted,
     };
     return Wrap(spacing:14,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-      Text(row['quote_number']?.toString()??'Draft',style:Theme.of(context).textTheme.titleMedium),
+      Text(visibleQuotationNumber(row).isEmpty?'Draft':visibleQuotationNumber(row),style:Theme.of(context).textTheme.titleMedium),
       Text('AED ${quoteMoney((row['total_fils'] as num).toInt())}',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:ErpStyle.brand)),
       Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),decoration:BoxDecoration(color:color.withValues(alpha:.10),borderRadius:BorderRadius.circular(8)),child:Text(status,style:TextStyle(color:color,fontSize:12,fontWeight:FontWeight.w700))),
     ]);
@@ -430,7 +430,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   );
   Widget section(String heading,String detail,Widget child)=>EditorPanel(title:heading,description:detail,child:child);
   Widget details()=>section('Document details','Set the subject and customer-facing introduction.',Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    if(widget.revise)const Padding(padding:EdgeInsets.only(bottom:16),child:Text('The original version is retained. A revision number is assigned when the new version is saved.')),
+    if(widget.revise)const Padding(padding:EdgeInsets.only(bottom:16),child:Text('The original version is retained. The quotation number stays the same; the revision is tracked separately.')),
     if(widget.projectLabel.isNotEmpty||widget.customerLabel.isNotEmpty)...[
       Wrap(spacing:24,runSpacing:12,children:[
         if(widget.projectLabel.isNotEmpty)info('PROJECT',widget.projectLabel),
