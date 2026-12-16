@@ -33,7 +33,7 @@ class _OperationsPageState extends State<OperationsPage> {
 
   Future<void> change(Map company, String action) async {
     if (busy) return;
-    final reference = TextEditingController();
+    String reference = '';
     String reason = action == 'start_trial' ? 'approved_trial' :
       action == 'release_hold' ? 'review_resolved' : 'payment_mismatch';
     final result = await showDialog<(String,String)>(context: context,
@@ -66,19 +66,18 @@ class _OperationsPageState extends State<OperationsPage> {
                   ], onChanged: (value) { if (value != null) setDialogState(() => reason = value); }),
               ],
               const SizedBox(height: 12),
-              TextField(controller:reference,maxLength:150,
+              TextField(onChanged:(value)=>reference=value,maxLength:150,
                 decoration:const InputDecoration(labelText:'Approval or case reference',
                   helperText:'No passwords, card details or personal information.')),
             ])),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context),child:const Text('Cancel')),
             FilledButton(onPressed: () {
-              final text=reference.text.trim();
+              final text=reference.trim();
               if (text.isNotEmpty) Navigator.pop(context,(reason,text));
             },child:const Text('Confirm')),
           ]);
       }));
-    reference.dispose();
     if (result == null || !mounted) return;
     setState(() { busy = true; notice = null; });
     try {
@@ -157,7 +156,7 @@ class _OperationsPageState extends State<OperationsPage> {
             ]))),
           if ((summary['total_companies'] as num? ?? 0)>all.length)
             const Text('Showing the first 100 companies.'),
-        ])))),
+        ]))),
     );
   }
 }
