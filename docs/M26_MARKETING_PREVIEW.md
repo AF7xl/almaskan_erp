@@ -28,3 +28,32 @@ licence, business account, verification, security and hosted acceptance.
 M25 packaging correction: known generated CanvasKit source maps and
 Flutter local build stamp are stripped; arbitrary source maps and secret
 files remain refused. New CI must pass before release.
+
+## Registration candidate and acceptance
+
+scripts/m26_registration_candidate.sql is disposable-only; it is not
+a hosted migration. Gate defaults false. Verified Auth session submits
+one immutable request per applicant, no company or access on submission.
+MFA allowlisted operator reviews up to 100 pending applications. Approval
+atomically provisions the tenant using M21; rejection creates no tenant.
+Both record actor, timestamp, reference and decision. Exact replay is
+non-destructive. Approval does not grant subscription entitlement;
+separate explicit M23 trial command is required. No manual billing.
+
+ERP_COMMERCIAL_REGISTRATION is false by default and forbidden on internal
+and demo targets. Signup uses Auth email confirmation; no sign-in session
+on signup is accepted. Applicant status, operator queue and review
+screens are wired only in explicit isolated builds. Browser verification,
+confirmed email delivery, rate limits/CAPTCHA, signup restrictions,
+retention/privacy notice, legal ownership, separate commercial project
+and actual operator enrollment are launch gates. Do not enable public
+Auth signup in the current internal project. An applicant's verified
+email is visible only to the MFA operator during request review.
+The public demo is still intentionally offline; its trial and login
+buttons must link only to a separately approved hosted customer origin
+when configured. No hosting or account creation performed here.
+
+CI scripts/m26_registration_http_test.py exercises disabled gate,
+duplicate requests, signed session isolation, real TOTP review, replay,
+unsubscribed access denial, separate trial, rejection. Check actual
+results before promotion. UI tests cover password mismatch and pending.
