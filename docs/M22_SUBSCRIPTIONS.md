@@ -61,8 +61,7 @@ failure, cancellation and refund/dispute notifications require review.
 The test secret-key prefix and provider response mode checks reject live mode.
 Run only with a dedicated synthetic test customer and price; do not reuse
 customer details or production credentials. The SDK and fixture tests
-passed in run 49591344828 and 49591658822. Actual Stripe network operations
-remain untested because no dedicated test account is configured.
+passed in run 49591344828 and 49591658822. The dedicated Stripe sandbox is now connected. Provider-side API payment, cancellation scheduling and full refund have been verified; the local SDK harness has not yet been connected to that account.
 
 ## Automatic Stripe-to-ERP bridge (local sandbox only)
 
@@ -83,8 +82,7 @@ bridge can replay the inbox after a failure. The SQL is deliberately outside
 supabase/migrations and must never be applied to a hosted/customer database.
 No live credentials or actual payment data may be placed in Git or chat.
 The signed fixture-to-ERP regression is wired into disposable database CI;
-check run 49592874527 for its result. Provider API responses are mocked in
-this test, not evidence of a real Stripe network transaction.
+run 49592874527 passed, including atomic activation and duplicate rejection. Provider API responses are mocked in this test, not evidence of a real Stripe network transaction.
 
 No customer-facing hosted Checkout or production webhook worker is enabled.
 Production integration still requires a separate reviewed implementation:
@@ -96,6 +94,30 @@ automatically reverse a recorded entitlement; use the audited billing
 hold process with independently verified evidence. Never release a hold
 merely because an old success event arrives. Do not activate live billing
 until commercial and security gates are accepted.
+
+## Connected Stripe sandbox acceptance (2026-12-16)
+
+- Verified one active AED 399 monthly price with inclusive tax behavior.
+  VAT collection remains off pending actual registration.
+- Created a synthetic test-clock customer with no email and a Stripe
+  test PaymentMethod. Subscription creation via API produced an active
+  subscription, a paid invoice for 39900 fils and a succeeded PaymentIntent.
+- Scheduled cancellation at the paid period end and verified the returned
+  cancellation flag. Full sandbox refund of 39900 fils returned succeeded
+  and was retrieved again. No live funds, real customer or hosted ERP posting.
+- Legacy card-token creation was rejected by the current API; the test used
+  PaymentMethod instead. The current connected API exposes subscription
+  identity under invoice.parent.subscription_details, line price under
+  pricing.price_details, line proration under parent.subscription_item_details,
+  and payment identity via Invoice Payments. The pinned Acacia local adapter
+  expects older fields. Do not treat the provider API smoke test as proof
+  that a live webhook works with that adapter; reconcile/upgrade the version
+  contract and verify actual signed provider deliveries before launch.
+- Test clock advance is not exposed by the currently connected Stripe
+  operations (search attempted). Actual automatic renewal and completed
+  cancellation at clock advancement remain unverified. Local renewal and
+  expiry regression already passed. Hosted Checkout completion and actual
+  webhook-to-ERP integration are still pending.
 
 ## Release
 Require complete CI and hosted acceptance, licensed business and owner
