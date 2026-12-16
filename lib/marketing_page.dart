@@ -79,7 +79,7 @@ class _MarketingPageState extends State<MarketingPage>{
     ]);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(children:[
-        if(wide)...[const InfitWordmark(size:25),const Spacer(),links,const SizedBox(width:20)]
+        if(wide)...[const SizedBox(width:220,child:InfitWordmark(size:25)),Expanded(child:Align(alignment:Alignment.center,child:links)),const SizedBox(width:12)]
         else Expanded(child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,child:InfitWordmark(size:c.maxWidth<380?21:25)))),
         TextButton(onPressed:widget.onLogin,child:const Text('Log in')),
         if(wide)cta('Start free trial',widget.onTrial),
