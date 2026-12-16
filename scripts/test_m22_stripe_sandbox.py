@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import stripe
 from m22_stripe_sandbox import (test_key as require_test_key,verify_event,
-    invoice_evidence,store_event,checkout,handle_event,refund_test)
+    invoice_evidence,invoice_intent_id,store_event,checkout,handle_event,refund_test)
 
 class SandboxTests(unittest.TestCase):
     def setUp(self):
@@ -32,6 +32,42 @@ class SandboxTests(unittest.TestCase):
     def header(self,body,timestamp):
         sig=hmac.new(self.secret.encode(),str(timestamp).encode()+b"."+body,hashlib.sha256).hexdigest()
         return f"t={timestamp},v1={sig}"
+
+    def test_current_invoice_and_payment_contract(self):
+        modern=copy.deepcopy(self.invoice)
+        modern.pop("subscription")
+        modern.pop("payment_intent")
+        modern.pop("paid_out_of_band")
+        modern["parent"]={"type":"subscription_details","subscription_details":{"subscription":"sub_fixture"}}
+        line=modern["lines"]["data"][0]
+        line.pop("price")
+        line.pop("proration")
+        line.update({"invoice":"in_fixture","livemode":False,"currency":"aed",
+            "pricing":{"type":"price_details","price_details":{"price":"price_fixture"}},
+            "parent":{"type":"subscription_item_details","subscription_item_details":{
+                "subscription":"sub_fixture","proration":False}}})
+        payment={"object":"invoice_payment","livemode":False,"invoice":"in_fixture",
+            "status":"paid","currency":"aed","amount_paid":39900,
+            "payment":{"type":"payment_intent","payment_intent":"pi_fixture"}}
+        api=SimpleNamespace(InvoicePayment=SimpleNamespace(list=Mock(
+            return_value={"data":[payment],"has_more":False})))
+        self.assertEqual(invoice_evidence(modern,"cus_fixture","sub_fixture","price_fixture")["invoice"],"in_fixture")
+        self.assertEqual(invoice_intent_id(api,modern),"pi_fixture")
+        modern["subscription"]="sub_wrong"
+        with self.assertRaises(ValueError):
+            invoice_evidence(modern,"cus_fixture","sub_fixture","price_fixture")
+        modern.pop("subscription")
+        payment["invoice"]="in_other"
+        with self.assertRaises(ValueError):
+            invoice_intent_id(api,modern)
+        payment["invoice"]="in_fixture"
+        payment["payment"]["type"]="payment_record"
+        with self.assertRaises(ValueError):
+            invoice_intent_id(api,modern)
+        payment["payment"]["type"]="payment_intent"
+        api.InvoicePayment.list.return_value["has_more"]=True
+        with self.assertRaises(ValueError):
+            invoice_intent_id(api,modern)
 
     def test_real_sdk_signature_and_mode(self):
         body=json.dumps(self.event).encode()
