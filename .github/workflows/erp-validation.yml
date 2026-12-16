@@ -15,7 +15,7 @@ jobs:
         with:
           persist-credentials: false
       - name: M25 hosting package contract tests
-        run: python3 -m unittest discover -s scripts -p test_m25_prepare_web_release.py
+        run: python3 -m unittest discover -s scripts -p 'test_m25_*.py'
       - name: M24 sanitized maintenance triage tests
         run: python3 -m unittest discover -s scripts -p test_m24_ci_triage.py
       - name: M22 subscription payment evidence contracts
