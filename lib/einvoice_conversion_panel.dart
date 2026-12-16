@@ -41,9 +41,9 @@ const _messages={
   'invalid_history':'Invoice history could not be verified.',
   'access_denied':'Company access denied.',
   'document_date_or_number':'Review invoice number and dates.',
-  'seller_identity_details':'Review saved seller name, address and VAT registration.',
+  'seller_identity_details':'The issued invoice is missing seller name, address or valid VAT registration. Compare with the current company profile below.',
   'seller_structured_address':'Complete the company structured address.',
-  'seller_tin_review':'Company TIN differs from ordinary VAT registration; review.',
+  'seller_tin_review':'Entered company TIN does not match the TIN suggested by the issued invoice TRN. Check the official registration details.',
   'buyer_identity_details':'Review saved customer name, address and VAT registration.',
   'buyer_snapshot_review':'Current customer details differ from the issued invoice, or the buyer is not a company.',
   'buyer_tin_review':'Customer TIN needs separate identity review.',
@@ -194,6 +194,34 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>result={'status':'unavailable'});
     }finally{if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>busy=false);}
   }
+  Widget partyDetails(String label,Map party){
+    String value(String key)=>party[key]?.toString().trim()??'';
+    String shown(String key)=>value(key).isEmpty?'Not recorded':value(key);
+    final currentKeys=['current_name','current_address','current_trn'];
+    final hasCurrent=currentKeys.any((key)=>value(key).isNotEmpty);
+    final differs=hasCurrent&&(value('name')!=value('current_name')||value('address')!=value('current_address')||value('trn')!=value('current_trn'));
+    final structured=['street','city','emirate'].map(value).where((v)=>v.isNotEmpty).join(', ');
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text(label,style:const TextStyle(fontWeight:FontWeight.bold)),
+      const SizedBox(height:4),
+      Text('Issued name: ${shown('name')}'),
+      Text('Issued address: ${shown('address')}'),
+      Text('Issued TRN: ${shown('trn')}'),
+      if(differs)...[
+        const SizedBox(height:4),
+        const Text('Current profile differs from issued invoice',style:TextStyle(fontWeight:FontWeight.w600,color:Color(0xFF996000))),
+        Text('Current name: ${shown('current_name')}'),
+        Text('Current address: ${shown('current_address')}'),
+        Text('Current TRN: ${shown('current_trn')}'),
+      ],
+      Text('Entered TIN: ${shown('tin')}'),
+      if(value('tin').isNotEmpty)Text('Electronic address: 0235:${value('tin')} (not verified)'),
+      if(value('suggested_tin').isNotEmpty&&value('tin')!=value('suggested_tin'))Text('Suggested TIN from issued TRN: ${value('suggested_tin')} (not verified)'),
+      Text('Current structured address: ${structured.isEmpty?'Not recorded':structured}'),
+      if(value('licence_number').isNotEmpty)Text('Trade licence: ${value('licence_number')}'),
+      if(value('licence_authority').isNotEmpty)Text('Licensing authority: ${value('licence_authority')}'),
+    ]);
+  }
   Widget guidedPreparation(Map<String,dynamic> data){
     final buyer=data['buyer_details'];
     final seller=data['seller_details'];
@@ -206,25 +234,19 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       const Divider(height:28),
       const Text('1. Confirm business details',style:TextStyle(fontWeight:FontWeight.bold)),
       const SizedBox(height:8),
-      if(seller is Map)...[
-        Text('Seller: ${seller['name']??''}'),
-        Text('Seller TRN: ${seller['trn']??''}'),
-      ],
+      if(seller is Map)partyDetails('Seller',seller),
       if(buyer is Map)...[
-        const SizedBox(height:8),
-        Text('Customer: ${buyer['name']??''}',style:const TextStyle(fontWeight:FontWeight.bold)),
-        Text('Saved address: ${buyer['address']??''}'),
-        Text('TRN: ${buyer['trn']??''}'),
-        if(buyer['suggested_tin']!=null)Text('Suggested TIN: ${buyer['suggested_tin']} (not verified)'),
-        if((buyer['street']?.toString()??'').isNotEmpty)Text('Current structured address: ${buyer['street']}, ${buyer['city']}, ${buyer['emirate']}'),
+        const SizedBox(height:12),
+        partyDetails('Customer',buyer),
       ],
       if(partyCodes.isNotEmpty)...[
         const SizedBox(height:8),
         const Text('Details requiring attention',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
         for(final code in partyCodes)Text('• ${_message(code)}'),
-        const Text('Complete the missing details in Settings or the customer profile. Issued invoices remain unchanged.'),
+        const Text('Update missing profile details in Settings or the customer profile, then refresh. If the issued invoice itself has incorrect identity details, use the controlled correction workflow. Issued invoices remain unchanged.'),
       ],
       if(!widget.simple)CheckboxListTile(contentPadding:EdgeInsets.zero,value:detailsConfirmed,onChanged:busy?null:(v)=>change(()=>detailsConfirmed=v==true),title:const Text('I reviewed the saved business details and ordinary UAE VAT registration.'),controlAffinity:ListTileControlAffinity.leading),
+      Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(key:const ValueKey('refresh-party-details'),onPressed:busy?null:prepare,icon:const Icon(Icons.refresh),label:const Text('Refresh business details'))),
       const Divider(height:24),
       const Text('2. Confirm billing and payment',style:TextStyle(fontWeight:FontWeight.bold)),
       const SizedBox(height:8),
