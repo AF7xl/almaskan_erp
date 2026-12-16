@@ -71,6 +71,17 @@ try:
             print("Authenticator setup key:",setup_secret)
             print("Add this local test key to your authenticator, then use its six-digit code.")
             print("Keep the test credentials private; never use this key for production.")
+            # Provide a second synthetic applicant to exercise the review queue.
+            applicant_email="erp-applicant-"+uuid.uuid4().hex[:12]+"@example.com"
+            applicant_password=secrets.token_urlsafe(24)
+            call("/auth/v1/admin/users",secret,{"email":applicant_email,"password":applicant_password,"email_confirm":True})
+            applicant_token=call("/auth/v1/token?grant_type=password",public,{"email":applicant_email,"password":applicant_password})["access_token"]
+            assert call("/rest/v1/rpc/erp_request_registration",public,{"p_legal":"Synthetic pending company "+uuid.uuid4().hex[:6],"p_short":"Pending trial","p_name":"Synthetic applicant"},applicant_token)["state"]=="pending"
+            assert call("/rest/v1/erp_company?select=id",public,None,applicant_token,"GET")==[]
+            print("LOCAL PENDING APPLICANT LOGIN")
+            print("Email:",applicant_email)
+            print("Password:",applicant_password)
+            print("Approve the pending company and start its trial before testing this applicant in the ERP.")
         sys.exit(0)
     company=sql("""begin;
 select erp_private.provision_erp_tenant(:'request'::uuid,:'owner'::uuid,'Synthetic rehearsal company','Trial company','Synthetic owner') as company \\gset
