@@ -89,3 +89,20 @@ status and sign-out. Test a narrow browser as well. Extended signed
 new-tenant business journey is wired into CI; check actual results.
 Hosted email, browser end-to-end acceptance, production subscription
 webhook, real backup/restore and operational security remain launch gates.
+
+## Three local browser previews
+
+Run scripts/start_preview.ps1 -View website, -View admin, or -View erp
+from separate PowerShell terminals. Website uses port 3001 (offline demo),
+operator port 3002 and real ERP port 3003 (both local Supabase port 54321).
+Start the authenticated views sequentially; do not start two Supabase
+setup operations at once. The local admin launcher provisions a separate
+MFA operator and prints a test authenticator key, plus a pending synthetic
+applicant. Add the test key to an authenticator and enter its current code.
+Approve the pending applicant and start the trial, then sign into ERP with
+that applicant, or use the separately provisioned active trial account.
+No actual email verification: local signup stays disabled, identities are
+confirmed through the local test harness. Public website login/trial remain
+prelaunch placeholders. Hosted sign-up, SMTP and links are not accepted.
+No reset, linked DB or hosted changes. Scripts require local dependencies;
+Windows launcher is not manually executed in CI. Verify CI for provisioner.
