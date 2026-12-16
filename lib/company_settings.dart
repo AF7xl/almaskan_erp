@@ -126,7 +126,7 @@ class _CompanySettingsState extends State<CompanySettings> {
       setState((){failed=false;message=defaultsOnly?'Document defaults saved.':'Company details saved.';if(defaultsOnly)servicesRefresh++;});
       actionFeedback(context,defaultsOnly?'Document defaults saved successfully.':'Company details saved successfully.');
     }catch(_){
-      if(mounted)setState((){failed=true;message='Company profile save not confirmed. Reload if another user changed these details; check the values and permissions.';});
+      if(mounted)setState((){failed=true;message='We couldn’t confirm your changes. Refresh your company details, check the information and try again.';});
     }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> saveNumber(String kind) async {
@@ -257,7 +257,7 @@ class _CompanySettingsState extends State<CompanySettings> {
     ))))),
     const SizedBox(height:20),
     if(sequenceLoading)const LinearProgressIndicator()
-    else if(sequenceError!=null)Column(children:[Text(sequenceError!),OutlinedButton(onPressed:loadSequences,child:const Text('Retry numbering'))])
+    else if(sequenceError!=null)Column(children:[Text(sequenceError!),OutlinedButton(onPressed:loadSequences,child:const Text('Reload numbering'))])
     else LayoutBuilder(builder:(context,c){
       final columns=c.maxWidth>=640?2:1;
       return Wrap(spacing:16,runSpacing:16,children:[
