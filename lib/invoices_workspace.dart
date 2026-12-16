@@ -128,7 +128,7 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
         final choice=await showDialog<String>(context:context,builder:(context)=>SimpleDialog(
           title:Text(widget.kind=='tax_invoice'?'New tax invoice':'Create invoice'),
           children:[
-            for(final q in candidates)SimpleDialogOption(onPressed:()=>Navigator.pop(context,q['id'].toString()),child:ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.description_outlined),title:Text(q['quote_number'].toString()),subtitle:Text('Approved value AED ${quoteMoney(_fils(q['net_fils']))}'))),
+            for(final q in candidates)SimpleDialogOption(onPressed:()=>Navigator.pop(context,q['id'].toString()),child:ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.description_outlined),title:Text(visibleQuotationNumber(q)),subtitle:Text('Approved value AED ${quoteMoney(_fils(q['net_fils']))}'))),
             const Divider(),
             SimpleDialogOption(onPressed:()=>Navigator.pop(context,'manual'),child:ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.add),title:Text(widget.kind=='tax_invoice'?'Enter taxable amount manually':'Create invoice from scratch'),subtitle:const Text('For unquoted work only. Not a second claim for already billed work.'))),
           ],
@@ -272,7 +272,7 @@ class InvoiceCardMetadata extends StatelessWidget{
   Widget build(BuildContext context){
     final saved=row['issued_at']!=null;
     final date=docDate(row['issued_at']??row['created_at']);
-    final reference=row['quote_number']?.toString()??'';
+    final reference=quotationReference(row['quote_number']);
     final billing=switch(row['billing_mode']){
       'full'=>'Full remaining value',
       'installment'=>'${row['installment_percent']}% installment',
@@ -441,7 +441,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
   String money(int value)=>'AED ${quoteMoney(value)}';
   Widget details()=>EditorPanel(title:'Invoice details',description:'Billing is linked to the approved quotation or variation.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Wrap(spacing:24,runSpacing:16,children:[
-      info('QUOTATION',widget.quote['quote_number'].toString()),
+      info('QUOTATION',visibleQuotationNumber(widget.quote)),
       if(widget.projectLabel.isNotEmpty)info('PROJECT',widget.projectLabel),
       if(widget.customerLabel.isNotEmpty)info('CUSTOMER',widget.customerLabel),
     ]),
@@ -584,7 +584,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
     canPop:false,onPopInvokedWithResult:(didPop,result){if(!didPop)cancel();},
     child:DocumentEditorShell(
       title:'${widget.draft==null?'New':'Edit'} ${invoiceLabel(widget.kind).toLowerCase()}',
-      subtitle:'Quotation ${widget.quote['quote_number']}',
+      subtitle:'Quotation ${visibleQuotationNumber(widget.quote)}',
       busy:busy,dirty:dirty,onCancel:cancel,onReview:review,onSave:save,saveLabel:'Save',idleLabel:'Not saved',error:error,
       main:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         details(),const SizedBox(height:20),methods(),const SizedBox(height:20),lineItems(),const SizedBox(height:20),
@@ -753,7 +753,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   }
   Widget field(TextEditingController c,String label,{bool numeric=false,Key? key})=>TextField(key:key,controller:c,enabled:!busy,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState(()=>error=null));
   Widget info(String label,String value)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(label,style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:6),Text(value,style:const TextStyle(fontWeight:FontWeight.w700))]);
-  Widget details()=>EditorPanel(title:tax?'Tax invoice details':'Invoice details',description:linked?'Quotation ${widget.quote!['quote_number']} · ${widget.projectLabel}':widget.projectLabel,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+  Widget details()=>EditorPanel(title:tax?'Tax invoice details':'Invoice details',description:linked?'Quotation ${visibleQuotationNumber(widget.quote!)} · ${widget.projectLabel}':widget.projectLabel,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     if(widget.customerLabel.isNotEmpty)Text(widget.customerLabel),
     const SizedBox(height:12),DocumentWordingField(fieldKey:const ValueKey('simple-invoice-subject'),controller:subject,suggestions:wordingOptions([if(!tax)widget.defaultSubject,...widget.subjectSuggestions]),label:tax?'Billing description (e.g. Advance Amount)':'Subject',enabled:!busy,onChanged:()=>setState(()=>error=null)),
     const SizedBox(height:12),Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:()async{
