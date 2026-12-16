@@ -33,8 +33,16 @@ server-side MFA verification, never a secret/service-role key.
 
 ## Release gates
 
-Candidate is not a hosted migration. Require disposable integration and
-app CI success before deployment; verify grants and security advisor.
+Deployed canonical migration 20261216073107_m23_mfa_operator_console.
+Disposable integration run 49743917236 passed the real MFA, isolation,
+trial/hold replay and audit checks. Full application run 49743922833
+passed analysis, widget tests, PDF, web, Windows and isolated demo builds.
+Hosted verification: two RLS-protected private tables, no authenticated
+read grant on operator allowlist, no anonymous overview or command execute,
+no-session overview denied; operators=0, commands=0, managed=0, paid=0,
+existing companies=2, existing ERP members=1. Security advisor has only
+expected no-policy informational entries and the known leaked-password
+protection warning (paid-plan feature). No operator access enrolled.
 No operator is automatically enrolled. Founder must use a separate
 confirmed Auth identity, enroll verified MFA and complete hosted recovery
 acceptance; a trusted operator grants the allowlist entry independently.
