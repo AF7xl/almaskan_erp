@@ -70,9 +70,17 @@ export function guideErpInvoice(row,context,options=null){
   const preview=buildErpInvoicePreview(row,context);
   if(preview.status!=="prepared_locally")return preview;
   const buyer=row.customer_snapshot??{},seller=row.company_snapshot??{},p=context.buyerProfile??{};
+  const s=context.sellerProfile??{},cs=context.currentSeller??{},cb=context.currentBuyer??{};
+  const party=(saved,current,profile,nameKey)=>({
+    name:saved[nameKey]??"",address:saved.address??"",trn:saved.trn??"",
+    current_name:current[nameKey]??"",current_address:current.address??"",current_trn:current.trn??"",
+    tin:profile.tin??"",suggested_tin:suggestTin(saved.trn),
+    street:profile.street??"",city:profile.city??"",emirate:profile.emirate??"",
+    licence_number:profile.licence_number??"",licence_authority:profile.licence_authority??""
+  });
   const candidates=(context.manualCandidates??[]).filter(x=>eligiblePrior(row,x));
   const linked=!!row.quote_id;
-  const guide={...preview,guide_version:1,history_mode:linked?"linked":"manual",history_candidates_complete:context.manualCandidatesComplete===true,prior_candidates:linked?[]:candidates.map(x=>({id:x.id,invoice_number:x.invoice_number,issue_date:date(x.issued_at),net_fils:x.net_fils})),buyer_details:{name:buyer.name??"",address:buyer.address??"",trn:buyer.trn??"",suggested_tin:suggestTin(buyer.trn),street:p.street??"",city:p.city??"",emirate:p.emirate??""},seller_details:{name:seller.legal_name??"",trn:seller.trn??""}};
+  const guide={...preview,guide_version:1,history_mode:linked?"linked":"manual",history_candidates_complete:context.manualCandidatesComplete===true,prior_candidates:linked?[]:candidates.map(x=>({id:x.id,invoice_number:x.invoice_number,issue_date:date(x.issued_at),net_fils:x.net_fils})),buyer_details:party(buyer,cb,p,"name"),seller_details:party(seller,cs,s,"legal_name")};
   if(options===null)return guide;
   const fail=(reason,remaining=[])=>({...guide,draft_status:"blocked",draft_reason:reason,draft_requirements:remaining});
   if(!options||typeof options!=="object"||Array.isArray(options)||!calendar(options.due_date)||!calendar(preview.issue_date)||options.due_date<preview.issue_date)return fail("invalid_due_date");
