@@ -71,11 +71,30 @@ class AlMaskanApp extends StatelessWidget {
       theme: buildErpTheme(),
       home: demo ? const Workspace() : const AuthGate(),
       builder: (testMode || staging) ? (context, child) => Column(children: [
-        Container(color: const Color(0xFF102D27), width: double.infinity,
-          padding: const EdgeInsets.all(6), child: Text(staging ? 'STAGING — synthetic data only' : 'LOCAL TEST DATABASE — synthetic data only',
-            textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+        TestEnvironmentNotice(staging:staging),
         Expanded(child: child ?? const SizedBox.shrink()),
       ]) : null,
     );
   }
+}
+
+/// Always distinguish non-production data, without inheriting the fallback
+/// debug text style above the Navigator's Material surfaces.
+class TestEnvironmentNotice extends StatelessWidget {
+  const TestEnvironmentNotice({super.key,required this.staging});
+  final bool staging;
+  @override
+  Widget build(BuildContext context)=>Material(
+    color:ErpStyle.sidebar,
+    child:SafeArea(bottom:false,child:SizedBox(width:double.infinity,
+      child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),
+        child:Text(staging?'Staging · Test data only':'Test mode · Test data only',
+          textAlign:TextAlign.center,
+          style:const TextStyle(fontFamily:'PlusJakartaSans',fontSize:11,
+            height:1.4,color:Colors.white,fontWeight:FontWeight.w500,
+            decoration:TextDecoration.none),
+        ),
+      ),
+    )),
+  );
 }
