@@ -12,16 +12,17 @@ Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote) as
   final layouts=await loadQuotationLayouts(quote);
   final presentation=await loadQuotationPresentationProfile(quote);
   if(!context.mounted)return;
-  final number=quote['quote_number'] as String;
+  final originalNumber=quote['quote_number'] as String;
+  final number=visibleQuotationNumber(quote);
   Future<Uint8List> render(DocumentDesign design,Map<String,dynamic> row) async{
     final assets=await withIssuedLetterhead(await DocumentAssets.fromSnapshot(row['company_snapshot'] as Map? ?? {}),design,quote['company_id'] as int);
     return buildQuotationPdf(row,assets:assets,design:design);
   }
-  final changed=layouts.changed||presentation['preview_branding_updated']==true;
+  final changed=layouts.changed||presentation['preview_branding_updated']==true||number!=originalNumber;
   if(changed){
     final updated=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Export quotation'),
-      content:const Text('Your quotation design or company branding has changed. Export with your current design or download the original layout. The saved quotation and its amounts will not change.'),
+      content:const Text('Export with the current company branding, design and quotation number, or download the original archived layout. The saved quotation and its amounts will not change.'),
       actions:[
         TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),
         OutlinedButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Original layout')),
@@ -38,7 +39,7 @@ Future<void> saveQuotationPdf(BuildContext context,Map<String,dynamic> quote) as
       return;
     }
   }
-  await exportArchivedPdf(context,quote,'quote',number,()=>render(layouts.originalLayout,quote),allowUpdatedLayout:layouts.original==null&&!changed);
+  await exportArchivedPdf(context,quote,'quote',originalNumber,()=>render(layouts.originalLayout,quote),allowUpdatedLayout:layouts.original==null&&!changed);
 }
 
 Future<Uint8List> buildQuotationPdf(Map<String,dynamic> row,{DocumentAssets assets=const DocumentAssets(),DocumentDesign design=DocumentDesign.classic}) async{
