@@ -64,3 +64,23 @@ test("fully credited earlier normal invoice does not consume the quotation balan
   }
   assert.equal(guideErpInvoice({...next,_einvoice_removed:true},context,selected).status,"blocked");
 });
+
+test("preview exposes current seller and buyer profiles without rewriting issued identity or relaxing validation",()=>{
+  const changed={...ctx,currentSeller:{...seller,legal_name:"Updated company",address:"Updated street",trn:"199000000300003"},sellerProfile:{...ctx.sellerProfile,tin:"1234567897",licence_number:"TEST-TL",licence_authority:"Dubai"}};
+  const d=guideErpInvoice(c,changed);
+  assert.equal(d.seller_details.name,seller.legal_name);
+  assert.equal(d.seller_details.address,seller.address);
+  assert.equal(d.seller_details.current_name,"Updated company");
+  assert.equal(d.seller_details.current_address,"Updated street");
+  assert.equal(d.seller_details.tin,"1234567897");
+  assert.equal(d.seller_details.suggested_tin,"1990000001");
+  assert.equal(d.seller_details.licence_number,"TEST-TL");
+  assert.equal(d.buyer_details.tin,p.tin);
+  assert.equal(d.buyer_details.current_address,buyer.address);
+  assert.ok(d.blockers.includes("seller_tin_review"));
+  assert.equal(guideErpInvoice(c,changed,options).draft_status,"blocked");
+  const missing={...c,company_snapshot:{...seller,address:""}};
+  assert.ok(guideErpInvoice(missing,changed).blockers.includes("seller_identity_details"));
+  assert.equal(missing.company_snapshot.address,"");
+  assert.equal(d.send_enabled,false);
+});
