@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 AMOUNT=39900
-API_VERSION="2024-10-28.acacia"
+API_VERSION="2026-11-18.endive"
 MAX_BODY=256*1024
 REVIEW_TYPES={"invoice.payment_failed","invoice.voided","customer.subscription.deleted",
               "customer.subscription.updated","charge.refunded","charge.dispute.created"}
@@ -30,7 +30,7 @@ def request_key(value):
     return str(uuid.UUID(value))
 
 def test_key(key):
-    if not isinstance(key,str) or not key.startswith("sk_test_"):
+    if not isinstance(key,str) or not key.startswith(("sk_test_","rk_test_")):
         raise ValueError("A dedicated Stripe test secret key is required")
     return key
 
@@ -54,14 +54,42 @@ def check_customer(customer,expected):
     if customer.get("id")!=expected or customer.get("livemode") is not False or customer.get("deleted"):
         raise ValueError("Unexpected sandbox customer")
 
+def provider_client(sdk,key):
+    """Use the instance-scoped current SDK; no global API configuration."""
+    from types import SimpleNamespace
+    client=sdk.StripeClient(test_key(key),stripe_version=API_VERSION)
+    def resource(service):
+        return SimpleNamespace(
+            retrieve=lambda id:service.retrieve(id),
+            list=lambda **kw:service.list(kw),
+            create=lambda **kw:write(service.create,kw),
+            modify=lambda id,**kw:write(service.update,kw,id))
+    def write(method,params,*args):
+        idem=params.pop("idempotency_key",None)
+        return method(*args,params,options={"idempotency_key":idem} if idem else {})
+    v=client.v1
+    return SimpleNamespace(Customer=resource(v.customers),Price=resource(v.prices),
+        Subscription=resource(v.subscriptions),Invoice=resource(v.invoices),
+        InvoicePayment=resource(v.invoice_payments),PaymentIntent=resource(v.payment_intents),
+        Charge=resource(v.charges),Refund=resource(v.refunds),
+        checkout=SimpleNamespace(Session=resource(v.checkout.sessions)),Webhook=sdk.Webhook)
+
 def invoice_evidence(invoice,customer,subscription,price):
-    """Canonical API invoice; review only. Never infer access dates from a redirect."""
+    """Reconcile both Acacia fixtures and current parent/pricing fields."""
+    parent=invoice.get("parent") or {}
+    modern=parent.get("type")=="subscription_details"
+    if modern:
+        linked=(parent.get("subscription_details") or {}).get("subscription")
+        if invoice.get("subscription") not in (None,linked):
+            raise ValueError("Conflicting subscription fields")
+    else:
+        linked=invoice.get("subscription")
     if (invoice.get("object")!="invoice" or invoice.get("livemode") is not False
-        or invoice.get("customer")!=customer or invoice.get("subscription")!=subscription
+        or invoice.get("customer")!=customer or linked!=subscription
         or invoice.get("status")!="paid" or invoice.get("currency")!="aed"
         or type(invoice.get("amount_paid")) is not int or invoice["amount_paid"]!=AMOUNT
         or type(invoice.get("amount_remaining")) is not int or invoice["amount_remaining"]!=0
-        or invoice.get("paid_out_of_band") is not False):
+        or (invoice.get("paid_out_of_band") is not False if not modern else invoice.get("paid_out_of_band") not in (None,False))):
         raise ValueError("Invoice failed sandbox reconciliation")
     lines=invoice.get("lines") or {}
     entries=lines.get("data")
@@ -69,12 +97,46 @@ def invoice_evidence(invoice,customer,subscription,price):
         raise ValueError("Expected exactly one complete invoice line")
     line=entries[0]
     period=line.get("period") or {}
-    if ((line.get("price") or {}).get("id")!=price or line.get("quantity")!=1
-        or line.get("proration") is not False or line.get("amount")!=AMOUNT
+    if modern:
+        pricing=line.get("pricing") or {}
+        lp=line.get("parent") or {}
+        details=lp.get("subscription_item_details") or {}
+        line_price=(pricing.get("price_details") or {}).get("price")
+        proration=details.get("proration")
+        if (pricing.get("type")!="price_details" or lp.get("type")!="subscription_item_details"
+            or details.get("subscription")!=subscription or line.get("livemode") is not False
+            or line.get("currency")!="aed" or line.get("invoice")!=invoice.get("id")):
+            raise ValueError("Modern invoice line binding mismatch")
+    else:
+        line_price=(line.get("price") or {}).get("id")
+        proration=line.get("proration")
+    if (line_price!=price or type(line.get("quantity")) is not int or line["quantity"]!=1
+        or proration is not False or type(line.get("amount")) is not int or line["amount"]!=AMOUNT
         or type(period.get("start")) is not int or type(period.get("end")) is not int
         or period["start"]>=period["end"]):
         raise ValueError("Invoice plan or period mismatch")
     return {"invoice":identifier(invoice.get("id"),"in_"),"period_start":period["start"],"period_end":period["end"]}
+
+def invoice_intent_id(stripe,invoice):
+    """Current invoices require a complete, exact, paid InvoicePayment."""
+    if (invoice.get("parent") or {}).get("type")!="subscription_details":
+        return identifier(invoice.get("payment_intent"),"pi_")
+    iid=identifier(invoice.get("id"),"in_")
+    payments=stripe.InvoicePayment.list(invoice=iid,limit=100)
+    entries=payments.get("data")
+    if payments.get("has_more") is not False or not isinstance(entries,list) or len(entries)!=1:
+        raise ValueError("Invoice must have exactly one payment")
+    p=entries[0]
+    ref=p.get("payment") or {}
+    if (p.get("object")!="invoice_payment" or p.get("livemode") is not False
+        or p.get("invoice")!=iid or p.get("status")!="paid" or p.get("currency")!="aed"
+        or type(p.get("amount_paid")) is not int or p["amount_paid"]!=AMOUNT
+        or ref.get("type")!="payment_intent"):
+        raise ValueError("Invoice payment mismatch")
+    intent=identifier(ref.get("payment_intent"),"pi_")
+    if invoice.get("payment_intent") not in (None,intent):
+        raise ValueError("Conflicting payment reference")
+    return intent
 
 def open_inbox(path):
     # Create with restrictive permissions. Keep outside Git and shared folders.
@@ -174,7 +236,7 @@ def checkout(stripe,customer,price,request):
         raise ValueError("Existing subscription requires review")
     result=stripe.checkout.Session.create(customer=customer,mode="subscription",
         line_items=[{"price":price,"quantity":1}],client_reference_id=request,
-        payment_method_types=["card"],allow_promotion_codes=False,
+        integration_identifier="almaskan-erp-sandbox-kqvtrnpx",allow_promotion_codes=False,
         success_url=local_redirect("http://127.0.0.1:8765/success"),
         cancel_url=local_redirect("http://127.0.0.1:8765/cancel"),
         idempotency_key="erp-sandbox-checkout-"+request)
@@ -186,7 +248,7 @@ def checkout(stripe,customer,price,request):
 
 def refund_test(stripe,invoice,customer,subscription,price,request):
     evidence=invoice_evidence(invoice,customer,subscription,price)
-    intent_id=identifier(invoice.get("payment_intent"),"pi_")
+    intent_id=invoice_intent_id(stripe,invoice)
     intent=stripe.PaymentIntent.retrieve(intent_id)
     if (intent.get("id")!=intent_id or intent.get("livemode") is not False
         or intent.get("customer")!=customer or intent.get("status")!="succeeded"
@@ -215,8 +277,7 @@ def main():
     parser.add_argument("--local-status",help="Optional disposable local Supabase status JSON for automatic test posting")
     args=parser.parse_args()
     import stripe
-    stripe.api_key=test_key(os.environ.get("STRIPE_TEST_SECRET_KEY"))
-    stripe.api_version=API_VERSION
+    stripe=provider_client(stripe,test_key(os.environ.get("STRIPE_TEST_SECRET_KEY")))
     customer=identifier(os.environ.get("STRIPE_TEST_CUSTOMER_ID"),"cus_")
     price=identifier(os.environ.get("STRIPE_TEST_PRICE_ID"),"price_")
     if args.action=="checkout":
