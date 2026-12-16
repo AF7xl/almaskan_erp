@@ -1,4 +1,3 @@
-import 'dart:ui' show FontVariation;
 import 'package:flutter/material.dart';
 import 'infit_brand.dart';
 
@@ -79,8 +78,9 @@ class _MarketingPageState extends State<MarketingPage>{
       TextButton(onPressed:()=>jump(faq),child:const Text('FAQ')),
     ]);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Row(children:[InfitWordmark(size:c.maxWidth<380?21:25),const Spacer(),
-        if(wide)...[links,const SizedBox(width:20)],
+      Row(children:[
+        if(wide)...[const InfitWordmark(size:25),const Spacer(),links,const SizedBox(width:20)]
+        else Expanded(child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,child:InfitWordmark(size:c.maxWidth<380?21:25)))),
         TextButton(onPressed:widget.onLogin,child:const Text('Log in')),
         if(wide)cta('Start free trial',widget.onTrial),
       ]),
