@@ -11,8 +11,10 @@ import urllib.request
 import uuid
 from urllib.parse import urlsplit
 
-if os.getenv("CI") or os.getenv("GITHUB_ACTIONS"):
-    raise SystemExit("Interactive local rehearsal only; no credential output in CI")
+verify_only=sys.argv[1:]==["--verify-only"]
+if sys.argv[1:] and not verify_only:raise SystemExit("Invalid rehearsal arguments")
+if (os.getenv("CI") or os.getenv("GITHUB_ACTIONS")) and not verify_only:
+    raise SystemExit("No credential output in CI")
 cfg=json.load(sys.stdin)
 base=cfg["API_URL"].rstrip("/")
 u=urlsplit(base)
@@ -39,7 +41,7 @@ def call(path,key,body,token=None,method="POST"):
         data=None if body is None else json.dumps(body).encode(),
         headers={"apikey":key,"Authorization":"Bearer "+(token or key),"Content-Type":"application/json"})
     with opener.open(req,timeout=20) as r:return json.loads(r.read())
-email="erp-rehearsal-"+uuid.uuid4().hex[:12]+"@example.invalid"
+email="erp-rehearsal-"+uuid.uuid4().hex[:12]+"@example.com"
 password=secrets.token_urlsafe(24)
 try:
     user=call("/auth/v1/admin/users",secret,{"email":email,"password":password,"email_confirm":True})
@@ -57,8 +59,11 @@ commit;
 except Exception:
     raise SystemExit("Local trial provisioning not confirmed. Do not use any partially created identity.")
 # Developer shell only. No secrets, service keys or business data persisted.
-print("LOCAL SYNTHETIC CUSTOMER LOGIN")
-print("Email:",email)
-print("Password:",password)
-print("Company:",company)
-print("Trial verified; only this synthetic company is accessible.")
+if verify_only:
+    print("M26_LOCAL_FULL_ERP_TRIAL_REHEARSAL_PASS")
+else:
+    print("LOCAL SYNTHETIC CUSTOMER LOGIN")
+    print("Email:",email)
+    print("Password:",password)
+    print("Company:",company)
+    print("Trial verified; only this synthetic company is accessible.")
