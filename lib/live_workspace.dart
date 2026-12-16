@@ -5,6 +5,7 @@ import 'payments_workspace.dart';
 import 'expenses_workspace.dart';
 import 'report_workspace.dart';
 import 'erp_theme.dart';
+import 'infit_brand.dart';
 import 'einvoicing_workspace.dart';
 import 'mfa_setup.dart';
 import 'subscription_page.dart';
@@ -69,8 +70,8 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           child:Padding(padding:EdgeInsets.symmetric(horizontal:compact?0:12,vertical:14),child:Row(
             mainAxisAlignment:compact?MainAxisAlignment.center:MainAxisAlignment.start,
             children:[
-              Icon(icon,size:21,color:active?Colors.white:const Color(0xFFDDCDD4)),
-              if(!compact)...[const SizedBox(width:12),Expanded(child:Text(title,style:TextStyle(color:active?Colors.white:const Color(0xFFE8DDE2),fontWeight:active?FontWeight.w700:FontWeight.w400,fontSize:14)))],
+              Icon(icon,size:21,color:active?Colors.white:const Color(0xFFD1E2D7)),
+              if(!compact)...[const SizedBox(width:12),Expanded(child:Text(title,style:TextStyle(color:active?Colors.white:const Color(0xFFE4EEE8),fontWeight:active?FontWeight.w700:FontWeight.w400,fontSize:14)))],
             ],
           )),
         ),
@@ -83,31 +84,24 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
         constraints:BoxConstraints(minHeight:c.maxHeight),
         child:IntrinsicHeight(child:Padding(padding:const EdgeInsets.fromLTRB(12,20,12,12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Row(mainAxisAlignment:compact?MainAxisAlignment.center:MainAxisAlignment.start,children:[
-            Container(width:40,height:40,decoration:BoxDecoration(color:const Color(0xFF75364A),borderRadius:BorderRadius.circular(12)),child:const Icon(Icons.apartment_rounded,color:Colors.white,size:23)),
-            if(!compact)...[
-              const SizedBox(width:10),
-              const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text('AL MASKAN',style:TextStyle(color:Colors.white,fontSize:16,fontWeight:FontWeight.w900,letterSpacing:0.7)),
-                Text('ERP WORKSPACE',style:TextStyle(color:Color(0xFFD4BFC9),fontSize:10,letterSpacing:1.1)),
-              ])),
-            ],
+            if(compact)const InfitMark(dark:true,size:36) else const Expanded(child:InfitWordmark(dark:true,size:25)),
           ]),
           const SizedBox(height:24),
-          if(!compact)const Padding(padding:EdgeInsets.only(left:12,bottom:7),child:Text('WORKSPACE',style:TextStyle(color:Color(0xFFD4BFC9),fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.2))),
+          if(!compact)const Padding(padding:EdgeInsets.only(left:12,bottom:7),child:Text('WORKSPACE',style:TextStyle(color:Color(0xFFC2D7CB),fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.2))),
           for(final item in ErpModule.values)navAction(title:item.label,icon:item.icon,active:item==selected,compact:compact,onTap:(){
             if(close)Navigator.pop(context);
             navigate(item);
           }),
           const Spacer(),
           const SizedBox(height:24),
-          const Divider(color:Color(0xFF604450)),
+          const Divider(color:Color(0xFF416554)),
           const SizedBox(height:10),
           if(!compact)Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:8),child:Row(children:[
-            const CircleAvatar(radius:18,backgroundColor:Color(0xFF75364A),foregroundColor:Colors.white,child:Icon(Icons.person_outline,size:20)),
+            const CircleAvatar(radius:18,backgroundColor:Color(0xFF285346),foregroundColor:Colors.white,child:Icon(Icons.person_outline,size:20)),
             const SizedBox(width:10),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(widget.displayName,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700)),
-              const Text('Administrator',style:TextStyle(color:Color(0xFFD4BFC9),fontSize:12)),
+              const Text('Administrator',style:TextStyle(color:Color(0xFFC2D7CB),fontSize:12)),
             ])),
           ])),
           if(widget.subscriptionStatus!=null)navAction(title:'Subscription',icon:Icons.workspace_premium_outlined,compact:compact,onTap:(){
@@ -119,7 +113,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
               },
             )));
           }),
-          navAction(title:'Verify access',icon:Icons.verified_user_outlined,compact:compact,onTap:(){if(close)Navigator.pop(context);widget.onRefreshAccess();}),
+          navAction(title:'Refresh workspace',icon:Icons.verified_user_outlined,compact:compact,onTap:(){if(close)Navigator.pop(context);widget.onRefreshAccess();}),
           if(mfaSetupTestEnabled)navAction(title:'Two-step verification',icon:Icons.security,compact:compact,onTap:(){
             if(close)Navigator.pop(context);
             Navigator.of(this.context).push<void>(MaterialPageRoute(builder:(_)=>const MfaSetupPage())).then((_){if(mounted)widget.onRefreshAccess();});
@@ -164,7 +158,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     ErpModule.customers=>'Manage customer information and accounts.',
     ErpModule.finance=>'Track payments, allocations and statements.',
     ErpModule.expenses=>'Manage administrative and material expenses.',
-    ErpModule.einvoicing=>'Prepare and review electronic invoice readiness.',
+    ErpModule.einvoicing=>'Manage electronic invoices and your service provider.',
     ErpModule.reports=>'Review business performance and financial summaries.',
     ErpModule.settings=>'Manage company information, numbering and services.',
   };
@@ -184,7 +178,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
   Widget build(BuildContext context)=>LayoutBuilder(builder:(context,constraints){
     final wide=constraints.maxWidth>=ErpStyle.desktopBreakpoint;
     return Scaffold(
-      appBar:wide?null:AppBar(title:const Text('Al Maskan ERP')),
+      appBar:wide?null:AppBar(title:const InfitWordmark(size:22)),
       drawer:wide?null:Drawer(child:Builder(builder:(drawerContext)=>navigation(drawerContext,close:true))),
       body:Row(children:[
         if(wide)SizedBox(key:const ValueKey('desktop-sidebar'),width:collapsed?ErpStyle.railWidth:ErpStyle.sidebarWidth,child:navigation(context,compact:collapsed)),
