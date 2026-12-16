@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'maintenance_page.dart';
 
 typedef OperationsCommand = Future<void> Function(
   int company, String action, int revision, String reason, String reference);
@@ -109,6 +110,7 @@ class _OperationsPageState extends State<OperationsPage> {
     };
     return Scaffold(
       appBar: AppBar(title:const Text('ERP Operations'),actions:[
+        IconButton(tooltip:'Maintenance centre',onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const MaintenancePage())),icon:const Icon(Icons.monitor_heart_outlined)),
         IconButton(tooltip:'Refresh',onPressed:busy?null:widget.onRefresh,icon:const Icon(Icons.refresh)),
         TextButton(onPressed:busy?null:widget.onSignOut,child:const Text('Sign out')),
       ]),
