@@ -18,7 +18,7 @@ class _RegistrationSignupState extends State<RegistrationSignup>{
     if(busy)return;
     if(!email.text.trim().contains('@')||password.text.runes.length<12||
         utf8.encode(password.text).length>72||password.text!=confirm.text){
-      setState(()=>notice='Enter an email and matching passwords of at least 12 characters (maximum 72 bytes).');
+      setState(()=>notice='Enter a valid email and matching passwords of at least 12 characters. Keep your password within the supported length.');
       return;
     }
     setState((){busy=true;notice=null;});
@@ -70,7 +70,7 @@ class _RegistrationRequestPageState extends State<RegistrationRequestPage>{
     }
     setState(()=>busy=true);
     try{await widget.submit(legal.text.trim(),short.text.trim(),owner.text.trim());await widget.refresh();}
-    catch(_){if(mounted)setState(()=>notice='Request not confirmed. Refresh before retrying.');}
+    catch(_){if(mounted)setState(()=>notice='We couldn’t confirm your request. Check your status before trying again.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   @override
@@ -121,7 +121,7 @@ class _RegistrationQueuePageState extends State<RegistrationQueuePage>{
     if(!mounted||result==null)return;
     setState(()=>busy=true);
     try{await widget.review(row['request_id'].toString(),decision,result);}
-    catch(_){if(mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Review not confirmed. Refresh before retrying.')));}}
+    catch(_){if(mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('We couldn’t confirm your decision. Refresh the requests before trying again.')));}}
     finally{if(mounted)setState((){busy=false;feed=widget.load();});}
   }
   @override
