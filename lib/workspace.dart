@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'demo_data.dart';
 import 'operations.dart';
 import 'exports.dart';
+import 'infit_brand.dart';
 
-const _ink = Color(0xFF501425);
-const _accent = Color(0xFFA44758);
-const _muted = Color(0xFF78656C);
+const _ink = InfitBrand.forest;
+const _accent = InfitBrand.green;
+const _muted = InfitBrand.muted;
 const _nav = ['Dashboard', 'Projects', 'Customers', 'Finance', 'Expenses', 'Reports', 'Settings'];
 const _icons = [Icons.space_dashboard_outlined, Icons.folder_open_outlined,
   Icons.groups_outlined, Icons.account_balance_wallet_outlined,
@@ -37,7 +38,7 @@ class _WorkspaceState extends State<Workspace> {
   void coming(String feature) => showDialog<void>(context: context,
     builder: (context) => AlertDialog(
       title: Text(feature),
-      content: const Text('This is the design preview. Creating and saving real records will be enabled after the secure database and validation are implemented.'),
+      content: const Text('This is a fictional preview. Creating and saving real records requires an approved customer account in the full ERP.'),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
     ));
 
@@ -45,7 +46,7 @@ class _WorkspaceState extends State<Workspace> {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
     final wide = constraints.maxWidth >= 900;
     return Scaffold(
-      appBar: wide ? null : AppBar(title: const Text('Al Maskan ERP')),
+      appBar: wide ? null : AppBar(title: const InfitWordmark(size:22)),
       drawer: wide ? null : Drawer(child: sidebar(close: true)),
       body: Row(children: [
         if (wide) SizedBox(width: 234, child: sidebar()),
@@ -77,28 +78,23 @@ class _WorkspaceState extends State<Workspace> {
     child: SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Padding(padding: EdgeInsets.fromLTRB(22, 28, 16, 24),
         child: Row(children: [
-          Icon(Icons.apartment_rounded, color: _accent, size: 34),
-          SizedBox(width: 10),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('AL MASKAN', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
-            Text('PROJECT WORKSPACE', style: TextStyle(color: Color(0xFFE6BEC8), fontSize: 9, letterSpacing: 1.1)),
-          ])),
+          Expanded(child: InfitWordmark(dark:true,size:21)),
         ])),
       Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 12), children: [
         for (var i = 0; i < _nav.length; i++)
           Padding(padding: const EdgeInsets.only(bottom: 5), child: Material(
-            color: i == page ? const Color(0xFF853749) : Colors.transparent,
+            color: i == page ? const Color(0xFF285346) : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             child: ListTile(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              leading: Icon(_icons[i], color: i == page ? const Color(0xFFFFD3D7) : const Color(0xFFE6BEC8)),
+              leading: Icon(_icons[i], color: i == page ? const Color(0xFFC5F49C) : const Color(0xFFCADAD2)),
               title: Text(_nav[i], style: const TextStyle(color: Colors.white, fontSize: 14)),
               selected: i == page,
               onTap: () { if (close) Navigator.pop(context); navigate(i); },
             ),
           )),
       ])),
-      const Padding(padding: EdgeInsets.all(22), child: Text('Internal company software\nDesign preview · 0.2', style: TextStyle(color: Color(0xFFE6BEC8), fontSize: 11, height: 1.6))),
+      const Padding(padding: EdgeInsets.all(22), child: Text('Fictional workspace\nDesign preview · 0.2', style: TextStyle(color: Color(0xFFCADAD2), fontSize: 11, height: 1.6))),
     ])),
   );
 
@@ -133,7 +129,7 @@ class _WorkspaceState extends State<Workspace> {
   Widget panel(Widget child) => Container(
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: const Color(0xFFEADDE0))),
+      border: Border.all(color: const Color(0xFFDCE5DD))),
     child: child,
   );
 
@@ -193,7 +189,7 @@ class _WorkspaceState extends State<Workspace> {
       Text(aed(balance), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: balance < 0 ? Colors.red.shade800 : Colors.green.shade800)),
       const Text('Billed revenue excluding VAT minus recorded costs. Not net accounting profit.', style: TextStyle(color: _muted, fontSize: 12)),
       const SizedBox(height: 18),
-      for (final item in [('Billed revenue', revenue, const Color(0xFF853749)), ('Recorded costs', cost, const Color(0xFFB9A2A8))]) ...[
+      for (final item in [('Billed revenue', revenue, const Color(0xFF285346)), ('Recorded costs', cost, const Color(0xFF9DB8A7))]) ...[
         Row(children: [Expanded(child: Text(item.$1)), Text(aed(item.$2))]),
         const SizedBox(height: 6),
         LinearProgressIndicator(value: max == 0 ? 0 : item.$2 / max, color: item.$3, minHeight: 10, borderRadius: BorderRadius.circular(8)),
@@ -504,7 +500,7 @@ class _WorkspaceState extends State<Workspace> {
   Widget settings() => section([
     heading('Settings', 'Company identity and workspace configuration.'),
     panel(const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('AL MASKAN PLASTER & TILES CONT L.L.C.SP', style: TextStyle(fontWeight: FontWeight.w700)),
+      Text('SAMPLE FIT-OUT COMPANY', style: TextStyle(fontWeight: FontWeight.w700)),
       SizedBox(height: 8), Text('Sharjah, United Arab Emirates'), Text('Currency: AED'),
       SizedBox(height: 12), Text('Design preview. Authentication, company logo, document templates and backups are not connected yet.'),
     ])),
