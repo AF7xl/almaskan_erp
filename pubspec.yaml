@@ -32,3 +32,7 @@ flutter:
           weight: 700
         - asset: assets/fonts/Lato-Black.ttf
           weight: 900
+
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans.ttf
