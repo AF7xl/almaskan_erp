@@ -123,8 +123,8 @@ void main(){
     final button=find.text('Confirm & prepare e-invoice');
     await tester.ensureVisible(button);await tester.tap(button);await tester.pumpAndSettle();
     expect(actions,['preview','save']);
-    expect(find.text('Local review recorded securely. Not approved for production sending.'),findsOneWidget);
-    expect(find.text('Local invoice checks passed. Production review still required.'),findsOneWidget);
+    expect(find.text('Invoice review saved. Live sending is not yet available.'),findsOneWidget);
+    expect(find.text('Invoice checks passed. Approval for live sending is still required.'),findsOneWidget);
     expect(find.text('View structured invoice data'),findsNothing);
     expect(find.textContaining('Sending disabled'),findsOneWidget);
     final other=find.byKey(const ValueKey('payment-term-7'));
