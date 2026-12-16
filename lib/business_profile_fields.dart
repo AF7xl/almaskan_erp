@@ -97,7 +97,7 @@ class _BusinessProfileFieldsState extends State<BusinessProfileFields>{
     final suggested=suggestTinFromTrn(widget.trn.text);
     final actual=d.fields['tin']!.text.trim();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFF3E5EA),borderRadius:BorderRadius.circular(12)),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFE5F1DF),borderRadius:BorderRadius.circular(12)),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Icon(issues.isEmpty?Icons.fact_check_outlined:Icons.info_outline,color:ErpStyle.brand),
         const SizedBox(width:12),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
