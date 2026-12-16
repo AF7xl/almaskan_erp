@@ -119,7 +119,11 @@ class _EInvoicePartyProfileState extends State<EInvoicePartyProfile>{
         ]);
       })),
       const SizedBox(height:16),
-      if(values['tin'].toString().isNotEmpty&&partyFieldError('tin',values['tin'].toString())==null)SelectableText('Electronic address (format only): 0235:${values['tin']}'),
+      if(values['tin'].toString().isNotEmpty&&partyFieldError('tin',values['tin'].toString())==null)...[
+        SelectableText('E-invoicing address: 0235:${values['tin']}'),
+        const SizedBox(height:4),
+        Text('Automatically generated from the TIN. 0235 is the UAE identification code. Network registration is not yet verified.',style:Theme.of(context).textTheme.bodySmall),
+      ],
       const SizedBox(height:12),
       Text(partyProfileGaps(saved).isEmpty?'Saved basic details complete — identity not verified':'Saved details: ${partyProfileGaps(saved).join(' • ')}',style:const TextStyle(fontWeight:FontWeight.w700)),
       const SizedBox(height:12),
