@@ -107,7 +107,23 @@ intent={"id":"pi_fixture","livemode":False,"customer":"cus_fixture","currency":"
  "status":"succeeded","amount_received":39900,"latest_charge":"ch_fixture"}
 charge={"id":"ch_fixture","livemode":False,"customer":"cus_fixture","payment_intent":"pi_fixture",
  "paid":True,"captured":True,"disputed":False,"refunded":False,"currency":"aed","amount_captured":39900,"amount_refunded":0}
+# Exercise the current provider contract observed on the connected sandbox.
+invoice.pop("subscription")
+invoice.pop("payment_intent")
+invoice.pop("paid_out_of_band")
+invoice["parent"]={"type":"subscription_details","subscription_details":{"subscription":"sub_fixture"}}
+line=invoice["lines"]["data"][0]
+line.pop("price")
+line.pop("proration")
+line.update({"invoice":"in_fixture","livemode":False,"currency":"aed",
+ "pricing":{"type":"price_details","price_details":{"price":"price_fixture"}},
+ "parent":{"type":"subscription_item_details","subscription_item_details":{
+ "subscription":"sub_fixture","proration":False}}})
+invoice_payment={"object":"invoice_payment","invoice":"in_fixture","status":"paid",
+ "amount_paid":39900,"currency":"aed","livemode":False,
+ "payment":{"type":"payment_intent","payment_intent":"pi_fixture"}}
 api=SimpleNamespace(
+ InvoicePayment=SimpleNamespace(list=Mock(return_value={"has_more":False,"data":[invoice_payment]})),
  Customer=SimpleNamespace(retrieve=Mock(return_value={"id":"cus_fixture","livemode":False})),
  Price=SimpleNamespace(retrieve=Mock(return_value=price)),
  Subscription=SimpleNamespace(retrieve=Mock(return_value={"id":"sub_fixture","livemode":False,
@@ -163,5 +179,26 @@ else:
 assert sql("select count(*) from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,'erp_private.apply_stripe_test_invoice(text,text,text,text,text,text,bigint,text,date,date,boolean)','execute');")=="0"
 denied(lambda:call("/rest/v1/rpc/apply_stripe_test_invoice",bt,{}))
 assert sql("select count(*) from erp_private.stripe_test_invoices;")=="1"
+# A second verified monthly invoice advances coverage once, not on event replay.
+next_year=end.year+(end.month==12)
+next_month=end.month%12+1
+next_end=end.replace(year=next_year,month=next_month,day=min(end.day,calendar.monthrange(next_year,next_month)[1]))
+invoice["id"]="in_renewal"
+invoice["billing_reason"]="subscription_cycle"
+line["invoice"]="in_renewal"
+line["period"]={"start":stamp(end),"end":stamp(next_end)}
+invoice_payment["invoice"]="in_renewal"
+invoice_payment["payment"]["payment_intent"]="pi_renewal"
+intent["id"]="pi_renewal"
+intent["latest_charge"]="ch_renewal"
+charge["id"]="ch_renewal"
+charge["payment_intent"]="pi_renewal"
+assert handle_event(api,conn,event("evt_renewal"),"cus_fixture","sub_fixture","price_fixture")=="review_payment"
+renewal=canonical_payment(api,"in_renewal","cus_fixture","sub_fixture","price_fixture")
+assert post_local(cfg,"evt_renewal",renewal)=="posted"
+assert post_local(cfg,"evt_renewal",renewal)=="duplicate"
+assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'company'::integer;",{"company":aid})=="2"
+assert sql("select erp_private.saas_entitlement(:'company'::integer,:'day'::date)->>'state';",{"company":aid,"day":end.isoformat()})=="active"
+assert sql("select erp_private.saas_entitlement(:'company'::integer,:'day'::date)->>'access_ends_before';",{"company":aid,"day":end.isoformat()})==next_end.isoformat()
 conn.close()
-print("M22_STRIPE_SIGNED_FIXTURE_TO_ERP_ATOMIC_ACTIVATION_PASS")
+print("M22_STRIPE_CURRENT_FORMAT_SIGNED_RENEWAL_ATOMIC_ACTIVATION_PASS")
