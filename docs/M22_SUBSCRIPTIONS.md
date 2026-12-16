@@ -1,6 +1,6 @@
 # M22 — SaaS subscription foundation and release gates
 
-Price proposal AED 399 per company per calendar month, ASP separate. Amount
+Confirmed gross price AED 399 per company per calendar month, inclusive of VAT when applicable; ASP separate. VAT collection is currently disabled until registration. Amount
 39900 integer fils is the initial exact-price ledger contract; tax, discounts,
 proration, multi-seat billing, annual plans and provider period anchors need
 separate review. Current date arithmetic adds one calendar month to each start
@@ -50,8 +50,8 @@ separate review. Current date arithmetic adds one calendar month to each start
 
 ## Stripe sandbox engineering
 
-scripts/m22_stripe_sandbox.py uses the pinned official Python SDK (12.5.2)
-and an explicit API version 2024-10-28.acacia. The operator-only local harness
+scripts/m22_stripe_sandbox.py uses the pinned official Python SDK (17.1.0)
+and an explicit API version 2026-11-18.endive. Current nested invoice/line and InvoicePayment references are reconciled; old fixtures retain Acacia compatibility. The operator-only local harness
 can create recurring AED 399 test Checkout, verify signed raw webhook bytes
 and timestamp, retrieve canonical test invoice/price/subscription evidence,
 deduplicate events and invoices in an owner-private SQLite inbox, schedule
@@ -109,10 +109,10 @@ until commercial and security gates are accepted.
   PaymentMethod instead. The current connected API exposes subscription
   identity under invoice.parent.subscription_details, line price under
   pricing.price_details, line proration under parent.subscription_item_details,
-  and payment identity via Invoice Payments. The pinned Acacia local adapter
-  expects older fields. Do not treat the provider API smoke test as proof
-  that a live webhook works with that adapter; reconcile/upgrade the version
-  contract and verify actual signed provider deliveries before launch.
+  and payment identity via Invoice Payments. The adapter was upgraded for
+  those fields and Stripe SDK 17 serialization. Corrected SDK unit checks
+  passed; current-format signed initial/renewal integration is in CI.
+  Do not treat mocked provider responses as a real webhook acceptance.
 - Test clock advance is not exposed by the currently connected Stripe
   operations (search attempted). Actual automatic renewal and completed
   cancellation at clock advancement remain unverified. Local renewal and
