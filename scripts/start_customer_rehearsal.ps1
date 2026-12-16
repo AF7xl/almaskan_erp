@@ -26,5 +26,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Synthetic customer not provisioned.' }
 # Never pass the local service role or secret into Flutter.
 Remove-Variable configJson,config
 Write-Host 'Opening the full ERP locally. Use the synthetic login shown above.'
-flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3000 --dart-define=ERP_ENV=local "--dart-define=ERP_BACKEND_URL=http://127.0.0.1:54321" "--dart-define=ERP_BACKEND_PUBLIC_KEY=$publicKey"
+flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3000 --dart-define=ERP_ENV=local --dart-define=ERP_DOCUMENT_DESIGNS=true "--dart-define=ERP_BACKEND_URL=http://127.0.0.1:54321" "--dart-define=ERP_BACKEND_PUBLIC_KEY=$publicKey"
 if ($LASTEXITCODE -ne 0) { throw 'Local web app failed to start.' }
