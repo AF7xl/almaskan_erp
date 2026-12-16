@@ -529,7 +529,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
       else...[
         totalLine('Subtotal',t.subtotal),totalLine('Discount',t.discount),totalLine('Taxable amount',t.net),totalLine('VAT (5%)',t.vat),
         const SizedBox(height:12),
-        Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFF5EAED),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFE8F2E8),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           const Text('TOTAL INCLUDING VAT',style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,color:ErpStyle.brand)),
           const SizedBox(height:8),Text('AED ${quoteMoney(t.total)}',key:const ValueKey('quote-total'),style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900,color:ErpStyle.brand)),
           const SizedBox(height:8),Text(amountWords(t.total),style:const TextStyle(fontSize:12,color:ErpStyle.muted)),
