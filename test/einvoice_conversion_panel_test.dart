@@ -99,6 +99,30 @@ void main(){
     expect(find.textContaining('Sending disabled'),findsOneWidget);
   });
 
+  testWidgets('preview displays entered seller and customer details and refreshes after changes',(tester) async{
+    var calls=0;
+    await tester.binding.setSurfaceSize(const Size(900,1100));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoiceConversionPanel(
+      companyId:1,invoiceId:'invoice-test',simple:true,
+      call:(company,id) async{
+        calls++;
+        return {'status':'prepared_locally','guide_version':1,'send_enabled':false,'history_mode':'linked','invoice_number':'TEST-01','blockers':['seller_identity_details','seller_tin_review'],'seller_details':{'name':'Saved Seller','address':'','trn':'199000000100003','current_name':'Updated Seller','current_address':calls==1?'Current street':'New street','current_trn':'199000000100003','tin':'1234567897','suggested_tin':'1990000001','street':'Current street','city':'Sharjah','emirate':'SHJ'},'buyer_details':{'name':'Test Buyer','address':'Buyer street','trn':'199000000200003','tin':'1990000002'}};
+      },
+    )))));
+    await tester.pumpAndSettle();
+    expect(find.text('Current address: Current street'),findsOneWidget);
+    expect(find.text('Entered TIN: 1234567897'),findsOneWidget);
+    expect(find.text('Entered TIN: 1990000002'),findsOneWidget);
+    expect(find.text('Issued address: Not recorded'),findsOneWidget);
+    final refresh=find.byKey(const ValueKey('refresh-party-details'));
+    await tester.ensureVisible(refresh);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(calls,2);
+    expect(find.text('Current address: New street'),findsOneWidget);
+  });
+
   testWidgets('simple flow prepares automatically and checks once after a single explicit review',(tester) async{
     final actions=<String>[];
     await tester.binding.setSurfaceSize(const Size(900,1100));
