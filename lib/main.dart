@@ -37,6 +37,10 @@ Future<void> startErp() async {
       projectRef:const String.fromEnvironment('ERP_PROJECT_REF'),
       otherHostedRef:const String.fromEnvironment('ERP_OTHER_HOSTED_REF'),
     );
+    if(const bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION') &&
+        !{ErpEnvironment.local,ErpEnvironment.staging,ErpEnvironment.production}.contains(config.environment)){
+      throw const FormatException('Registration requires an isolated commercial or local target');
+    }
     if(const bool.fromEnvironment('ERP_OPERATOR_CONSOLE') &&
         config.environment==ErpEnvironment.demo) {
       throw const FormatException('Operator and demo cannot be combined');
