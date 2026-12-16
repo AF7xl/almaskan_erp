@@ -45,9 +45,9 @@ class InfitWordmark extends StatelessWidget {
   final bool dark;
   final double size;
   @override
-  Widget build(BuildContext context)=>Row(mainAxisSize:MainAxisSize.min,children:[
+  Widget build(BuildContext context)=>FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Row(mainAxisSize:MainAxisSize.min,children:[
     InfitMark(size:size*1.3,dark:dark),const SizedBox(width:6),
-    Text.rich(TextSpan(text:'infit',style:TextStyle(fontFamily:'Lato',fontSize:size,fontWeight:FontWeight.w900,letterSpacing:-1.1,color:dark?Colors.white:InfitBrand.forest),
+    Text.rich(TextSpan(text:'infit',style:TextStyle(fontFamily:'PlusJakartaSans',fontSize:size,fontWeight:FontWeight.w900,letterSpacing:-1.1,color:dark?Colors.white:InfitBrand.forest),
       children:[TextSpan(text:'books',style:TextStyle(color:dark?InfitBrand.lime:InfitBrand.green))])),
-  ]);
+  ]));
 }
