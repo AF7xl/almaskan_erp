@@ -120,6 +120,49 @@ rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company
 assert rpc("erp_my_subscription",at)["state"]=="trial"
 assert call("/rest/v1/erp_company?select=id",at,method="GET")==[{"id":result["company_id"]}]
 assert call("/rest/v1/erp_company?select=id",bt,method="GET")==[]
+# Exercise an actual newly provisioned company (not the legacy seed tenants).
+# Every business write below uses the customer's own signed token.
+from datetime import datetime,timezone,timedelta
+company=result["company_id"]
+day=(datetime.now(timezone.utc)+timedelta(hours=4)).date().isoformat()
+def add(table,payload,token=at):
+    return call("/rest/v1/"+table,token,{"company_id":company,**payload})[0]
+def patch(table,ident,payload):
+    rows=call("/rest/v1/"+table+"?id=eq."+str(ident),at,payload,method="PATCH")
+    assert len(rows)==1
+    return rows[0]
+def get(table,ident,token=at):
+    return call("/rest/v1/"+table+"?id=eq."+str(ident),token,method="GET")
+profile=patch("erp_company",company,{"address":"Synthetic business address","trn":"123456789012345"})
+assert profile["legal_name"]==details["p_legal"]
+customer=add("erp_customers",{"name":"Synthetic trial customer"})
+project=add("erp_projects",{"customer_id":customer["id"],"name":"Synthetic trial project"})
+add("erp_services",{"name":"Ceiling work","description":"Ceiling installation","unit":"SQM","rate_fils":10000})
+quote=add("erp_quotes",{"project_id":project["id"],"kind":"quotation","subject":"Trial quote","lines":[{"description":"Ceiling installation","quantity":"100","unit":"SQM","rate":"100"}]})
+assert quote["net_fils"]==1000000
+quote=patch("erp_quotes",quote["id"],{"status":"issued"})
+quote=patch("erp_quotes",quote["id"],{"status":"approved"})
+invoice=add("erp_invoices",{"project_id":project["id"],"quote_id":quote["id"],"kind":"tax_invoice","billing_mode":"full","subject":"Trial invoice","supply_date":day})
+invoice=patch("erp_invoices",invoice["id"],{"status":"issued"})
+assert invoice["net_fils"]==1000000 and invoice["vat_fils"]==50000
+receipt=add("erp_receipts",{"customer_id":customer["id"],"received_date":day,"amount_fils":500000,"method":"cash"})
+add("erp_receipt_batches",{"receipt_id":receipt["id"],"inputs":[{"invoice_id":invoice["id"],"amount_fils":500000}]})
+assert get("erp_invoice_balances",invoice["id"])[0]["outstanding_fils"]==550000
+expense=add("erp_expenses",{"kind":"material","expense_date":day,"supplier":"Synthetic supplier","invoice_reference":"TRIAL-TEST","net_fils":200000,"vat_fils":10000,"allocation_inputs":[{"project_id":project["id"],"net_fils":200000}]})
+assert expense["gross_fils"]==210000
+report=rpc("erp_financial_report",at,{"p_company":company,"p_start":day,"p_end":day})
+assert report["current"]["outstanding_fils"]==550000
+for table,record in [("erp_customers",customer),("erp_projects",project),("erp_quotes",quote),("erp_invoices",invoice),("erp_expenses",expense),("erp_receipts",receipt)]:
+    assert get(table,record["id"],bt)==[]
+    assert get(table,record["id"],strong)==[]
+denied(lambda:add("erp_customers",{"name":"Unauthorized tenant write"},bt))
+# Restriction must preserve previously saved records and block even existing sessions.
+rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":company,"p_action":"hold","p_revision":0,"p_reason":"customer_request","p_reference":"CI access restriction"})
+assert get("erp_invoices",invoice["id"])==[]
+denied(lambda:add("erp_customers",{"name":"Blocked trial write"}))
+rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":company,"p_action":"release_hold","p_revision":1,"p_reason":"review_resolved","p_reference":"CI restore access"})
+assert get("erp_invoice_balances",invoice["id"])[0]["outstanding_fils"]==550000
+print("M26_NEW_CUSTOMER_QUOTE_INVOICE_PAYMENT_EXPENSE_REPORT_ISOLATION_PASS")
 assert rpc("erp_request_registration",bt,details)=={"state":"pending"}
 second=rpc("erp_registration_queue",strong)[0]["request_id"]
 assert rpc("erp_review_registration",strong,{"p_request":second,"p_decision":"rejected","p_reference":"CI rejection"})["state"]=="rejected"
