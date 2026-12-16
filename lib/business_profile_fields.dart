@@ -119,7 +119,9 @@ class _BusinessProfileFieldsState extends State<BusinessProfileFields>{
         ],
         if(widget.company&&(actual.isNotEmpty&&partyFieldError('tin',actual)==null||actual.isEmpty&&suggested!=null))...[
           const SizedBox(height:8),
-          SelectableText('Electronic address (format only): 0235:${actual.isEmpty?suggested:actual}'),
+          SelectableText('${actual.isEmpty?'Suggested e-invoicing address':'E-invoicing address'}: 0235:${actual.isEmpty?suggested:actual}'),
+          const SizedBox(height:4),
+          Text(actual.isEmpty?'Generated from the suggested TIN. Confirm your TIN before use. 0235 is the UAE identification code.':'Automatically generated from your TIN. 0235 is the UAE identification code. Network registration is not yet verified.',style:Theme.of(context).textTheme.bodySmall),
         ],
       ])),
       const SizedBox(height:16),
