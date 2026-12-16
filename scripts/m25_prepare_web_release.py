@@ -33,6 +33,17 @@ def prepare(root, target, commit):
     for name in ("index.html","flutter_bootstrap.js","main.dart.js"):
         if not (root/name).is_file() or not (root/name).stat().st_size:
             raise ValueError("Incomplete web build")
+    # Flutter includes renderer source maps and a local build stamp. Strip
+    # only these known generated files from the release tree; other maps
+    # and hidden files still cause a refusal.
+    for p in root.rglob("*"):
+        if p.is_symlink():
+            raise ValueError("Symlink in build")
+    for p in root.rglob("*.map"):
+        if p.is_file() and p.relative_to(root).parts[0]=="canvaskit":
+            p.unlink()
+    stamp=root/".last_build_id"
+    if stamp.is_file():stamp.unlink()
     for p in root.rglob("*"):
         if p.is_symlink():
             raise ValueError("Symlink in build")
@@ -56,5 +67,7 @@ if __name__=="__main__":
         if len(sys.argv)!=4: raise ValueError("Usage: root target commit")
         report=prepare(sys.argv[1],sys.argv[2],sys.argv[3])
         print("M25_WEB_PACKAGE_READY",report["target"],len(report["files"]))
-    except (OSError,ValueError):
-        raise SystemExit("Hosting package refused; verify clean explicit web output.")
+    except ValueError as error:
+        raise SystemExit("Hosting package refused: "+str(error))
+    except OSError:
+        raise SystemExit("Hosting package refused: filesystem error")
