@@ -35,6 +35,6 @@ void main(){
     await tester.tap(find.byTooltip('Show password'));await tester.pumpAndSettle();
     expect(find.byTooltip('Hide password'),findsOneWidget);
     tester.view.physicalSize=const Size(1440,900);await tester.pumpAndSettle();
-    expect(find.text('One workspace.\nEvery project.'),findsOneWidget);expect(tester.takeException(),isNull);
+    expect(find.text('From projects\nto payments.'),findsOneWidget);expect(tester.takeException(),isNull);
   });
 }
