@@ -1,0 +1,131 @@
+"""M26 signed-token registration acceptance. Disposable local only."""
+import concurrent.futures
+import json
+import secrets
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import uuid
+from urllib.parse import urlparse
+
+cfg=json.load(sys.stdin)
+base=cfg["API_URL"].rstrip("/")
+p=urlparse(base)
+if (p.scheme,p.hostname,p.port) not in (
+    ("http","localhost",54321),("http","127.0.0.1",54321)
+) or p.username or p.password or p.path or p.query or p.fragment:
+    raise SystemExit("REFUSED: disposable local API only")
+anon=cfg.get("ANON_KEY") or cfg.get("PUBLISHABLE_KEY")
+service=cfg.get("SERVICE_ROLE_KEY") or cfg.get("SECRET_KEY")
+assert anon and service
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+
+def call(path,token=None,data=None,method="POST",admin=False):
+    key=service if admin else anon
+    req=urllib.request.Request(base+path,method=method,
+        data=None if data is None else json.dumps(data).encode(),
+        headers={"apikey":key,"Authorization":"Bearer "+(token or key),
+                 "Content-Type":"application/json","Prefer":"return=representation"})
+    with opener.open(req,timeout=20) as response:
+        body=response.read()
+        return json.loads(body) if body else None
+
+def denied(fn,statuses=(400,401,403,404,409)):
+    try:
+        fn()
+    except urllib.error.HTTPError as e:
+        assert e.code in statuses,e.code
+        return
+    raise AssertionError("Unexpected API access")
+
+def owner(confirmed=True):
+    email="ci-m21-"+uuid.uuid4().hex+"@example.com"
+    password=secrets.token_urlsafe(24)
+    result=call("/auth/v1/admin/users",data={"email":email,"password":password,
+                                            "email_confirm":confirmed},admin=True)
+    return result["id"],email,password
+
+def login(account):
+    return call("/auth/v1/token?grant_type=password",
+                data={"email":account[1],"password":account[2]})["access_token"]
+
+def sql(query,variables=None,expected=True):
+    args=["docker","exec","-i","supabase_db_almaskan_erp_local",
+          "psql","-X","-qAt","-U","postgres","-d","postgres","-v","ON_ERROR_STOP=1"]
+    for k,v in (variables or {}).items():
+        args.extend(["-v",f"{k}={v}"])
+    result=subprocess.run(args,input=query,text=True,capture_output=True,timeout=30)
+    assert (result.returncode==0)==expected,result.stderr
+    return result.stdout.strip()
+
+def provision(request,account,legal="CI construction",short="CI",name="Synthetic owner",expected=True):
+    return sql("select erp_private.provision_erp_tenant(:'request'::uuid,:'owner'::uuid,:'legal',:'short',:'name');",
+               {"request":request,"owner":account[0],"legal":legal,"short":short,"name":name},expected)
+
+
+import base64
+import hashlib
+import hmac
+import struct
+import time
+
+
+def enroll(token):
+    factor=call("/auth/v1/factors",token,{"factor_type":"totp","friendly_name":"CI operator"})
+    secret=factor["totp"]["secret"]
+    raw=base64.b32decode(secret+"="*((8-len(secret)%8)%8),casefold=True)
+    challenge=call("/auth/v1/factors/"+factor["id"]+"/challenge",token,{})
+    counter=int(time.time())//30
+    digest=hmac.new(raw,struct.pack(">Q",counter),hashlib.sha1).digest()
+    offset=digest[-1]&15
+    code=str((struct.unpack(">I",digest[offset:offset+4])[0]&0x7fffffff)%1000000).zfill(6)
+    result=call("/auth/v1/factors/"+factor["id"]+"/verify",token,{"challenge_id":challenge["id"],"code":code})
+    return result["access_token"],factor["id"]
+
+app,other,op=owner(),owner(),owner()
+at,bt,ot=login(app),login(other),login(op)
+sql("insert into erp_private.saas_operators(user_id) values(:'user'::uuid);",{"user":op[0]})
+def rpc(name,token,args=None):
+    return call("/rest/v1/rpc/"+name,token,args or {})
+details={"p_legal":"CI registration sample","p_short":"CI sample","p_name":"Synthetic applicant"}
+assert rpc("erp_registration_status",at) is None
+denied(lambda:rpc("erp_request_registration",at,details))
+sql("update erp_private.registration_gate set enabled=true;")
+assert rpc("erp_registration_status",at)=={"state":"not_requested"}
+assert rpc("erp_request_registration",at,details)=={"state":"pending"}
+assert rpc("erp_request_registration",at,details)=={"state":"pending"}
+denied(lambda:rpc("erp_request_registration",at,{**details,"p_legal":"Changed"}))
+assert rpc("erp_registration_status",bt)=={"state":"not_requested"}
+assert call("/rest/v1/erp_company?select=id",at,method="GET")==[]
+for token in (at,bt,ot,None):
+    denied(lambda:rpc("erp_registration_queue",token))
+strong,_=enroll(ot)
+queue=rpc("erp_registration_queue",strong)
+assert len(queue)==1 and queue[0]["legal_name"]==details["p_legal"]
+request=queue[0]["request_id"]
+review={"p_request":request,"p_decision":"approved","p_reference":"CI approval"}
+for token in (at,bt,ot,None):
+    denied(lambda:rpc("erp_review_registration",token,review))
+result=rpc("erp_review_registration",strong,review)
+assert result["state"]=="approved" and result["company_id"]>2
+assert rpc("erp_review_registration",strong,review)==result
+denied(lambda:rpc("erp_review_registration",strong,{**review,"p_decision":"rejected"}))
+assert rpc("erp_my_subscription",at)["state"]=="unsubscribed"
+assert call("/rest/v1/erp_company?select=id",at,method="GET")==[]
+rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":result["company_id"],"p_action":"start_trial","p_revision":0,"p_reason":"approved_trial","p_reference":"CI trial consent"})
+assert rpc("erp_my_subscription",at)["state"]=="trial"
+assert call("/rest/v1/erp_company?select=id",at,method="GET")==[{"id":result["company_id"]}]
+assert call("/rest/v1/erp_company?select=id",bt,method="GET")==[]
+assert rpc("erp_request_registration",bt,details)=={"state":"pending"}
+second=rpc("erp_registration_queue",strong)[0]["request_id"]
+assert rpc("erp_review_registration",strong,{"p_request":second,"p_decision":"rejected","p_reference":"CI rejection"})["state"]=="rejected"
+assert rpc("erp_registration_status",bt)=={"state":"rejected"}
+assert call("/rest/v1/erp_company?select=id",bt,method="GET")==[]
+sql("update erp_private.registration_gate set enabled=false;")
+assert rpc("erp_registration_queue",strong)==[]
+assert sql("select count(*) from erp_private.registration_requests where state='approved' and reviewed_by is not null;")=="1"
+print("M26_REGISTRATION_MFA_APPROVAL_SEPARATE_TRIAL_ISOLATION_PASS")
