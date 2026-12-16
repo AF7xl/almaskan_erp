@@ -1,54 +1,51 @@
-// Public demonstration entry point. Do not import main.dart, AuthGate,
-// LiveWorkspace, or Supabase. The legacy design preview uses in-memory
-// fictional data only. This is not a full-feature customer trial.
+// Standalone public marketing website. Legacy filename retained for the
+// preview and release scripts. No workspace, AuthGate or Supabase imports.
 import 'package:flutter/material.dart';
-import 'erp_theme.dart';
-import 'workspace.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'marketing_page.dart';
 import 'infit_brand.dart';
 
-void main() {
+void main(){
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const ErpDemoApp());
 }
 
 class ErpDemoApp extends StatelessWidget {
   const ErpDemoApp({super.key});
-
+  static const localTrial=bool.fromEnvironment('INFIT_LOCAL_TRIAL');
+  Future<void> access(BuildContext context,{required bool trial}) async{
+    // Only the explicitly selected local testing build may open a customer
+    // destination. Commercial origin must be approved in a later release.
+    if(localTrial){
+      try{
+        if(await launchUrl(Uri.parse('http://127.0.0.1:3003'),webOnlyWindowName:'_blank')){
+          return;
+        }
+      }catch(_){
+        // Use the same explanatory dialog if the local browser cannot open.
+      }
+      if(!context.mounted){
+        return;
+      }
+    }
+    if(!context.mounted){
+      return;
+    }
+    await showDialog<void>(context:context,builder:(context)=>AlertDialog(
+      title:Text(trial?'Start your free trial':'Customer login'),
+      content:Text(localTrial
+        ?'Start the local customer ERP on port 3003 and use a synthetic test account. No hosted access or payment is enabled.'
+        :'Free-trial registration opens after customer service acceptance. No personal details or payments are collected on this website.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
+    ));
+  }
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: 'InfitBooks — From projects to payments',
-    theme: buildErpTheme().copyWith(colorScheme:ColorScheme.fromSeed(seedColor:InfitBrand.forest,primary:InfitBrand.forest,secondary:InfitBrand.green)),
-    home: Builder(builder:(context)=>MarketingPage(openWorkspace:(){
-      Navigator.of(context).push(MaterialPageRoute<void>(builder:(context)=>Column(children:[
-        Material(color:Colors.white,child:Align(alignment:Alignment.centerLeft,
-          child:TextButton.icon(onPressed:()=>Navigator.of(context).pop(),
-            icon:const Icon(Icons.arrow_back),label:const Text('Back to website')))),
-        const Expanded(child:Workspace()),
-      ])));
-    })),
-    builder: (context, child) => Column(
-      children: [
-        Material(
-          color: InfitBrand.forest,
-          child: const SafeArea(
-            bottom: false,
-            child: SizedBox(
-              width: double.infinity,
-              child: Padding(
-                padding: EdgeInsets.all(8),
-                child: Text(
-                  'DEMONSTRATION ONLY — Fictional data. Do not enter real business information.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white, fontSize: 12),
-                ),
-              ),
-            ),
-          ),
-        ),
-        Expanded(child: child ?? const SizedBox.shrink()),
-      ],
-    ),
+  Widget build(BuildContext context)=>MaterialApp(
+    debugShowCheckedModeBanner:false,
+    title:'InfitBooks — From projects to payments',
+    theme:ThemeData(useMaterial3:true,fontFamily:'PlusJakartaSans',
+      colorScheme:ColorScheme.fromSeed(seedColor:InfitBrand.forest,primary:InfitBrand.forest,secondary:InfitBrand.green),
+      scaffoldBackgroundColor:Colors.white),
+    home:Builder(builder:(context)=>MarketingPage(onTrial:()=>access(context,trial:true),onLogin:()=>access(context,trial:false))),
   );
 }
