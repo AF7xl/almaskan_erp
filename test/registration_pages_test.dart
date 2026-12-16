@@ -10,11 +10,13 @@ void main(){
     await tester.enterText(fields.at(0),'sample@example.invalid');
     await tester.enterText(fields.at(1),'synthetic-long-password');
     await tester.enterText(fields.at(2),'different-long-password');
-    await tester.tap(find.text('Create account').last);
+    await tester.ensureVisible(find.widgetWithText(FilledButton,'Create account'));
+    await tester.tap(find.widgetWithText(FilledButton,'Create account'));
     await tester.pumpAndSettle();
     expect(calls,0);
     await tester.enterText(fields.at(2),'synthetic-long-password');
-    await tester.tap(find.text('Create account').last);
+    await tester.ensureVisible(find.widgetWithText(FilledButton,'Create account'));
+    await tester.tap(find.widgetWithText(FilledButton,'Create account'));
     await tester.pumpAndSettle();
     expect(calls,1);
     expect(find.textContaining('check your email'),findsOneWidget);
