@@ -144,7 +144,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     Text(label,style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:8),Text('AED ${_m(value)}',style:Theme.of(context).textTheme.headlineSmall?.copyWith(color:ErpStyle.brand)),
   ]));
   String invoiceStatus(PaymentRow r)=>r['_removed']==true?(_f(r['outstanding_fils'])>0?'Removed / unpaid':'Removed'):_f(r['credited_fils'])>0?(_f(r['effective_total_fils'])==0?'Fully credited':_f(r['outstanding_fils'])>0?'Partial credit / outstanding':'Partial credit / paid'):_f(r['outstanding_fils'])==0?'Paid':'Outstanding';
-  Widget status(String label)=>Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:const Color(0xFFF3E5EA),borderRadius:BorderRadius.circular(8)),child:Text(label,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:ErpStyle.brand)));
+  Widget status(String label)=>Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:const Color(0xFFE5F1DF),borderRadius:BorderRadius.circular(8)),child:Text(label,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:ErpStyle.brand)));
   Widget invoiceCard(PaymentRow r)=>Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:Text('${r['invoice_number']} · ${r['subject']}',style:Theme.of(context).textTheme.titleMedium)),const SizedBox(width:8),status(invoiceStatus(r))]),
     const SizedBox(height:8),Text('${name(r['customer_id'] as String)} · ${projectName(r['project_id'])}',style:Theme.of(context).textTheme.bodySmall),
@@ -384,7 +384,7 @@ class _ReceiptEditorState extends State<ReceiptEditor>{
     return EditorPanel(title:'Payment summary',description:'Review amounts before confirming.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       for(final v in [('Available amount',a),('Allocated amount',b)])Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(v.$1,style:Theme.of(context).textTheme.bodySmall),Text(v.$2==null?'—':'AED ${_m(v.$2)}',style:Theme.of(context).textTheme.titleMedium)])),
       const SizedBox(height:12),const Divider(),const SizedBox(height:12),
-      Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFF5EAED),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFE8F2E8),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Text('REMAINING CUSTOMER CREDIT',style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,color:ErpStyle.brand)),
         const SizedBox(height:8),Text(valid?'AED ${_m(a-b)}':'—',key:const ValueKey('receipt-remaining'),style:const TextStyle(fontSize:24,fontWeight:FontWeight.w900,color:ErpStyle.brand)),
       ])),
