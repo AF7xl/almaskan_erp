@@ -21,7 +21,8 @@ void main(){
       saver:(data,old) async{payload=data;revision=old;return {...data,'revision':4};},
     )))));
     await tester.pumpAndSettle();
-    expect(find.text('Electronic address (format only): 0235:1990000001'),findsOneWidget);
+    expect(find.text('E-invoicing address: 0235:1990000001'),findsOneWidget);
+    expect(find.textContaining('Network registration is not yet verified.'),findsOneWidget);
     await tester.ensureVisible(find.text('Save e-invoicing details'));
     await tester.tap(find.text('Save e-invoicing details'));
     await tester.pumpAndSettle();
