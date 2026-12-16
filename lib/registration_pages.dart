@@ -94,7 +94,8 @@ class _RegistrationRequestPageState extends State<RegistrationRequestPage>{
 }
 
 class RegistrationQueuePage extends StatefulWidget{
-  const RegistrationQueuePage({super.key,required this.load,required this.review});
+  const RegistrationQueuePage({super.key,required this.load,required this.review,required this.back});
+  final VoidCallback back;
   final Future<List<Map<String,dynamic>>> Function() load;
   final Future<void> Function(String,String,String) review;
   @override
@@ -124,7 +125,7 @@ class _RegistrationQueuePageState extends State<RegistrationQueuePage>{
     finally{if(mounted)setState((){busy=false;feed=widget.load();});}
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Company access requests'),actions:[
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(leading:IconButton(onPressed:busy?null:widget.back,icon:const Icon(Icons.arrow_back)),title:const Text('Company access requests'),actions:[
     IconButton(onPressed:busy?null:()=>setState(()=>feed=widget.load()),icon:const Icon(Icons.refresh))]),
     body:FutureBuilder<List<Map<String,dynamic>>>(future:feed,builder:(context,s){
       if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
