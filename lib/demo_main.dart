@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'erp_theme.dart';
 import 'workspace.dart';
+import 'marketing_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,7 +19,14 @@ class ErpDemoApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: 'ERP — Sample workspace',
     theme: buildErpTheme(),
-    home: const Workspace(),
+    home: Builder(builder:(context)=>MarketingPage(openWorkspace:(){
+      Navigator.of(context).push(MaterialPageRoute<void>(builder:(context)=>Column(children:[
+        Material(color:Colors.white,child:Align(alignment:Alignment.centerLeft,
+          child:TextButton.icon(onPressed:()=>Navigator.of(context).pop(),
+            icon:const Icon(Icons.arrow_back),label:const Text('Back to website')))),
+        const Expanded(child:Workspace()),
+      ])));
+    })),
     builder: (context, child) => Column(
       children: [
         Material(
