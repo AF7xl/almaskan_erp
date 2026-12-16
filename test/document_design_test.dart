@@ -103,12 +103,31 @@ void main(){
     expect(()=>quotationPresentationProfile(row,{...current,'id':2},assets),throwsStateError);
     expect(()=>quotationPresentationProfile(row,current,{'logo':'2/logo/current.png'}),throwsStateError);
     final historical={...row,'company_snapshot':{'legal_name':'Other issuer','trn':'100000000000002'}};
-    expect(quotationPresentationProfile(historical,current,assets),historical);
+    final rebranded=quotationPresentationProfile(historical,current,assets);
+    expect((rebranded['company_snapshot'] as Map)['legal_name'],current['legal_name']);
+    expect((rebranded['company_snapshot'] as Map)['trn'],current['trn']);
+    expect((rebranded['company_snapshot'] as Map)['document_assets'],{'logo':'1/logo/current.png'});
+    expect((historical['company_snapshot'] as Map)['legal_name'],'Other issuer');
+    expect(()=>quotationPresentationProfile({...historical,'company_snapshot':{'id':2}},current,assets),throwsStateError);
     final existing={...row,'company_snapshot':{'legal_name':current['legal_name'],'trn':current['trn'],'address':'Original address','document_assets':{'logo':'1/logo/old.png'}}};
     final updated=CommercialDocument(quotationPresentationProfile(existing,current,assets),invoice:false);
-    expect(updated.company['address'],'Original address');
+    expect(updated.company['address'],current['address']);
     expect(updated.company['document_assets'],{'logo':'1/logo/current.png'});
     expect(()=>quotationPresentationProfile({...row,'kind':'tax_invoice'},current,assets),throwsStateError);
+  });
+  test('quotation display numbers omit revision suffix without changing issued identifiers',(){
+    final old={...quote(),'quote_number':'QT-26-01-R1','base_number':'QT-26-01','revision':1};
+    expect(CommercialDocument(old,invoice:false).numberLabel,'# QT-26-01');
+    expect(visibleQuotationNumber({...old,'quote_number':'QT-26-01-R2','revision':2}),'QT-26-01');
+    expect(visibleQuotationNumber({'quote_number':'QT-26-01-R12'}),'QT-26-01');
+    expect(visibleQuotationNumber({'quote_number':'CUSTOM-R1','revision':0}),'CUSTOM-R1');
+    expect(visibleQuotationNumber({'base_number':'QT-26-01'}),'');
+    expect(old['quote_number'],'QT-26-01-R1');
+    final inv={...old,'kind':'invoice','invoice_number':'INV-26-001'};
+    expect(CommercialDocument(inv,invoice:true).numberLabel,'# INV-26-001');
+    expect(CommercialDocument(inv,invoice:true).meta.firstWhere((m)=>m.$1=='P.O. / QTN No.').$2,'QT-26-01');
+    final tax={...inv,'kind':'tax_invoice','invoice_number':'TIN-26-002'};
+    expect(CommercialDocument(tax,invoice:true).numberLabel,'# TIN-26-002');
   });
   test('unknown and invalid snapshots use original design',(){
     expect(DocumentDesign.fromSnapshot(null),same(DocumentDesign.classic));
