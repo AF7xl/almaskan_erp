@@ -439,7 +439,7 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
     return EditorPanel(title:'Expense summary',description:'Live amounts · AED',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       for(final pair in [('Invoice net',a),('Actual VAT',b),('VAT marked recoverable',c)])Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(pair.$1,style:Theme.of(context).textTheme.bodySmall),Text(pair.$2==null?'—':'AED ${_m(pair.$2)}',style:Theme.of(context).textTheme.titleMedium)])),
       const SizedBox(height:12),const Divider(),const SizedBox(height:12),
-      Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFF5EAED),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:const Color(0xFFE8F2E8),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Text('TOTAL INCLUDING VAT',style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,color:ErpStyle.brand)),
         const SizedBox(height:8),Text(gross==null?'—':'AED ${_m(gross)}',key:const ValueKey('expense-total'),style:const TextStyle(fontSize:24,fontWeight:FontWeight.w900,color:ErpStyle.brand)),
       ])),
