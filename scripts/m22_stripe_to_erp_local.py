@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from m22_stripe_sandbox import (AMOUNT,API_VERSION,bound_subscription,
-    check_customer,identifier,invoice_evidence,test_key,validate_price)
+    check_customer,identifier,invoice_evidence,invoice_intent_id,provider_client,test_key,validate_price)
 
 def local_stack(config):
     parsed=urlparse(config["API_URL"])
@@ -39,7 +39,7 @@ def canonical_payment(stripe,invoice_id,customer,subscription,price):
     evidence=invoice_evidence(invoice,customer,subscription,price)
     if evidence["invoice"]!=invoice_id or invoice.get("collection_method")!="charge_automatically" or invoice.get("billing_reason") not in ("subscription_create","subscription_cycle"):
         raise ValueError("Unsupported invoice")
-    intent_id=identifier(invoice.get("payment_intent"),"pi_")
+    intent_id=invoice_intent_id(stripe,invoice)
     intent=stripe.PaymentIntent.retrieve(intent_id)
     if (intent.get("id")!=intent_id or intent.get("livemode") is not False
         or intent.get("customer")!=customer or intent.get("currency")!="aed"
@@ -103,8 +103,7 @@ def main():
         cfg=json.load(f)
     local_stack(cfg)
     import stripe
-    stripe.api_key=test_key(os.environ.get("STRIPE_TEST_SECRET_KEY"))
-    stripe.api_version=API_VERSION
+    stripe=provider_client(stripe,test_key(os.environ.get("STRIPE_TEST_SECRET_KEY")))
     customer=identifier(os.environ.get("STRIPE_TEST_CUSTOMER_ID"),"cus_")
     subscription=identifier(os.environ.get("STRIPE_TEST_SUBSCRIPTION_ID"),"sub_")
     price=identifier(os.environ.get("STRIPE_TEST_PRICE_ID"),"price_")
