@@ -46,7 +46,32 @@ Future<DocumentAssets> withIssuedLetterhead(DocumentAssets assets,DocumentDesign
   return DocumentAssets(logo:assets.logo,stamp:assets.stamp,signature:assets.signature,letterhead:pw.MemoryImage(await readLetterhead(path,companyId)));
 }
 
-Future<DocumentDesign?> draftDocumentDesign(int companyId,String kind) async{
+Future<DocumentDesign?> currentDocumentPreference(int companyId,String kind) async{
   final result=await Supabase.instance.client.from('erp_document_designs').select().eq('company_id',companyId).eq('kind',kind).maybeSingle();
-  return result==null?DocumentDesign.classic:DocumentDesign.fromSnapshot({'version':1,...result});
+  return result==null?null:DocumentDesign.fromSnapshot({'version':1,...result});
+}
+
+Future<DocumentDesign?> draftDocumentDesign(int companyId,String kind) async=>
+  await currentDocumentPreference(companyId,kind)??DocumentDesign.classic;
+
+/// Display preference only: never mutate the issued quotation or its archive.
+class QuotationLayouts {
+  const QuotationLayouts({required this.original,required this.preference});
+  final DocumentDesign? original,preference;
+  DocumentDesign get originalLayout=>original??DocumentDesign.classic;
+  DocumentDesign get currentLayout=>preference??originalLayout;
+  bool get changed=>currentLayout.preset!=originalLayout.preset||
+    currentLayout.accentHex!=originalLayout.accentHex||
+    currentLayout.letterheadPath!=originalLayout.letterheadPath;
+}
+
+Future<QuotationLayouts> loadQuotationLayouts(Map row) async{
+  final companyId=row['company_id'];
+  final kind=row['kind']?.toString()??'quotation';
+  if(companyId is! int||!{'quotation','variation'}.contains(kind)){
+    throw StateError('Quotation design unavailable');
+  }
+  final original=await issuedDocumentDesign(row,kind);
+  final preference=await currentDocumentPreference(companyId,kind);
+  return QuotationLayouts(original:original,preference:preference);
 }
