@@ -274,7 +274,7 @@ class _CompanySettingsState extends State<CompanySettings> {
     if(!ready)return EditorPanel(title:'Settings unavailable',child:Column(children:[Text(message??'Settings unavailable'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       EditorPanel(title:'Company settings',description:'Changes apply only to the active company.',child:Wrap(spacing:10,runSpacing:8,children:[
-        for(final t in settingsSections)ChoiceChip(showCheckmark:false,label:Text(t),selected:section==t,onSelected:busy?null:(_)=>setState((){section=t;message=null;})),
+        for(final t in settingsSections)GuideHighlight(task:t=='Branding'||t=='Document designer'?'design':t=='Company profile'?'profile':'',child:ChoiceChip(showCheckmark:false,label:Text(t),selected:section==t,onSelected:busy?null:(_)=>setState((){section=t;message=null;}))),
       ])),
       if(busy)const LinearProgressIndicator(),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),
