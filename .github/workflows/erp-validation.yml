@@ -2,6 +2,8 @@ name: ERP validation
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,6 +48,8 @@ jobs:
         run: flutter analyze
       - name: Test
         run: flutter test
+      - name: Browser BOQ entry and validation regression (Chrome)
+        run: flutter test --platform chrome test/estimate_math_test.dart
       - name: Browser image upload regression (Chrome)
         run: flutter test --platform chrome test/private_files_test.dart
       - name: PDF design rendering and content acceptance
