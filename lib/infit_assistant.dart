@@ -44,7 +44,7 @@ GuideTask? guideTopic(String question,{GuideTask? previous}){
 typedef GuideReply=({GuideTask? topic,String text,String? field});
 GuideReply guideReply(String question,{GuideTask? previous,String? previousField,GuideTask? screen}){
   final q=question.toLowerCase().trim();
-  final topic=guideTopic(q,previous:previous)??(RegExp(r'\b(trn|tin|iban|unit|quantity|rate|subject|due date|address|status|markup|margin|vat)\b').hasMatch(q)?previous??screen:null);
+  final topic=guideTopic(q,previous:previous??screen)??(RegExp(r'\b(trn|tin|iban|unit|quantity|rate|subject|due date|address|status|markup|margin|vat)\b').hasMatch(q)?previous??screen:null);
   if(topic==null)return (topic:null,text:'I don’t have a verified answer to that. Ask about an ERP feature or field, or contact your administrator. Do not share passwords, API keys or private records.',field:null);
   String? field;
   for(final name in topic.fields.keys){
@@ -70,10 +70,14 @@ class InfitGuideController extends ChangeNotifier{
   GuideTask? lastTopic;String? lastField;
   bool Function(GuideTask)? navigate;
   SharedPreferences? _prefs;
+  bool _disposed=false;
+  Future<void> _preferenceWrites=Future<void>.value();
+  @override void dispose(){_disposed=true;owner=null;super.dispose();}
   String get _key=>'infit.guide.v2.$user.$company';
   GuideTask get current=>guideTasks[step.clamp(0,guideTasks.length-1).toInt()];
   int get done=>completed.length;
   Future<void> bind(Object token,String identity,int companyId,bool Function(GuideTask) onNavigate) async{
+    if(_disposed)return;
     owner=token;user=identity;company=companyId;navigate=onNavigate;
     active=true;visible=false;touring=false;loading=true;step=0;
     module='dashboard';screen='';completed.clear();messages.clear();lastTopic=null;lastField=null;_prefs=null;
@@ -81,6 +85,7 @@ class InfitGuideController extends ChangeNotifier{
     notifyListeners();
     final key=_key;
     try{
+      await _preferenceWrites;
       final prefs=await SharedPreferences.getInstance();
       if(owner!=token||_key!=key)return;
       _prefs=prefs;
@@ -95,7 +100,7 @@ class InfitGuideController extends ChangeNotifier{
     if(owner==token&&_key==key){loading=false;notifyListeners();}
   }
   void detach(Object token){
-    if(owner!=token)return;
+    if(_disposed||owner!=token)return;
     owner=null;user=null;company=null;active=false;visible=false;touring=false;loading=false;navigate=null;_prefs=null;
     completed.clear();messages.clear();lastTopic=null;lastField=null;
     notifyListeners();
@@ -103,7 +108,8 @@ class InfitGuideController extends ChangeNotifier{
   void persist(){
     final p=_prefs;if(p==null||!active)return;
     final key=_key;
-    _savePreferences(p,key,step,touring,completed.entries.map((e)=>'${e.key}:${e.value}').toList());
+    final index=step,tour=touring,tasks=completed.entries.map((e)=>'${e.key}:${e.value}').toList();
+    _preferenceWrites=_preferenceWrites.then((_)=>_savePreferences(p,key,index,tour,tasks));
   }
   Future<void> _savePreferences(SharedPreferences p,String key,int index,bool tour,List<String> tasks) async{
     try{await p.setBool('$key.welcomed',true);await p.setInt('$key.step',index);await p.setBool('$key.touring',tour);await p.setStringList('$key.tasks',tasks);}catch(_){/* Device storage is optional. */}
@@ -115,6 +121,7 @@ class InfitGuideController extends ChangeNotifier{
   }
   void hide(){visible=false;persist();notifyListeners();}
   void setScreen(String value){if(!active)return;module=value;screen='';notifyListeners();}
+  void setEditor(String value){if(!active||screen==value)return;screen=value;notifyListeners();}
   void start(){touring=true;step=guideTasks.indexWhere((t)=>!completed.containsKey(t.id));if(step<0)step=0;visible=true;persist();notifyListeners();}
   void pause(){touring=false;persist();notifyListeners();}
   void ask(String question){
@@ -183,6 +190,27 @@ class _InfitGuideHostState extends State<InfitGuideHost>{
   ));
 }
 
+class GuideScreen extends StatefulWidget{
+  const GuideScreen({super.key,required this.label,required this.child});
+  final String label;final Widget child;
+  @override State<GuideScreen> createState()=>_GuideScreenState();
+}
+class _GuideScreenState extends State<GuideScreen>{
+  InfitGuideController? guide;Object? owner;
+  @override void initState(){
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted)return;
+      guide=InfitGuideScope.of(context);owner=guide?.owner;guide?.setEditor(widget.label);
+    });
+  }
+  @override void dispose(){
+    final g=guide,o=owner,label=widget.label;
+    WidgetsBinding.instance.addPostFrameCallback((_){if(g!=null&&g.owner==o&&g.screen==label)g.setEditor('');});
+    super.dispose();
+  }
+  @override Widget build(BuildContext context)=>widget.child;
+}
 class GuideHighlight extends StatelessWidget{
   const GuideHighlight({super.key,required this.task,required this.child});
   final String task;final Widget child;
