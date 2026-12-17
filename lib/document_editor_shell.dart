@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'erp_theme.dart';
+import 'infit_assistant.dart';
 
 /// Full-page document composition shell. The summary stays visible on wide
 /// screens; both panels scroll independently, and actions are always reachable.
@@ -17,6 +18,7 @@ class DocumentEditorShell extends StatelessWidget{
       automaticallyImplyLeading:false,
       leading:IconButton(tooltip:backLabel,onPressed:busy?null:onCancel,icon:const Icon(Icons.arrow_back)),
       toolbarHeight:72,
+      actions:[IconButton(tooltip:'Infit Assistant',onPressed:()=>showInfitAssistant(context,module:title),icon:const Icon(Icons.support_agent)),const SizedBox(width:8)],
       title:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
         Text(title,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleLarge),
         if(subtitle.isNotEmpty)Text(subtitle,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall),
