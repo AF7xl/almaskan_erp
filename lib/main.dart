@@ -5,6 +5,7 @@ import 'auth_gate.dart';
 import 'erp_theme.dart';
 import 'runtime_diagnostics.dart';
 import 'erp_environment.dart';
+import 'infit_assistant.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -70,10 +71,14 @@ class AlMaskanApp extends StatelessWidget {
       title: testMode ? 'InfitBooks — Local test' : staging ? 'InfitBooks — Staging' : 'InfitBooks',
       theme: buildErpTheme(),
       home: demo ? const Workspace() : const AuthGate(),
-      builder: (testMode || staging) ? (context, child) => Column(children: [
-        TestEnvironmentNotice(staging:staging),
-        Expanded(child: child ?? const SizedBox.shrink()),
-      ]) : null,
+      builder:(context,child){
+        final content=child??const SizedBox.shrink();
+        final workspace=demo?content:InfitGuideHost(child:content);
+        return testMode||staging?Column(children:[
+          TestEnvironmentNotice(staging:staging),
+          Expanded(child:workspace),
+        ]):workspace;
+      },
     );
   }
 }
