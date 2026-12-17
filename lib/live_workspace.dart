@@ -9,6 +9,8 @@ import 'infit_brand.dart';
 import 'einvoicing_workspace.dart';
 import 'mfa_setup.dart';
 import 'subscription_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'infit_assistant.dart';
 
 enum ErpModule {
   dashboard('Dashboard', Icons.dashboard_outlined),
@@ -27,9 +29,10 @@ enum ErpModule {
 class LiveWorkspace extends StatefulWidget {
   const LiveWorkspace({
     super.key, required this.displayName, required this.companies,
-    required this.onSignOut, required this.onRefreshAccess, this.subscriptionStatus, this.reportLoader=loadFinancialReport, this.dashboardLoader=loadDashboardReport,
+    required this.onSignOut, required this.onRefreshAccess, this.assistantUserId, this.subscriptionStatus, this.reportLoader=loadFinancialReport, this.dashboardLoader=loadDashboardReport,
   });
   final String displayName;
+  final String? assistantUserId;
   final Map<String,dynamic>? subscriptionStatus;
   final ReportLoader reportLoader, dashboardLoader;
   final List<Map<String, dynamic>> companies;
@@ -47,7 +50,25 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     super.initState();
     companies = widget.companies.map((c) => Map<String,dynamic>.from(c)).toList();
     companyId = companies.first['id'] as int;
+    WidgetsBinding.instance.addPostFrameCallback((_)=>maybeWelcome());
   }
+  Future<void> maybeWelcome() async{
+    final user=widget.assistantUserId;
+    if(user==null||user.isEmpty)return;
+    try{
+      final prefs=await SharedPreferences.getInstance();
+      final key='infit.assistant.welcome.v1.$user';
+      if(prefs.getBool(key)==true||!mounted||ModalRoute.of(context)?.isCurrent!=true)return;
+      await openAssistant(welcome:true);
+      if(mounted)await prefs.setBool(key,true);
+    }catch(_){/* Local preference is optional; manual help remains available. */}
+  }
+  Future<void> openAssistant({bool welcome=false})=>showInfitAssistant(context,module:selected.name,welcome:welcome,onNavigate:(name){
+    if(!mounted)return;
+    for(final item in ErpModule.values){
+      if(item.name==name){navigate(item);break;}
+    }
+  });
   Map<String,dynamic> get company => companies.firstWhere((c) => c['id'] == companyId);
   void updateCompany(Map<String,dynamic> profile) {
     if (!mounted) return;
@@ -180,13 +201,14 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     return Scaffold(
       appBar:wide?null:AppBar(title:const InfitWordmark(size:22)),
       drawer:wide?null:Drawer(child:Builder(builder:(drawerContext)=>navigation(drawerContext,close:true))),
+      floatingActionButton:FloatingActionButton.extended(heroTag:null,tooltip:'Infit Assistant',onPressed:()=>openAssistant(),icon:const Icon(Icons.support_agent),label:const Text('Ask Infit')),
       body:Row(children:[
         if(wide)SizedBox(key:const ValueKey('desktop-sidebar'),width:collapsed?ErpStyle.railWidth:ErpStyle.sidebarWidth,child:navigation(context,compact:collapsed)),
         Expanded(key:const ValueKey('live-module-content'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           header(wide),
           Expanded(child:SingleChildScrollView(
             key:ValueKey('workspace-scroll-$companyId-${selected.name}'),
-            padding:EdgeInsets.fromLTRB(wide?ErpStyle.s32:ErpStyle.s16,ErpStyle.s24,wide?ErpStyle.s32:ErpStyle.s16,ErpStyle.s32),
+            padding:EdgeInsets.fromLTRB(wide?ErpStyle.s32:ErpStyle.s16,ErpStyle.s24,wide?ErpStyle.s32:ErpStyle.s16,96),
             child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:ErpStyle.pageWidth),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               Text(selected.label,style:Theme.of(context).textTheme.headlineLarge),
               const SizedBox(height:6),
