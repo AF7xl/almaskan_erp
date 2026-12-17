@@ -260,7 +260,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   Widget tabBar(List<String> tabs)=>Container(
     padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(12)),
     child:Wrap(spacing:8,runSpacing:8,children:[
-      for(final tab in tabs)ChoiceChip(showCheckmark:false,label:Text(tab),selected:activeTab==tab,onSelected:(_)=>setState(()=>activeTab=tab)),
+      for(final tab in tabs)GuideHighlight(task:const {'Estimation & BOQ':'estimate','Quotations':'quote','LPOs':'approval','Invoices':'invoice','Tax invoices':'invoice'}[tab]??'',child:ChoiceChip(showCheckmark:false,label:Text(tab),selected:activeTab==tab,onSelected:(_)=>setState(()=>activeTab=tab))),
     ]),
   );
   Widget projectOverview(Record row){
