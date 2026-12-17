@@ -96,14 +96,17 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1500,1000));
     addTearDown(()=>tester.binding.setSurfaceSize(null));
     Map<String,dynamic>? submitted;
-    await tester.pumpWidget(MaterialApp(home:EstimateEditor(
-      companyId:1,projectId:'synthetic',projectLabel:'Synthetic project',
-      templateLoader:(_) async=>[],
-      saveCall:(params) async{
-        submitted=params;
-        return {'id':params['p_id'],'cost_fils':4000000,'selling_fils':4800000};
-      },
-    )));
+    await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(body:FilledButton(
+      onPressed:()=>Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>EstimateEditor(
+        companyId:1,projectId:'synthetic',projectLabel:'Synthetic project',
+        templateLoader:(_) async=>[],
+        saveCall:(params) async{
+          submitted=params;
+          return {'id':params['p_id'],'cost_fils':4000000,'selling_fils':4800000};
+        },
+      ))),child:const Text('Open estimate'),
+    )))));
+    await tester.tap(find.text('Open estimate'));
     await tester.pumpAndSettle();
     Future<void> enter(String label,String value) async{
       final field=find.widgetWithText(TextFormField,label);
@@ -134,6 +137,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(submitted?['p_subject'],'Synthetic shadow gap');
     expect((submitted?['p_lines'] as List).single['unit'],'RM');
+    expect(find.text('Open estimate'),findsOneWidget);
   });
 
   test('zero sales has no defined margin', () {
