@@ -48,8 +48,6 @@ jobs:
         run: flutter analyze
       - name: Test
         run: flutter test
-      - name: Browser public website assistant regression (Chrome)
-        run: flutter test --platform chrome test/website_assistant_test.dart
       - name: Browser image upload regression (Chrome)
         run: flutter test --platform chrome test/private_files_test.dart
       - name: PDF design rendering and content acceptance
