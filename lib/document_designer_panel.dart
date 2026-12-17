@@ -199,7 +199,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     else if(!loading&&!busy&&(!storageReady||(letterhead!=null&&!letterheadReady)))
       const Padding(padding:EdgeInsets.only(bottom:10),child:Text('Your saved designs could not be loaded. Refresh before saving.')),
     Wrap(spacing:8,runSpacing:8,children:[
-      FilledButton.icon(onPressed:busy||loading||!storageReady||(letterhead!=null&&!letterheadReady)||!documentDesignExportsEnabled?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
+      GuideHighlight(task:'design',child:FilledButton.icon(onPressed:busy||loading||!storageReady||(letterhead!=null&&!letterheadReady)||!documentDesignExportsEnabled?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design'))),
       OutlinedButton.icon(onPressed:busy||loading?null:previewPdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export actual sample PDF')),
       TextButton(onPressed:busy||loading?null:()=>setState((){design=DocumentDesign.classic;letterhead=null;letterheadPath=null;}),child:const Text('Reset to classic')),
       TextButton(onPressed:busy||loading?null:load,child:const Text('Refresh')),
