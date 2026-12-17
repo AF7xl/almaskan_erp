@@ -13,7 +13,7 @@ class DocumentEditorShell extends StatelessWidget{
   final bool busy,dirty;
   final String? error;
   @override
-  Widget build(BuildContext context)=>Scaffold(
+  Widget build(BuildContext context)=>GuideScreen(label:title,child:Scaffold(
     appBar:AppBar(
       automaticallyImplyLeading:false,
       leading:IconButton(tooltip:backLabel,onPressed:busy?null:onCancel,icon:const Icon(Icons.arrow_back)),
@@ -44,12 +44,12 @@ class DocumentEditorShell extends StatelessWidget{
           Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
             TextButton(onPressed:busy?null:onCancel,child:const Text('Cancel')),
             if(onReview!=null)OutlinedButton.icon(onPressed:busy?null:onReview,icon:const Icon(Icons.visibility_outlined,size:18),label:const Text('Preview')),
-            FilledButton.icon(onPressed:busy?null:onSave,icon:const Icon(Icons.save_outlined,size:18),label:Text(busy?'Saving…':saveLabel)),
+            GuideHighlight(task:guideTopic(title)?.id??'',child:FilledButton.icon(onPressed:busy?null:onSave,icon:const Icon(Icons.save_outlined,size:18),label:Text(busy?'Saving…':saveLabel))),
           ]),
         ]),
       ]),
     )),
-  );
+  ));
 }
 
 class EditorPanel extends StatelessWidget{
