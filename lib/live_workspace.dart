@@ -9,7 +9,6 @@ import 'infit_brand.dart';
 import 'einvoicing_workspace.dart';
 import 'mfa_setup.dart';
 import 'subscription_page.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'infit_assistant.dart';
 
 enum ErpModule {
@@ -52,23 +51,39 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     companyId = companies.first['id'] as int;
     WidgetsBinding.instance.addPostFrameCallback((_)=>maybeWelcome());
   }
+  final guideOwner=Object();
+  InfitGuideController? guide;
+  String? guideTab,guideSettingsSection;
+  int guideNavigation=0;
   Future<void> maybeWelcome() async{
-    final user=widget.assistantUserId;
-    if(user==null||user.isEmpty)return;
-    try{
-      final prefs=await SharedPreferences.getInstance();
-      final key='infit.assistant.welcome.v1.$user';
-      if(prefs.getBool(key)==true||!mounted||ModalRoute.of(context)?.isCurrent!=true)return;
-      await openAssistant(welcome:true);
-      if(mounted)await prefs.setBool(key,true);
-    }catch(_){/* Local preference is optional; manual help remains available. */}
-  }
-  Future<void> openAssistant({bool welcome=false})=>showInfitAssistant(context,module:selected.name,welcome:welcome,onNavigate:(name){
     if(!mounted)return;
-    for(final item in ErpModule.values){
-      if(item.name==name){navigate(item);break;}
-    }
-  });
+    final user=widget.assistantUserId;
+    guide=InfitGuideScope.of(context);
+    if(user==null||user.isEmpty||guide==null)return;
+    await guide!.bind(guideOwner,user,companyId,openGuideSection);
+    if(mounted&&guide?.owner==guideOwner)guide!.setScreen(selected.name);
+  }
+  bool openGuideSection(GuideTask task){
+    if(!mounted||ModalRoute.of(context)?.isCurrent!=true)return false;
+    final item=ErpModule.values.where((m)=>m.name==task.module).firstOrNull;
+    if(item==null)return false;
+    setState((){
+      if(item!=ErpModule.projects||task.id=='project')initialProjectId=null;
+      selected=item;
+      guideTab=task.tab.isEmpty?null:task.tab;
+      guideSettingsSection=task.id=='design'?'Document designer':null;
+      guideNavigation++;
+    });
+    guide?.setScreen(task.title);
+    return true;
+  }
+  void openAssistant()=>guide?.show();
+  @override
+  void dispose(){
+    final g=guide;
+    WidgetsBinding.instance.addPostFrameCallback((_)=>g?.detach(guideOwner));
+    super.dispose();
+  }
   Map<String,dynamic> get company => companies.firstWhere((c) => c['id'] == companyId);
   void updateCompany(Map<String,dynamic> profile) {
     if (!mounted) return;
@@ -80,7 +95,8 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
   String? initialProjectId;
   void navigate(ErpModule item){
     if(selected==item)return;
-    setState((){selected=item;initialProjectId=null;});
+    setState((){selected=item;initialProjectId=null;guideTab=null;guideSettingsSection=null;});
+    guide?.setScreen(item.name);
   }
   Widget navAction({required String title,required IconData icon,required VoidCallback onTap,bool compact=false,bool active=false}){
     return Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Tooltip(
@@ -139,7 +155,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
             if(close)Navigator.pop(context);
             Navigator.of(this.context).push<void>(MaterialPageRoute(builder:(_)=>const MfaSetupPage())).then((_){if(mounted)widget.onRefreshAccess();});
           }),
-          navAction(title:'Sign out',icon:Icons.logout,compact:compact,onTap:(){if(close)Navigator.pop(context);widget.onSignOut();}),
+          navAction(title:'Sign out',icon:Icons.logout,compact:compact,onTap:(){if(close)Navigator.pop(context);guide?.detach(guideOwner);widget.onSignOut();}),
         ]))),
       ));
     })));
@@ -158,7 +174,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           icon:const Icon(Icons.expand_more),
           style:const TextStyle(fontSize:14,color:ErpStyle.ink,fontWeight:FontWeight.w700),
           items:companies.map((c)=>DropdownMenuItem<int>(value:c['id'] as int,child:Text(c['short_name'] as String,overflow:TextOverflow.ellipsis))).toList(),
-          onChanged:(value){if(value!=null&&value!=companyId)setState((){companyId=value;initialProjectId=null;});},
+          onChanged:(value){if(value!=null&&value!=companyId){setState((){companyId=value;initialProjectId=null;guideTab=null;guideSettingsSection=null;});maybeWelcome();}},
         )),
       ])),
     ]),
@@ -185,8 +201,8 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
   };
   Widget moduleContent(){
     if(selected==ErpModule.einvoicing)return EInvoicingWorkspace(key:ValueKey('$companyId-einvoicing'),companyId:companyId,companyName:company['legal_name']?.toString()??'');
-    if(selected==ErpModule.settings)return CompanySettings(key:ValueKey(companyId),companyId:companyId,onSaved:updateCompany);
-    if(selected==ErpModule.projects||selected==ErpModule.customers)return RecordsWorkspace(key:ValueKey('$companyId-${selected.name}'),companyId:companyId,projectsMode:selected==ErpModule.projects,initialProjectId:initialProjectId,onOpenProject:(id)=>setState((){initialProjectId=id;selected=ErpModule.projects;}));
+    if(selected==ErpModule.settings)return CompanySettings(key:ValueKey('$companyId-settings-$guideNavigation'),companyId:companyId,onSaved:updateCompany,initialSection:guideSettingsSection);
+    if(selected==ErpModule.projects||selected==ErpModule.customers)return RecordsWorkspace(key:ValueKey('$companyId-${selected.name}-$guideNavigation'),companyId:companyId,projectsMode:selected==ErpModule.projects,initialProjectId:initialProjectId,initialTab:guideTab,onProjectSelection:(id)=>initialProjectId=id,onOpenProject:(id)=>setState((){initialProjectId=id;selected=ErpModule.projects;}));
     if(selected==ErpModule.finance)return PaymentsWorkspace(key:ValueKey('$companyId-finance'),companyId:companyId);
     if(selected==ErpModule.expenses)return ExpensesWorkspace(key:ValueKey('$companyId-expenses'),companyId:companyId);
     return FinancialWorkspace(
