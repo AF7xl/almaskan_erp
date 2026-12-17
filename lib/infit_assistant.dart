@@ -39,7 +39,7 @@ HelpTopic? findInfitHelp(String question){
   for(final topic in infitHelpTopics){
     var total=0;
     for(final word in topic.keywords){
-      if(RegExp('(^|[^a-z0-9])'+RegExp.escape(word)+'[a-z0-9]*').hasMatch(q)){
+      if(RegExp('(^|[^a-z0-9])${RegExp.escape(word)}[a-z0-9]*').hasMatch(q)){
         total+=word.contains(' ')||word.contains('-')?5:word.length>=7?3:2;
       }
     }
