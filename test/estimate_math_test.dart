@@ -1,6 +1,8 @@
 import 'package:almaskan_erp/estimate_math.dart';
 import 'package:almaskan_erp/quote_math.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart';
+import 'package:almaskan_erp/estimation_workspace.dart';
 
 void main() {
   EstimateLine line({
@@ -78,6 +80,60 @@ void main() {
     expect(normalizedEstimateLine({'description':'  Work  ','quantity':'500','section':'','unit':'SQM','subcontract':'','other':'  ','material':'18.00'}),{'description':'Work','quantity':'500','section':'','unit':'SQM','subcontract':'0','other':'0','material':'18.00'});
     expect(calculateEstimate([line(quantity:'',subcontract:'')],'25'),isNull);
     expect(calculateEstimate([line(subcontract:'abc')],'25'),isNull);
+  });
+
+  test('RM example and lowercase unit normalize without changing the arithmetic',(){
+    final totals=calculateEstimate([line(quantity:'1000',unit:' rm ',material:'10.00',labour:'5.00',transport:'5.00',subcontract:'10',other:'10')],'20')!;
+    expect(totals.costFils,4000000);
+    expect(totals.sellingFils,4800000);
+    expect(totals.profitFils,800000);
+    expect(totals.lines.single.toQuoteLine()['unit'],'RM');
+    expect(normalizedEstimateLine({'unit':' rm '})['unit'],'RM');
+    expect(estimateLineIssue(line(material:'5.001')),contains('Material'));
+    expect(estimateMarkupIssue(''),isNotNull);
+  });
+  testWidgets('BOQ entry journey displays totals, specific errors and reconciled save',(tester) async{
+    await tester.binding.setSurfaceSize(const Size(1500,1000));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    Map<String,dynamic>? submitted;
+    await tester.pumpWidget(MaterialApp(home:EstimateEditor(
+      companyId:1,projectId:'synthetic',projectLabel:'Synthetic project',
+      templateLoader:(_) async=>[],
+      saveCall:(params) async{
+        submitted=params;
+        return {'id':params['p_id'],'cost_fils':4000000,'selling_fils':4800000};
+      },
+    )));
+    await tester.pumpAndSettle();
+    Future<void> enter(String label,String value) async{
+      final field=find.widgetWithText(TextFormField,label);
+      expect(field,findsOneWidget);
+      await tester.ensureVisible(field);
+      await tester.enterText(field,value);
+      await tester.pumpAndSettle();
+    }
+    await enter('Subject','Synthetic shadow gap');
+    await enter('Work description','Supply of 10×10mm shadow gap.');
+    await enter('Quantity','1000');
+    await enter('Unit (e.g. SQM)','rm');
+    await enter('Material','10.00');
+    await enter('Labour','5.00');
+    await enter('Transportation','5.00');
+    await enter('Subcontractor','10');
+    await enter('Other','10');
+    expect(find.text('Estimated cost: AED 40,000.00'),findsOneWidget);
+    expect(find.text('Proposed quotation (excl. VAT): AED 48,000.00'),findsOneWidget);
+    expect(find.text('Estimated profit: AED 8,000.00'),findsOneWidget);
+    await enter('Other','bad');
+    expect(find.textContaining('Other: enter a nonnegative amount'),findsWidgets);
+    await tester.tap(find.text('Save estimate'));
+    await tester.pumpAndSettle();
+    expect(submitted,isNull);
+    await enter('Other','10');
+    await tester.tap(find.text('Save estimate'));
+    await tester.pumpAndSettle();
+    expect(submitted?['p_subject'],'Synthetic shadow gap');
+    expect((submitted?['p_lines'] as List).single['unit'],'RM');
   });
 
   test('zero sales has no defined margin', () {
