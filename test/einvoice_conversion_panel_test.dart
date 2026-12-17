@@ -1,8 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/einvoice_conversion_panel.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main(){
+  test('preparation diagnostics distinguish session, access, missing service and backend errors',(){
+    for(final status in [400,401,403,404,429,500,503]){
+      expect(eInvoicePreparationFailure(status),contains('$status'));
+    }
+    expect(eInvoicePreparationFailure(0),'Unable to prepare invoice. Retry.');
+  });
+  testWidgets('failed preview exposes safe status and allows rechecking',(tester) async{
+    var calls=0;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoiceConversionPanel(
+      companyId:1,invoiceId:'test',simple:true,call:(company,id) async{
+        calls++;
+        if(calls==1)throw const FunctionException(status:503,details:'secret backend response');
+        return {'status':'prepared_locally','send_enabled':false,'invoice_number':'TEST-01'};
+      },
+    )))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('service failed (503)'),findsOneWidget);
+    expect(find.textContaining('secret backend response'),findsNothing);
+    await tester.tap(find.text('Recheck saved invoice'));
+    await tester.pumpAndSettle();
+    expect(calls,2);
+    expect(find.text('Financial conversion passed — local preview'),findsOneWidget);
+    expect(find.text('Recheck saved invoice'),findsOneWidget);
+    expect(find.textContaining('Sending disabled'),findsOneWidget);
+  });
   test('payment terms use the saved invoice calendar date across month and year boundaries',(){
     expect(eInvoiceDueDate('2026-12-12',0),'2026-12-12');
     expect(eInvoiceDueDate('2026-12-12',7),'2026-12-19');
