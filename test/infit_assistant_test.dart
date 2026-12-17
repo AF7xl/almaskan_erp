@@ -82,6 +82,59 @@ void main(){
     expect(guide.messages.where((m)=>m.$1).length,2);
     expect(tester.takeException(),isNull);
   });
+  testWidgets('assistant has its own working overlay on desktop and narrow layouts',(tester)async{
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize=const Size(1400,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    late InfitGuideController guide;
+    await tester.pumpWidget(MaterialApp(
+      builder:(context,child)=>InfitGuideHost(child:child!),
+      home:Builder(builder:(context){
+        guide=InfitGuideScope.of(context)!;
+        return const Scaffold(body:Text('ERP workspace'));
+      }),
+    ));
+    await guide.bind(Object(),'overlay-test',1,(_)=>true);
+    await tester.pumpAndSettle();
+    guide.pause();
+    await tester.pumpAndSettle();
+
+    for(final size in const [Size(1400,900),Size(900,700)]){
+      tester.view.physicalSize=size;
+      await tester.pumpAndSettle();
+      final panel=find.byType(InfitAssistantPanel);
+      final input=find.descendant(of:panel,matching:find.byType(TextField));
+      final panelOverlay=Overlay.maybeOf(tester.element(input));
+      final workspaceOverlay=Overlay.maybeOf(tester.element(find.text('ERP workspace')));
+      expect(panelOverlay,isNotNull);
+      expect(workspaceOverlay,isNotNull);
+      expect(panelOverlay,isNot(same(workspaceOverlay)));
+      final bounds=tester.getRect(panel);
+      expect(bounds.left,greaterThanOrEqualTo(0));
+      expect(bounds.top,greaterThanOrEqualTo(0));
+      expect(bounds.right,lessThanOrEqualTo(size.width));
+      expect(bounds.bottom,lessThanOrEqualTo(size.height));
+
+      final count=guide.messages.length;
+      await tester.enterText(input,'How do I create a quotation?');
+      await tester.tap(find.byTooltip('Send question'));
+      await tester.pumpAndSettle();
+      expect(guide.messages.length,count+2);
+      expect(guide.messages.last.$3?.id,'quote');
+      expect(tester.takeException(),isNull);
+
+      await tester.tap(find.byTooltip('Minimize assistant'));
+      await tester.pumpAndSettle();
+      expect(panel,findsNothing);
+      expect(find.text('ERP workspace'),findsOneWidget);
+      guide.show();
+      await tester.pumpAndSettle();
+      expect(panel,findsOneWidget);
+      expect(tester.takeException(),isNull);
+    }
+  });
   testWidgets('welcome appears once per account and company and can resume manually',(tester)async{
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize=const Size(1400,1000);
