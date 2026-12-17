@@ -88,7 +88,7 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
   Future<void> edit([EstimateRow? source]) async {
     if (busy || loading || !ready) return;
     final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      fullscreenDialog: true, builder: (_) => _EstimateEditor(
+      fullscreenDialog: true, builder: (_) => EstimateEditor(
         companyId: widget.companyId, projectId: widget.projectId,
         projectLabel: widget.projectLabel, source: source)));
     if (saved == true && mounted) await load();
@@ -167,17 +167,23 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
   }
 }
 
-class _EstimateEditor extends StatefulWidget {
-  const _EstimateEditor({required this.companyId, required this.projectId,
-    required this.projectLabel, this.source});
+typedef EstimateSaveCall=Future<dynamic> Function(Map<String,dynamic> params);
+Future<dynamic> _saveProjectEstimate(Map<String,dynamic> params) async=>
+  await Supabase.instance.client.rpc('erp_save_project_estimate',params:params);
+
+class EstimateEditor extends StatefulWidget {
+  const EstimateEditor({super.key,required this.companyId, required this.projectId,
+    required this.projectLabel, this.source,this.templateLoader=loadCompanyCostTemplates,this.saveCall=_saveProjectEstimate});
   final int companyId;
   final String projectId, projectLabel;
   final EstimateRow? source;
+  final Future<List<CostTemplate>> Function(int) templateLoader;
+  final EstimateSaveCall saveCall;
   @override
-  State<_EstimateEditor> createState() => _EstimateEditorState();
+  State<EstimateEditor> createState() => _EstimateEditorState();
 }
 
-class _EstimateEditorState extends State<_EstimateEditor> {
+class _EstimateEditorState extends State<EstimateEditor> {
   late String subject, markup;
   late List<Map<String, String>> rows;
   List<CostTemplate> templates=[];
@@ -208,7 +214,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
     if(!mounted)return;
     setState((){templatesLoading=true;templatesUnavailable=false;});
     try{
-      final result=await loadCompanyCostTemplates(widget.companyId);
+      final result=await widget.templateLoader(widget.companyId);
       if(mounted)setState((){templates=result;templatesLoading=false;});
     }catch(_){
       if(mounted)setState((){templates=[];templatesLoading=false;templatesUnavailable=true;});
@@ -228,26 +234,44 @@ class _EstimateEditorState extends State<_EstimateEditor> {
     setState(()=>rows[index]=applyCostTemplate(rows[index],template));
   }
 
-  EstimateTotals? get totals => calculateEstimate([
-    for (final r in rows) EstimateLine(description: r['description']!, quantity: r['quantity']!,
-      unit: r['unit']!, material: r['material']!, labour: r['labour']!,
-      transport: r['transport']!, subcontract: r['subcontract']!, other: r['other']!),
-  ], markup);
-
-  bool get valid => subject.trim().isNotEmpty && subject.trim().length <= 300 &&
-    rows.every((r) => r['description']!.trim().length <= 1500 &&
-      r['section']!.trim().length <= 200 &&
-      RegExp(r'^[A-Z0-9][A-Z0-9 ./_-]{0,19}$').hasMatch(r['unit']!)) && totals != null;
+  EstimateLine input(Map<String,String> r)=>EstimateLine(description:r['description']!,quantity:r['quantity']!,
+    unit:r['unit']!,material:r['material']!,labour:r['labour']!,
+    transport:r['transport']!,subcontract:r['subcontract']!,other:r['other']!);
+  EstimateTotals? get totals=>calculateEstimate(rows.map(input).toList(),markup);
+  String? lineIssue(int i){
+    final row=rows[i];
+    if(row['section']!.trim().length>200)return 'Section must be 200 characters or fewer.';
+    final issue=estimateLineIssue(input(row));
+    if(issue!=null)return issue;
+    if(estimateMarkupIssue(markup)==null&&calculateEstimate([input(row)],markup)==null)return 'Cost or selling amount exceeds the supported limit.';
+    return null;
+  }
+  String? get calculationIssue{
+    final issue=estimateMarkupIssue(markup);
+    if(issue!=null)return issue;
+    for(var i=0;i<rows.length;i++){
+      final problem=lineIssue(i);
+      if(problem!=null)return 'BOQ item ${i+1}: $problem';
+    }
+    if(totals==null)return 'Combined estimate exceeds the supported amount or item limit.';
+    return null;
+  }
+  String? get saveIssue{
+    if(subject.trim().isEmpty)return 'Enter the estimate subject at the top of the form.';
+    if(subject.trim().length>300)return 'Subject must be 300 characters or fewer.';
+    return calculationIssue;
+  }
 
   Future<void> save() async {
     if (busy) return;
-    if (!valid) {
-      setState(() => error = 'Enter a subject, work description, valid quantity, unit and markup. Leave unused costs blank or enter 0; other costs must be nonnegative numbers.');
+    final issue=saveIssue;
+    if(issue!=null){
+      setState(()=>error=issue);
       return;
     }
     setState(() { busy = true; attempted = true; error = null; });
     try {
-      final response = await Supabase.instance.client.rpc('erp_save_project_estimate', params: {
+      final response = await widget.saveCall({
         'p_company': widget.companyId, 'p_project': widget.projectId,
         'p_id': requestId, 'p_previous': widget.source?['id'], 'p_subject': subject.trim(),
         'p_markup': markup.trim(), 'p_lines': [for (final row in rows) normalizedEstimateLine(row)],
@@ -273,7 +297,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
     maxLength: maxLength,
     keyboardType: numeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
     decoration: InputDecoration(labelText: label, counterText: ''),
-    onChanged: (v) => setState(() => change(v)),
+    onChanged: (v) => setState(() {change(v);error=null;}),
   );
 
   @override
@@ -301,11 +325,11 @@ class _EstimateEditorState extends State<_EstimateEditor> {
           KeyedSubtree(key: ObjectKey(rows[i]), child: EditorPanel(title: 'BOQ item ${i + 1}', child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             field('Section / heading (optional)', rows[i]['section']!, (v) => rows[i]['section'] = v, maxLength: 200),
             const SizedBox(height: 12),
-            if(busy||attempted||templatesLoading||templatesUnavailable)
+            if(busy||attempted)
               field('Work description', rows[i]['description']!, (v) => rows[i]['description'] = v)
             else CostTemplateDescriptionField(
               value:rows[i]['description']!,templates:templates,
-              onChanged:(v)=>setState(()=>rows[i]['description']=v),
+              onChanged:(v)=>setState((){rows[i]['description']=v;error=null;}),
               onSelected:(template)=>selectTemplate(i,template),
             ),
             const SizedBox(height: 12),
@@ -321,8 +345,10 @@ class _EstimateEditorState extends State<_EstimateEditor> {
                 SizedBox(width: 180, child: field(_costLabels[k], rows[i][_costKeys[k]]!,
                   (v) => rows[i][_costKeys[k]] = v, numeric: true, maxLength: 14)),
             ]),
-            if (t != null) Padding(padding: const EdgeInsets.only(top: 12),
-              child: Text('Line cost: ${_aed(t.lines[i].costFils)} · Proposed selling rate: ${_aed(t.lines[i].sellingRateFils)} · Selling amount: ${_aed(t.lines[i].sellingFils)}')),
+            if(lineIssue(i)!=null)Padding(padding:const EdgeInsets.only(top:12),
+              child:Text(lineIssue(i)!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
+            if(calculateEstimate([input(rows[i])],markup) case final lineTotals?)
+              Padding(padding:const EdgeInsets.only(top:12),child:Text('Line cost: ${_aed(lineTotals.costFils)} · Proposed selling rate: ${_aed(lineTotals.lines.single.sellingRateFils)} · Selling amount: ${_aed(lineTotals.sellingFils)}')),
             Align(alignment: Alignment.centerRight, child: Wrap(spacing:8,runSpacing:4,children:[
               TextButton.icon(onPressed:busy||attempted?null:()=>saveLineTemplate(i),
                 icon:const Icon(Icons.save_outlined),label:const Text('Save as cost template')),
@@ -336,7 +362,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
           icon: const Icon(Icons.add), label: const Text('Add BOQ item')),
       ]),
       summary: EditorPanel(title: 'Cost and profit summary', child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (t == null) const Text('Enter valid BOQ items to see totals.') else ...[
+        if (t == null) Text(calculationIssue??'Enter valid BOQ items to see totals.') else ...[
           for (var k = 0; k < _costLabels.length; k++)
             Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('${_costLabels[k]}: ${_aed(t.categoryFils[k])}')),
           const Divider(),
@@ -345,6 +371,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
           Text('Estimated profit: ${_aed(t.profitFils)}'),
           Text('Expected margin: ${t.marginBasisPoints == null ? '—' : (t.marginBasisPoints! / 100).toStringAsFixed(2)}%'),
         ],
+        if(t!=null&&saveIssue!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(saveIssue!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
         const SizedBox(height: 16),
         const Text('Internal estimates only. Costs should include non-recoverable VAT where applicable. Actual financial documents use the existing quotation and invoice rules.'),
       ])),
