@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'infit_assistant.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'document_editor_shell.dart';
 import 'estimate_math.dart';
@@ -259,6 +260,7 @@ class _EstimateEditorState extends State<_EstimateEditor> {
         setState(() => error = 'Saved totals could not be reconciled. Return to the register and refresh before creating any quotation.');
         return;
       }
+      confirmGuideSave(context,widget.companyId,'estimate');
       Navigator.pop(context, true);
     } catch (_) {
       if (mounted) setState(() => error = 'Save not confirmed. Retry without changing the details, or return to the register and refresh.');
