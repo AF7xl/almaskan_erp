@@ -71,7 +71,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       if(item!=ErpModule.projects||task.id=='project')initialProjectId=null;
       selected=item;
       guideTab=task.tab.isEmpty?null:task.tab;
-      guideSettingsSection=task.id=='design'?'Document designer':null;
+      guideSettingsSection=task.id=='design'?'Branding':null;
       guideNavigation++;
     });
     guide?.setScreen(task.title);
