@@ -182,12 +182,24 @@ class _InfitGuideHostState extends State<InfitGuideHost>{
     listenable:guide,builder:(context,_)=>LayoutBuilder(builder:(context,c){
       final wide=c.maxWidth>=1000;
       final show=guide.active&&guide.visible;
-      return Flex(direction:wide?Axis.horizontal:Axis.vertical,children:[
-        Expanded(child:widget.child),
-        if(show)SizedBox(width:wide?340:null,height:wide?null:(c.maxHeight*.43).clamp(180.0,340.0).toDouble(),child:Material(
-          elevation:8,color:Theme.of(context).colorScheme.surface,child:InfitAssistantPanel(controller:guide),
-        )),
-      ]);
+      return Flex(
+        direction:wide?Axis.horizontal:Axis.vertical,
+        crossAxisAlignment:CrossAxisAlignment.stretch,
+        children:[
+          Expanded(child:widget.child),
+          if(show)SizedBox(
+            width:wide?340:null,
+            height:wide?null:(c.maxHeight*.43).clamp(180.0,340.0).toDouble(),
+            // This panel is a sibling of the app Navigator. Give it a local
+            // Overlay for tooltips, editable text and selection menus without
+            // moving or replacing the ERP's existing navigation stack.
+            child:Overlay.wrap(child:Material(
+              elevation:8,color:Theme.of(context).colorScheme.surface,
+              child:InfitAssistantPanel(controller:guide),
+            )),
+          ),
+        ],
+      );
     }),
   ));
 }
