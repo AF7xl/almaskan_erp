@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'infit_assistant.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'invoice_pdf.dart';
@@ -397,7 +398,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
       }else{
         await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote['id'],'kind':widget.kind},expectedVersion:retryVersion,expectedNet:preview,expectedVat:previewVat!);
       }
-      if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
+      if(mounted){if(widget.draft==null)confirmGuideSave(context,widget.companyId,'invoice');actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
     }on CommercialSaveRejected catch(e){
       if(e.draftVersion!=null)retryVersion=e.draftVersion;
       if(mounted)setState(()=>error=e.message);
@@ -730,7 +731,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
     try{
       if(widget.draftSaver!=null){await widget.draftSaver!(id,values);}
       else{await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote?['id'],'kind':widget.kind},expectedVersion:retryVersion,expectedNet:n,expectedVat:v);}
-      if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
+      if(mounted){if(widget.draft==null)confirmGuideSave(context,widget.companyId,'invoice');actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
     }on CommercialSaveRejected catch(e){
       if(e.draftVersion!=null)retryVersion=e.draftVersion;
       if(mounted)setState(()=>error=e.message);
