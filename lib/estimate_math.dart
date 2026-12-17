@@ -3,7 +3,26 @@ import 'quote_math.dart';
 /// Blank optional cost means no cost; nonblank malformed inputs still fail.
 String optionalEstimateCost(String value)=>value.trim().isEmpty?'0':value.trim();
 const estimateCostKeys=['material','labour','transport','subcontract','other'];
-Map<String,String> normalizedEstimateLine(Map<String,String> line)=>line.map((key,value)=>MapEntry(key,estimateCostKeys.contains(key)?optionalEstimateCost(value):value.trim()));
+String normalizedEstimateUnit(String unit)=>unit.trim().toUpperCase();
+Map<String,String> normalizedEstimateLine(Map<String,String> line)=>line.map((key,value)=>MapEntry(key,estimateCostKeys.contains(key)?optionalEstimateCost(value):key=='unit'?normalizedEstimateUnit(value):value.trim()));
+
+/// The same limits are enforced by calculateEstimate and the save RPC.
+String? estimateMarkupIssue(String markup){
+  final value=decimalScaled(markup,2);
+  return value==null||value<0||value>100000?'Enter a markup from 0 to 1000%, with up to two decimal places.':null;
+}
+String? estimateLineIssue(EstimateLine line){
+  if(line.description.trim().isEmpty||line.description.trim().length>1500)return 'Enter a work description (up to 1500 characters).';
+  final unit=normalizedEstimateUnit(line.unit);
+  if(!RegExp(r'^[A-Z0-9][A-Z0-9 ./_-]{0,19}$').hasMatch(unit))return 'Enter a valid unit such as RM, SQM or NOS.';
+  if(quoteLineFils(line.quantity,'0',unit)==null)return 'Enter a positive quantity up to 1,000,000 (up to three decimal places; whole numbers for NOS and L/S).';
+  const labels=['Material','Labour','Transportation','Subcontractor','Other'];
+  for(var i=0;i<line.costInputs.length;i++){
+    final rate=decimalScaled(optionalEstimateCost(line.costInputs[i]),2);
+    if(rate==null||rate<0||rate>1000000000)return '${labels[i]}: enter a nonnegative amount with up to two decimal places, or leave blank.';
+  }
+  return null;
+}
 
 
 /// Internal estimate only. Actual financial documents still use the existing
@@ -45,7 +64,7 @@ class EstimatedLine {
   Map<String, String> toQuoteLine() => {
     'description': source.description.trim(),
     'quantity': source.quantity.trim(),
-    'unit': source.unit.trim(),
+    'unit': normalizedEstimateUnit(source.unit),
     'rate': '${sellingRateFils ~/ 100}.${(sellingRateFils % 100).toString().padLeft(2, '0')}',
   };
 }
@@ -80,7 +99,7 @@ EstimateTotals? calculateEstimate(List<EstimateLine> inputs, String markup) {
   const amountLimit = 1000000000000;
   for (final line in inputs) {
     final quantity = decimalScaled(line.quantity, 3);
-    final unit = line.unit.trim();
+    final unit = normalizedEstimateUnit(line.unit);
     if (line.description.trim().isEmpty || line.description.trim().length > 1500 ||
         !RegExp(r'^[A-Z0-9][A-Z0-9 ./_-]{0,19}$').hasMatch(unit) ||
         quoteLineFils(line.quantity, '0', unit) == null || quantity == null) {
