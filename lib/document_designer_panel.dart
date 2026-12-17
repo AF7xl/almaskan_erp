@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'infit_assistant.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
@@ -158,6 +159,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
       final result=prior==null?await table.insert({...payload,'company_id':widget.companyId,'kind':kind}).select().single():await table.update(payload).eq('company_id',widget.companyId).eq('kind',kind).eq('revision',prior['revision']).select().single();
       if(!mounted)return;
       setState(()=>saved[kind]=result);
+      confirmGuideSave(context,widget.companyId,'design');
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Design saved. Existing documents are unchanged.')));
     }catch(_){if(mounted)setState(()=>error='Save not confirmed. Refresh before retrying; another user may have changed this design.');}
     finally{if(mounted)setState(()=>busy=false);}
