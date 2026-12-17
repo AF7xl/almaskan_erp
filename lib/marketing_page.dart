@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'infit_brand.dart';
+import 'website_assistant.dart';
 
 /// Public product information. No live records, credentials, or payments.
 class MarketingPage extends StatefulWidget {
@@ -39,6 +40,19 @@ class _MarketingPageState extends State<MarketingPage>{
     final target=key.currentContext;
     if(target!=null){
       Scrollable.ensureVisible(target,duration:const Duration(milliseconds:400),curve:Curves.easeOutCubic);
+    }
+  }
+  Future<void> openAssistant() async{
+    final destination=await showWebsiteAssistant(context);
+    if(!mounted||destination==null)return;
+    switch(destination){
+      case 'features':jump(features);break;
+      case 'solutions':jump(solutions);break;
+      case 'einvoice':jump(einvoice);break;
+      case 'pricing':jump(pricing);break;
+      case 'faq':jump(faq);break;
+      case 'trial':widget.onTrial();break;
+      case 'login':widget.onLogin();break;
     }
   }
   TextStyle h(double size,{Color color=ink,double weight=750})=>TextStyle(fontFamily:'PlusJakartaSans',
@@ -219,12 +233,12 @@ class _MarketingPageState extends State<MarketingPage>{
     for(final m in modules)check(m.$1),
     check('E-invoicing preparation and supported provider integration'),
     const SizedBox(height:20),cta('Start free trial',widget.onTrial),
-    const SizedBox(height:13),Text('No payment or card required. Approved trial access only. Planned Standard subscription: AED 399 per company/month, VAT inclusive where applicable. ASP fees separate; billing is not active.',style:p(size:12)),
+    const SizedBox(height:13),Text(publicPlanTerms,style:p(size:12)),
   ]),padding:const EdgeInsets.all(26));
   Widget questions()=>Column(children:[
     for(final q in const [
       ('Who is InfitBooks designed for?','Interior fit-out, construction, contracting and specialist project-based companies.'),
-      ('How do I start my free trial?','Create an account, verify your email and submit your company details. Access begins after administrator approval. No payment or card is required. Trial duration is confirmed on activation.'),
+      ('How do I start my free trial?',publicTrialTerms),
       ('Can I use my own company logo and document format?','Yes. Company profiles, numbering, document branding and customizable layouts support your own business identity.'),
       ('Is a PDF tax invoice an e-invoice?','No. UAE electronic invoicing uses structured data exchanged through accredited service providers. A PDF is a human-readable document, not a substitute for that exchange.'),
       ('Do I need an accredited provider?','For live electronic invoice exchange, you need an eligible provider, completed onboarding and a supported connection. InfitBooks is the business management application, not the provider.'),
@@ -238,6 +252,8 @@ class _MarketingPageState extends State<MarketingPage>{
     final theme=base.copyWith(colorScheme:ColorScheme.fromSeed(seedColor:forest,primary:forest,secondary:green),
       textTheme:base.textTheme.apply(fontFamily:'PlusJakartaSans',bodyColor:ink,displayColor:ink));
     return Theme(data:theme,child:Scaffold(backgroundColor:Colors.white,
+      floatingActionButton:FloatingActionButton.extended(heroTag:null,tooltip:'Ask Infit about the product',onPressed:openAssistant,icon:const Icon(Icons.support_agent),label:const Text('Ask Infit')),
+
       body:SafeArea(child:SingleChildScrollView(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1260),
         child:Padding(padding:const EdgeInsets.symmetric(horizontal:22,vertical:22),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           nav(),const SizedBox(height:50),hero(),const SizedBox(height:35),industries(),
@@ -261,7 +277,7 @@ class _MarketingPageState extends State<MarketingPage>{
           const SizedBox(height:34),const InfitWordmark(size:23),const SizedBox(height:12),
           Text('Project-based business management. From projects to payments.',style:p(size:13)),
           const SizedBox(height:9),Text('Prelaunch website. No payments are collected. Trial registration and live e-invoicing require separate approved environments. Commercial naming and launch remain subject to clearance.',style:p(size:11)),
-          const SizedBox(height:12),
+          const SizedBox(height:88),
         ])))))),
     ));
   }
