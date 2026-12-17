@@ -26,6 +26,7 @@ const guideTasks=<GuideTask>[
 GuideTask? guideTopic(String question,{GuideTask? previous}){
   final q=question.toLowerCase().trim();
   if(q.isEmpty)return null;
+  if(q.startsWith('new project estimate')||q.startsWith('new estimate revision'))return guideTasks[4];
   if(RegExp(r'e[- ]?invoic|electronic invoic|\basp\b|peppol').hasMatch(q))return guideTasks[8];
   const words=[['company profile','company setup','company identity','settings','legal name'],['logo','branding','letterhead','design'],['customer','client','buyer'],['project','drawing'],['boq','estimate','estimation','markup','margin'],['quote','quotation','revision','variation'],['approval','approve','lpo'],['invoice','billing','advance','tax invoice'],['e-invoice'],['payment','receipt','allocation','balance'],['expense','supplier','material cost'],['dashboard','report','analytics']];
   var best=0;GuideTask? match;
@@ -55,7 +56,8 @@ GuideReply guideReply(String question,{GuideTask? previous,String? previousField
     final details=topic.fields[field]!;
     final missing=RegExp(r'don.t have|not have|without|leave.*blank|mandatory|required|optional').hasMatch(q);
     final text=missing?'$details\nIf you do not have this information, do not invent it. Leave it blank only if the form allows it and it is appropriate for your actual business. Otherwise verify the information or skip this task for now.':details;
-    return (topic:topic,text:text,field:field);
+    final where=RegExp(r'where|which screen|which field|how.*enter').hasMatch(q);
+    return (topic:topic,text:where?'$text\n\n${topic.instructions}':text,field:field);
   }
   if(q.contains('example'))return (topic:topic,text:topic.example,field:null);
   return (topic:topic,text:'${topic.title}\n\n${topic.instructions}\n\n${topic.example}',field:null);
@@ -72,7 +74,7 @@ class InfitGuideController extends ChangeNotifier{
   SharedPreferences? _prefs;
   bool _disposed=false;
   Future<void> _preferenceWrites=Future<void>.value();
-  @override void dispose(){_disposed=true;owner=null;super.dispose();}
+  @override void dispose(){_disposed=true;owner=null;active=false;super.dispose();}
   String get _key=>'infit.guide.v2.$user.$company';
   GuideTask get current=>guideTasks[step.clamp(0,guideTasks.length-1).toInt()];
   int get done=>completed.length;
