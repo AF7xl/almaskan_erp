@@ -49,6 +49,9 @@ const websiteUnknownAnswer='I don’t have a verified answer to that yet. You ca
 WebsiteHelpTopic? findWebsiteHelp(String question){
   final q=question.toLowerCase().trim();
   if(q.isEmpty)return null;
+  for(final topic in websiteHelpTopics){
+    if(topic.question.toLowerCase()==q)return topic;
+  }
   // Prioritize explicit financial and access questions over feature words.
   if(RegExp(r'automatic(?:ally)? charge|auto.?renew|cancel subscription|credit card|debit card').hasMatch(q))return websiteHelpTopics[4];
   if(RegExp(r'\b(price|pricing|subscription|monthly|399|fees?|charges?)\b|how much|\bcost of\b').hasMatch(q))return websiteHelpTopics[2];
