@@ -2,6 +2,7 @@ import 'record_actions.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'infit_assistant.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'payment_pdf.dart';
@@ -322,7 +323,7 @@ class _ReceiptEditorState extends State<ReceiptEditor>{
         final exists=await client.from(table).select('id').eq('company_id',widget.companyId).eq('id',id).maybeSingle();
         if(exists==null){await client.from(table).insert(payload).select('id').single();}
       }
-      if(mounted)Navigator.pop(context,true);
+      if(mounted){if(!creditMode)confirmGuideSave(context,widget.companyId,'payment');Navigator.pop(context,true);}
     }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
     catch(_){if(mounted)setState(()=>error='We couldn’t confirm your payment was saved. Try again, or close and refresh to check it.');}
     finally{if(mounted)setState(()=>busy=false);}
