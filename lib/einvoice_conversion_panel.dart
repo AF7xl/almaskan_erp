@@ -3,6 +3,18 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
 import 'einvoice_draft_register.dart' show LocalDraftRecheck, recheckLocalDraft;
 
+/// Safe, user-facing diagnostics. Never display the response body, access
+/// tokens, provider secrets or raw backend exceptions.
+String eInvoicePreparationFailure(int status)=>switch(status){
+  400=>'Invoice preparation request was rejected (400). Reopen the invoice and retry.',
+  401=>'Your session is not authenticated (401). Sign in again to the same account.',
+  403=>'Invoice preparation access denied (403). Check company access and any required security verification.',
+  404=>'E-invoice preparation service was not found (404). Check that the test Edge Functions runtime is running.',
+  429=>'Too many requests (429). Retry shortly.',
+  >=500=>'E-invoice preparation service failed ($status). Check the test backend and function logs.',
+  _=>'Unable to prepare invoice. Retry.',
+};
+
 typedef EInvoicePreviewCall=Future<Map<String,dynamic>> Function(int companyId,String invoiceId);
 Future<Map<String,dynamic>> loadEInvoicePreview(int companyId,String invoiceId) async{
   final result=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':'preview_erp_invoice','invoice_id':invoiceId});
@@ -190,6 +202,8 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
           }
         });
       }
+    }on FunctionException catch(error){
+      if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>result={'status':'unavailable','http_status':error.status});
     }catch(_){
       if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>result={'status':'unavailable'});
     }finally{if(mounted&&company==widget.companyId&&id==widget.invoiceId)setState(()=>busy=false);}
@@ -308,11 +322,11 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       const SizedBox(height:6),
       const Text('Reads the saved invoice and converts its billed amounts locally. Nothing is sent to Wafeq.'),
       const SizedBox(height:10),
-      if(!widget.simple||data?['status']=='unavailable'||(data!=null&&!ready))Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:prepare,icon:const Icon(Icons.fact_check_outlined),label:Text(data==null?'Prepare invoice data':'Recheck saved invoice'))),
+      if(!widget.simple||data!=null)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:prepare,icon:const Icon(Icons.fact_check_outlined),label:Text(data==null?'Prepare invoice data':'Recheck saved invoice'))),
       if(busy)const LinearProgressIndicator(),
       if(data!=null)...[
         const SizedBox(height:10),
-        if(!ready)Text(data['status']=='unavailable'?'Unable to prepare invoice. Retry.':_message(data['reason']),style:const TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold))
+        if(!ready)Text(data['status']=='unavailable'?eInvoicePreparationFailure(data['http_status'] is int?data['http_status'] as int:0):_message(data['reason']),style:const TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold))
         else...[
           const Text('Financial conversion passed — local preview',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold)),
           const SizedBox(height:6),
