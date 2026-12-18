@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'erp_theme.dart';
-import 'infit_assistant.dart';
 
 /// Full-page document composition shell. The summary stays visible on wide
 /// screens; both panels scroll independently, and actions are always reachable.
@@ -13,12 +12,11 @@ class DocumentEditorShell extends StatelessWidget{
   final bool busy,dirty;
   final String? error;
   @override
-  Widget build(BuildContext context)=>GuideScreen(label:title,child:Scaffold(
+  Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(
       automaticallyImplyLeading:false,
       leading:IconButton(tooltip:backLabel,onPressed:busy?null:onCancel,icon:const Icon(Icons.arrow_back)),
       toolbarHeight:72,
-      actions:[IconButton(tooltip:'Infit Assistant',onPressed:()=>showInfitAssistant(context,module:title),icon:const Icon(Icons.support_agent)),const SizedBox(width:8)],
       title:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
         Text(title,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleLarge),
         if(subtitle.isNotEmpty)Text(subtitle,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall),
@@ -44,12 +42,12 @@ class DocumentEditorShell extends StatelessWidget{
           Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
             TextButton(onPressed:busy?null:onCancel,child:const Text('Cancel')),
             if(onReview!=null)OutlinedButton.icon(onPressed:busy?null:onReview,icon:const Icon(Icons.visibility_outlined,size:18),label:const Text('Preview')),
-            GuideHighlight(task:guideTopic(title)?.id??'',child:FilledButton.icon(onPressed:busy?null:onSave,icon:const Icon(Icons.save_outlined,size:18),label:Text(busy?'Saving…':saveLabel))),
+            FilledButton.icon(onPressed:busy?null:onSave,icon:const Icon(Icons.save_outlined,size:18),label:Text(busy?'Saving…':saveLabel)),
           ]),
         ]),
       ]),
     )),
-  ));
+  );
 }
 
 class EditorPanel extends StatelessWidget{

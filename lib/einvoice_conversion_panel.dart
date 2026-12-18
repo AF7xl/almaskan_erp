@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'infit_assistant.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
 import 'einvoice_draft_register.dart' show LocalDraftRecheck, recheckLocalDraft;
@@ -178,7 +177,6 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     try{
       final response=await widget.draftCall(company,id,{'stage':stage,'due_date':dueDate,'prior_ids':selectedPrior.toList(),'details_confirmed':detailsConfirmed,'history_confirmed':historyConfirmed,'scope_confirmed':scopeConfirmed});
       if(!mounted||company!=widget.companyId||id!=widget.invoiceId)return;
-      if(response['draft_status']=='draft_prepared'&&response['send_enabled']==false&&response['archive_status']=='saved_locally')confirmGuideSave(context,company,'einvoice');
       if(widget.simple&&!response.containsKey('local_recheck')&&response['draft_status']=='draft_prepared'&&response['send_enabled']==false&&response['archive_status']=='saved_locally'&&response['archive_id'] is String){
         // Never retry a write on an uncertain read; retain the saved draft.
         Map<String,dynamic> check;

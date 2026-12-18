@@ -3,7 +3,6 @@ import 'package:file_picker/file_picker.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'infit_assistant.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
@@ -159,7 +158,6 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
       final result=prior==null?await table.insert({...payload,'company_id':widget.companyId,'kind':kind}).select().single():await table.update(payload).eq('company_id',widget.companyId).eq('kind',kind).eq('revision',prior['revision']).select().single();
       if(!mounted)return;
       setState(()=>saved[kind]=result);
-      confirmGuideSave(context,widget.companyId,'design');
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Design saved. Existing documents are unchanged.')));
     }catch(_){if(mounted)setState(()=>error='Save not confirmed. Refresh before retrying; another user may have changed this design.');}
     finally{if(mounted)setState(()=>busy=false);}
@@ -199,7 +197,7 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
     else if(!loading&&!busy&&(!storageReady||(letterhead!=null&&!letterheadReady)))
       const Padding(padding:EdgeInsets.only(bottom:10),child:Text('Your saved designs could not be loaded. Refresh before saving.')),
     Wrap(spacing:8,runSpacing:8,children:[
-      GuideHighlight(task:'design',child:FilledButton.icon(onPressed:busy||loading||!storageReady||(letterhead!=null&&!letterheadReady)||!documentDesignExportsEnabled?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design'))),
+      FilledButton.icon(onPressed:busy||loading||!storageReady||(letterhead!=null&&!letterheadReady)||!documentDesignExportsEnabled?null:save,icon:const Icon(Icons.save_outlined),label:const Text('Save design')),
       OutlinedButton.icon(onPressed:busy||loading?null:previewPdf,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Export actual sample PDF')),
       TextButton(onPressed:busy||loading?null:()=>setState((){design=DocumentDesign.classic;letterhead=null;letterheadPath=null;}),child:const Text('Reset to classic')),
       TextButton(onPressed:busy||loading?null:load,child:const Text('Refresh')),

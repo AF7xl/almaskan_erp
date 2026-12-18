@@ -15,7 +15,6 @@ import 'erp_theme.dart';
 import 'document_editor_shell.dart';
 import 'record_actions.dart';
 import 'business_profile_fields.dart';
-import 'infit_assistant.dart';
 
 typedef Record = Map<String, dynamic>;
 const projectStatuses = <String,String>{
@@ -50,14 +49,13 @@ typedef RecordDeleter=Future<void> Function(String table,int companyId,String id
 typedef RecordsLoader=Future<List<Record>> Function(String table,int companyId);
 typedef RecordReportLoader=Future<ReportRow> Function(int companyId,String start,String end);
 class RecordsWorkspace extends StatefulWidget {
-  const RecordsWorkspace({super.key,required this.companyId,required this.projectsMode,this.loader,this.reportLoader=loadFinancialReport,this.initialProjectId,this.initialTab,this.onProjectSelection,this.onOpenProject,this.deleter});
+  const RecordsWorkspace({super.key,required this.companyId,required this.projectsMode,this.loader,this.reportLoader=loadFinancialReport,this.initialProjectId,this.onOpenProject,this.deleter});
   final int companyId;
   final bool projectsMode;
   final RecordsLoader? loader;
   final RecordDeleter? deleter;
   final RecordReportLoader reportLoader;
-  final String? initialProjectId,initialTab;
-  final ValueChanged<String?>? onProjectSelection;
+  final String? initialProjectId;
   final ValueChanged<String>? onOpenProject;
   @override
   State<RecordsWorkspace> createState()=>_RecordsWorkspaceState();
@@ -76,7 +74,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   int generation=0;
   int get companyId=>widget.companyId;
   @override
-  void initState(){super.initState();selectedId=widget.initialProjectId;if(widget.projectsMode&&projectTabs.contains(widget.initialTab))activeTab=widget.initialTab!;load();}
+  void initState(){super.initState();selectedId=widget.initialProjectId;load();}
   @override
   void dispose(){search.dispose();super.dispose();}
   Future<List<Record>> fetchAll(String table) async {
@@ -192,7 +190,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     return 'AED ${quoteMoney(reportFils(r[field]))}';
   }
   List<Record> customerProjects(Record row)=>projects.where((p)=>p['customer_id']==row['id']&&(removedCustomers.contains(row['id'])||!removedProjects.contains(p['id']))).toList();
-  void open(Record row){setState((){selectedId=row['id'] as String;activeTab=widget.projectsMode&&projectTabs.contains(widget.initialTab)?widget.initialTab!:'Overview';});if(widget.projectsMode)widget.onProjectSelection?.call(selectedId);}
+  void open(Record row)=>setState((){selectedId=row['id'] as String;activeTab='Overview';});
   Widget statusChip(Object? value){
     final label=projectStatuses[value]??'Unknown';
     final color=switch(value){'ongoing'=>const Color(0xFF176D54),'completed'=>const Color(0xFF315D91),'on_hold'=>const Color(0xFF9A651B),'cancelled'=>const Color(0xFF8A4545),_=>ErpStyle.muted};
@@ -260,7 +258,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   Widget tabBar(List<String> tabs)=>Container(
     padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(12)),
     child:Wrap(spacing:8,runSpacing:8,children:[
-      for(final tab in tabs)GuideHighlight(task:const {'Estimation & BOQ':'estimate','Quotations':'quote','LPOs':'approval','Invoices':'invoice','Tax invoices':'invoice'}[tab]??'',child:ChoiceChip(showCheckmark:false,label:Text(tab),selected:activeTab==tab,onSelected:(_)=>setState(()=>activeTab=tab))),
+      for(final tab in tabs)ChoiceChip(showCheckmark:false,label:Text(tab),selected:activeTab==tab,onSelected:(_)=>setState(()=>activeTab=tab)),
     ]),
   );
   Widget projectOverview(Record row){
@@ -341,7 +339,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
     final project=widget.projectsMode;
     final id=row['id'] as String;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:(){setState(()=>selectedId=null);if(project)widget.onProjectSelection?.call(null);load();},icon:const Icon(Icons.arrow_back),label:Text(project?'All projects':'All customers'))),
+      Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:(){setState(()=>selectedId=null);load();},icon:const Icon(Icons.arrow_back),label:Text(project?'All projects':'All customers'))),
       EditorPanel(title:display(row['name']),description:project?'${row['project_number']} · ${customerName(row['customer_id'])}':'Customer account',child:Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:8,children:[
         if(project)statusChip(row['status']) else Text(row['customer_type']=='company'?'Company':'Individual'),
         Wrap(spacing:8,runSpacing:8,children:[OutlinedButton.icon(onPressed:deleting||isRemoved(row)?null:()=>edit(project?'erp_projects':'erp_customers',row:row),icon:const Icon(Icons.edit_outlined),label:const Text('Edit details')),OutlinedButton.icon(onPressed:deleting||isRemoved(row)?null:()=>deleteRecord(row),icon:const Icon(Icons.delete_outline),label:Text(project?'Delete project':'Delete customer'),style:OutlinedButton.styleFrom(foregroundColor:Theme.of(context).colorScheme.error))]),
@@ -395,7 +393,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
             Text('${list.length} ${project?'projects':'customers'}',style:Theme.of(context).textTheme.titleMedium),
             Wrap(spacing:8,runSpacing:8,children:[
               OutlinedButton.icon(onPressed:load,icon:const Icon(Icons.refresh,size:18),label:const Text('Refresh')),
-              GuideHighlight(task:project?'project':'customer',child:FilledButton.icon(onPressed:canCreate?create:null,icon:const Icon(Icons.add),label:Text(createLabel))),
+              FilledButton.icon(onPressed:canCreate?create:null,icon:const Icon(Icons.add),label:Text(createLabel)),
             ]),
           ]),
           const SizedBox(height:16),
@@ -506,7 +504,7 @@ class _RecordEditorState extends State<RecordEditor> {
           await client.from(table).insert({...payload,'id':id,'company_id':widget.companyId,if(isProject||isContact)'customer_id':customer}).select('id').single();
         }
       }
-      if(mounted){if(widget.row==null&&(isProject||isCustomer))confirmGuideSave(context,widget.companyId,isProject?'project':'customer');Navigator.pop(context,true);}
+      if(mounted)Navigator.pop(context,true);
     }catch(_){
       if(mounted)setState(()=>error='We couldn’t confirm your changes. Try saving again, or close and refresh to check the record.');
     }finally{if(mounted)setState(()=>busy=false);}

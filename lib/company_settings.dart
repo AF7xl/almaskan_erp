@@ -1,6 +1,5 @@
 import 'record_actions.dart';
 import 'package:flutter/material.dart';
-import 'infit_assistant.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'private_files.dart';
 import 'service_catalog.dart';
@@ -42,12 +41,11 @@ typedef SequenceLoader=Future<List<Map<String,dynamic>>> Function(int companyId,
 const settingsSections=['Company profile','Document numbering','Services & rates','Branding','Document designer'];
 
 class CompanySettings extends StatefulWidget {
-  const CompanySettings({super.key,required this.companyId,required this.onSaved,this.profileLoader,this.sequenceLoader,this.initialSection});
+  const CompanySettings({super.key,required this.companyId,required this.onSaved,this.profileLoader,this.sequenceLoader});
   final int companyId;
   final ProfileLoader? profileLoader;
   final SequenceLoader? sequenceLoader;
   final ValueChanged<Map<String,dynamic>> onSaved;
-  final String? initialSection;
   @override
   State<CompanySettings> createState()=>_CompanySettingsState();
 }
@@ -70,7 +68,7 @@ class _CompanySettingsState extends State<CompanySettings> {
   String section=settingsSections.first;
   int sequenceGeneration=0;
   @override
-  void initState(){super.initState();if(settingsSections.contains(widget.initialSection))section=widget.initialSection!;load();}
+  void initState(){super.initState();load();}
   @override
   void dispose(){
     for(final c in [...fields.values,...numbers.values]) {c.dispose();}
@@ -125,7 +123,6 @@ class _CompanySettingsState extends State<CompanySettings> {
       business.revision=result['revision'] as int?;
       savedParty=Map<String,dynamic>.from(party);
       widget.onSaved(result);
-      if(!defaultsOnly)confirmGuideSave(context,widget.companyId,'profile');
       setState((){failed=false;message=defaultsOnly?'Document defaults saved.':'Company details saved.';if(defaultsOnly)servicesRefresh++;});
       actionFeedback(context,defaultsOnly?'Document defaults saved successfully.':'Company details saved successfully.');
     }catch(_){
@@ -187,7 +184,7 @@ class _CompanySettingsState extends State<CompanySettings> {
     const SizedBox(height:18),
     EditorPanel(title:'Bank details',description:'Payment information printed on applicable documents.',child:fieldGrid(['bank_name','bank_account_name','bank_account_number','iban','bank_branch'])),
     const SizedBox(height:18),
-    Align(alignment:Alignment.centerRight,child:GuideHighlight(task:'profile',child:FilledButton.icon(onPressed:busy?null:()=>saveProfile(),icon:const Icon(Icons.save_outlined),label:const Text('Save company details')))),
+    Align(alignment:Alignment.centerRight,child:FilledButton.icon(onPressed:busy?null:()=>saveProfile(),icon:const Icon(Icons.save_outlined),label:const Text('Save company details'))),
   ]));
   Widget defaultField(String key)=>Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Expanded(child:profileField(key)),
@@ -274,7 +271,7 @@ class _CompanySettingsState extends State<CompanySettings> {
     if(!ready)return EditorPanel(title:'Settings unavailable',child:Column(children:[Text(message??'Settings unavailable'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       EditorPanel(title:'Company settings',description:'Changes apply only to the active company.',child:Wrap(spacing:10,runSpacing:8,children:[
-        for(final t in settingsSections)GuideHighlight(task:t=='Branding'||t=='Document designer'?'design':t=='Company profile'?'profile':'',child:ChoiceChip(showCheckmark:false,label:Text(t),selected:section==t,onSelected:busy?null:(_)=>setState((){section=t;message=null;}))),
+        for(final t in settingsSections)ChoiceChip(showCheckmark:false,label:Text(t),selected:section==t,onSelected:busy?null:(_)=>setState((){section=t;message=null;})),
       ])),
       if(busy)const LinearProgressIndicator(),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:failed?Colors.red.shade800:Colors.green.shade800))),

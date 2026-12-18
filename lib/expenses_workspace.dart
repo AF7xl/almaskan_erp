@@ -1,7 +1,6 @@
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'infit_assistant.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'expense_export.dart';
@@ -355,7 +354,7 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
           if(existing==null)await client.from('erp_expenses').insert({...payload,'id':id,'company_id':widget.companyId,'kind':widget.kind}).select('id').single();
         }
       }
-      if(mounted){if(widget.row==null)confirmGuideSave(context,widget.companyId,'expense');actionFeedback(context,'Expense saved successfully.');Navigator.pop(context,true);}
+      if(mounted){actionFeedback(context,'Expense saved successfully.');Navigator.pop(context,true);}
     }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
     catch(_){if(mounted)setState(()=>error='We couldn’t confirm your expense was saved. Try again or refresh the list.');}
     finally{if(mounted)setState(()=>busy=false);}

@@ -1,6 +1,5 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'infit_assistant.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'quotation_pdf.dart';
@@ -356,7 +355,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
       }else{
         await saveCommercialDocument(table:'erp_quotes',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'kind':widget.kind,if(widget.revise)'previous_id':widget.source!['id']},expectedVersion:retryVersion,expectedNet:totals!.net,expectedVat:totals!.vat);
       }
-      if(mounted){if(widget.kind=='quotation'&&widget.source==null)confirmGuideSave(context,widget.companyId,'quote');actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
+      if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
     }on CommercialSaveRejected catch(e){
       if(e.draftVersion!=null)retryVersion=e.draftVersion;
       if(mounted)setState(()=>error=e.message);
