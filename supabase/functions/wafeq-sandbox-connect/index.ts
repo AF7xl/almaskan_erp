@@ -102,7 +102,7 @@ function grantedScopes(token:Record<string,unknown>){
 }
 async function upgradeCallback(row:Row,hash:string,query:URLSearchParams){
   const claimed=await rest(TABLE,{attempt_id:"eq."+row.attempt_id,upgrade_attempt_id:"eq."+row.upgrade_attempt_id,upgrade_state_hash:"eq."+hash,upgrade_status:"eq.pending",upgrade_expires_at:"gt."+now(),status:"eq.authorized"},"PATCH",{upgrade_status:"exchanging",upgrade_state_hash:null,upgrade_verifier:null,updated_at:now()});
-  if(claimed.length!==1)return page("Authorization already used.",400);
+  if(claimed.length!==1)return page("This request was already used. Return to InfitBooks and select Refresh connection to check its status.",400);
   const filters={attempt_id:"eq."+row.attempt_id,upgrade_attempt_id:"eq."+row.upgrade_attempt_id,upgrade_status:"eq.exchanging",upgrade_expires_at:"gt."+now(),status:"eq.authorized"};
   const failUpgrade=async()=>{try{await rest(TABLE,filters,"PATCH",{upgrade_status:"failed",updated_at:now()});}catch{/* Do not expose credentials. */}};
   try{
@@ -119,7 +119,7 @@ async function upgradeCallback(row:Row,hash:string,query:URLSearchParams){
     }
     const saved=await rest(TABLE,filters,"PATCH",{grant_id:token.grant_id,approved_scopes:["invoices:read","invoices:write"],...clearUpgrade,updated_at:now()});
     if(saved.length!==1)return page("Permission approval expired. Return to ERP and review the connection.",400);
-    return page("Sandbox invoice permissions approved. Return to ERP and refresh connection. No invoice has been submitted.");
+    return page("Sandbox invoice permissions approved. Return to InfitBooks. If approval still shows as pending, select Refresh connection. No invoice was submitted.");
   }catch{await failUpgrade();return page("Permission approval failed. Return to ERP and retry.",400);}
 }
 async function startUpgrade(row:Row|undefined,user:string){
@@ -512,14 +512,14 @@ async function handleCallback(req:Request){
   if(!configured)return page("Sandbox setup is incomplete. Return to ERP.",503);
   const query=new URL(req.url).searchParams;
   const states=query.getAll("state"),codes=query.getAll("code");
-  if(states.length!==1||!/^[-_A-Za-z0-9]{43}$/.test(states[0]))return page("Invalid or expired authorization.",400);
+  if(states.length!==1||!/^[-_A-Za-z0-9]{43}$/.test(states[0]))return page("This approval link is invalid or expired. Return to InfitBooks and select Refresh connection to check whether you can start again.",400);
   const hash=hex(await digest(states[0]));
   const upgrade=(await rest(TABLE,{select:"*",upgrade_state_hash:"eq."+hash,upgrade_status:"eq.pending",upgrade_expires_at:"gt."+now(),status:"eq.authorized",limit:"1"}))[0] as Row|undefined;
   if(upgrade)return await upgradeCallback(upgrade,hash,query);
   const row=(await rest(TABLE,{select:"*",state_hash:"eq."+hash,status:"eq.pending",expires_at:"gt."+now(),limit:"1"}))[0] as Row|undefined;
-  if(!row||!row.pkce_verifier)return page("Invalid or expired authorization.",400);
+  if(!row||!row.pkce_verifier)return page("This approval link is invalid or expired. Return to InfitBooks and select Refresh connection to check whether you can start again.",400);
   const claimed=await rest(TABLE,{attempt_id:"eq."+row.attempt_id,state_hash:"eq."+hash,status:"eq.pending",expires_at:"gt."+now()},"PATCH",{status:"exchanging",state_hash:null,pkce_verifier:null,updated_at:now()});
-  if(claimed.length!==1)return page("Authorization already used.",400);
+  if(claimed.length!==1)return page("This request was already used. Return to InfitBooks and select Refresh connection to check its status.",400);
   try{
     if(query.has("error")||codes.length!==1||!codes[0]||codes[0].length>4096||!await activeAccess(row.initiator,row.company_id)){
       await fail(row);return page("Authorization declined or expired. Return to ERP.",400);
@@ -534,7 +534,7 @@ async function handleCallback(req:Request){
     // Keep only the approved grant and taxpayer identifiers. Tokens never persist.
     const saved=await finish(row,{status:"authorized",taxpayer_id:token.taxpayer_id,grant_id:token.grant_id,tin:String(token.tin),approved_scopes:scopes});
     if(saved.length!==1)return page("Authorization expired. Return to ERP.",400);
-    return page("Sandbox authorization recorded. Return to InfitBooks and click Refresh connection. No invoices were submitted.");
+    return page("Sandbox authorization recorded. Return to InfitBooks. If approval still shows as pending, select Refresh connection. No invoices were submitted.");
   }catch{await fail(row);return page("Sandbox authorization failed. Return to ERP and retry.",400);}
 }
 // Read-only access check: the shared organization API key must be a test key.

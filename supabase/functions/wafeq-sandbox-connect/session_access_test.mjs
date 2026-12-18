@@ -67,3 +67,26 @@ test("sandbox status adds configuration booleans without exposing secrets",()=>{
   assert.match(status,/api_key_ready:sandboxKey\(\)!==null/);
   assert.doesNotMatch(status,/api_key:\s*|client_secret:\s*|client_id:\s*|service_role:\s*/);
 });
+
+
+test("approval timing is limited to active requests and never includes credentials or user IDs",()=>{
+  const functions=[
+    source.slice(source.indexOf("function stateOf("),source.indexOf("async function finish(")),
+    source.slice(source.indexOf("function upgradeState("),source.indexOf("const clearUpgrade=")),
+  ].join("\n").replaceAll(":Row|undefined","").replaceAll(":string","").replaceAll(":boolean","");
+  const server="2030-01-01T00:00:00.000Z",later="2030-01-01T00:10:00.000Z";
+  const window=vm.runInNewContext(functions+"\npendingWindow",{
+    now:()=>server,Date:{parse:Date.parse,now:()=>Date.parse(server)},
+  });
+  const row={status:"pending",initiator:"alice",expires_at:later,state_hash:"hidden",pkce_verifier:"hidden"};
+  const read=(data,user="alice")=>({...window(data,user)});
+  assert.deepEqual(read(row),{own_attempt:true,server_time:server,authorization_expires_at:later});
+  assert.equal(read(row,"bob").own_attempt,false);
+  assert.deepEqual(read({...row,expires_at:server}),{});
+  assert.deepEqual(read({...row,status:"authorized"}),{});
+  assert.deepEqual(read({...row,status:"failed"}),{});
+  const upgrade={...row,status:"authorized",expires_at:server,upgrade_status:"pending",upgrade_expires_at:later,upgrade_initiator:"bob"};
+  assert.deepEqual(read(upgrade),{own_attempt:false,server_time:server,authorization_expires_at:later});
+  assert.equal(read(upgrade,"bob").own_attempt,true);
+  assert.deepEqual(read({...upgrade,upgrade_expires_at:server}),{});
+});
