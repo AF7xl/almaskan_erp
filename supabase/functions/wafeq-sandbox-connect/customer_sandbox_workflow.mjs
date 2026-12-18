@@ -1,26 +1,28 @@
 import {mapPercentageFinancials} from "./percentage_mapper.mjs";
 import {readContractTotal} from "./contract_reconciliation.mjs";
 import {readSubmissionReceipt,matchRecoveredDocument} from "./submission_recovery.mjs";
+import {sandboxRoute,checkValidation,strictDocument,sanitizedXmlEvidence} from "./customer_sandbox_evidence.mjs";
 
 const TABLE="erp_wafeq_sandbox_documents";
 const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const eq=v=>"eq."+v;
 const day=ms=>new Date(ms+14400000).toISOString().slice(0,10);
 const activeStates=["draft","invalid","validated"];
-const codes=items=>items.slice(0,20).map(x=>typeof x?.code==="string"&&/^[A-Za-z0-9:_-]{1,100}$/.test(x.code)?x.code:"unknown");
-const fields=["id","company_id","source_invoice_id","source_version","source_invoice_number","invoice_number","net_fils","vat_fils","total_fils","status","validation_errors","validation_warnings","validated_at","document_id","submission_status","delivery_status","provider_document_status","amount_status","observed_total_fils","created_at","updated_at"];
+const fields=["id","company_id","source_invoice_id","source_version","source_invoice_number","invoice_number","scenario","document_kind","parent_sandbox_id","revision","net_fils","vat_fils","total_fils","status","validation_errors","validation_warnings","validated_at","validation_contract_version","validation_route","document_id","submission_status","delivery_status","provider_document_status","amount_status","observed_total_fils","tracking_state","tracking_checked_at","tax_observation","xml_status","xml_checked_at","xml_result","created_at","updated_at"];
 const visible=s=>Object.fromEntries(fields.map(k=>[k,s[k]??null]));
 
 // Only copy reconciled amount, tax rate and issue date. Never transmit customer
 // names, TRNs, addresses, project references, invoice numbers or descriptions.
-export function buildSandboxCopy(source,connection,id){
+export function buildSandboxCopy(source,connection,id,scenario="delivery"){
   if(!uuid(id)||!uuid(source?.id)||source?.company_id!==connection?.company_id||
      !Number.isInteger(source.version)||source.version<0||
      typeof source.invoice_number!=="string"||!source.invoice_number.trim()||source.invoice_number.length>250||
      !/^1\d{9}$/.test(connection.tin??"")||!Number.isFinite(Date.parse(source.issued_at)))return null;
   const f=mapPercentageFinancials(source);
   if(!f.ok)return null;
-  const buyerTin=connection.tin==="1999200000"?"1999200001":"1999200000";
+  const route=sandboxRoute(scenario,connection.tin);
+  if(!route)return null;
+  const buyerTin=route.buyer;
   const issue=Date.parse(source.issued_at),number="SBX-"+id;
   const payload={invoice_number:number,source_id:id,issue_date:day(issue),due_date:day(issue+30*86400000),currency:"AED",
     customer:{id:"0235:"+buyerTin,name:"InfitBooks Sandbox Buyer",vat_number:buyerTin+"00003",
@@ -28,13 +30,25 @@ export function buildSandboxCopy(source,connection,id){
       address:{street:"Test Street 1",city:"Dubai",country:"AE",country_subentity:"DXB"}},
     line_items:[{...f.line,description:f.rawPercent+"% Sandbox construction service"}]};
   return {id,company_id:connection.company_id,connection_attempt_id:connection.attempt_id,taxpayer_id:connection.taxpayer_id,
-    grant_id:connection.grant_id,source_invoice_id:source.id,source_version:source.version,source_invoice_number:source.invoice_number,
+    grant_id:connection.grant_id,source_invoice_id:source.id,source_version:source.version,source_invoice_number:source.invoice_number,scenario,document_kind:"invoice",parent_sandbox_id:null,
     invoice_number:number,idempotency_key:number,payload:JSON.stringify(payload),net_fils:f.net,vat_fils:f.tax,total_fils:f.total};
+}
+// One full reversal of a verified fictional invoice. This does not read/write
+// ERP credit records, allocate a fiscal credit number or change accounting.
+export function buildSandboxCredit(original,row,id,issueDate){
+  if(!uuid(id)||!uuid(original?.id)||id===original.id||original.company_id!==row.company_id||original.connection_attempt_id!==row.attempt_id||original.grant_id!==row.grant_id||original.taxpayer_id!==row.taxpayer_id||original.document_kind!=="invoice"||original.scenario!=="delivery"||original.status!=="accepted"||original.xml_status!=="matched"||original.tracking_state!=="verified"||original.amount_status!=="total_matched"||!["sent","delivered_confirmed"].includes(original.delivery_status)||!/^inv_[A-Za-z0-9_-]{1,100}$/.test(original.document_id??""))return null;
+  if(![original.net_fils,original.vat_fils,original.total_fils].every(Number.isSafeInteger)||original.net_fils<=0||original.net_fils+original.vat_fils!==original.total_fils||Number((BigInt(original.net_fils)*5n+50n)/100n)!==original.vat_fils)return null;
+  let p;try{p=JSON.parse(original.payload);}catch{return null;}
+  const route=sandboxRoute("delivery",row.tin);
+  if(!route||p.customer?.id!=="0235:"+route.buyer||p.customer?.vat_number!==route.buyer+"00003"||p.invoice_number!==original.invoice_number||p.source_id!==original.id||p.currency!=="AED"||!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)||!Number.isFinite(Date.parse(issueDate))||new Date(issueDate).toISOString().slice(0,10)!==issueDate||issueDate<p.issue_date)return null;
+  const number="SBX-"+id;
+  const body={credit_note_number:number,source_id:id,issue_date:issueDate,currency:"AED",previous_invoice_source:"ap",previous_document_id:original.document_id,credit_note_reason_code:"DL8.61.1.A",customer:p.customer,line_items:[{description:"Sandbox full cancellation practice",quantity:1,unit_code:"E48",unit_price:original.net_fils/100,tax_category:"S",tax_percent:5}]};
+  return {id,company_id:row.company_id,connection_attempt_id:row.attempt_id,taxpayer_id:row.taxpayer_id,grant_id:row.grant_id,source_invoice_id:original.source_invoice_id,source_version:original.source_version,source_invoice_number:original.source_invoice_number,scenario:"delivery",document_kind:"credit_note",parent_sandbox_id:original.id,invoice_number:number,idempotency_key:number,payload:JSON.stringify(body),net_fils:original.net_fils,vat_fils:original.vat_fils,total_fils:original.total_fils};
 }
 
 const sameCopy=(a,b)=>b&&Object.keys(b).every(k=>a[k]===b[k]);
 const validationFresh=(s,now)=>Number.isFinite(Date.parse(s.validated_at))&&now-Date.parse(s.validated_at)>=0&&now-Date.parse(s.validated_at)<15*60*1000;
-export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnection,getKey,parseTracking,fetcher=fetch,clock=Date.now,newId=()=>crypto.randomUUID()}){
+export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnection,getKey,parseTracking,verifyXml=async()=>null,fetcher=fetch,clock=Date.now,newId=()=>crypto.randomUUID()}){
   return async (user,company,action,data)=>{
     const response=(operation_status,extra={})=>({environment:"sandbox",send_enabled:false,operation_status,...extra});
     const row=await getConnection(company);
@@ -77,45 +91,74 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
     };
     if(action==="sandbox_invoice_prepare"){
       if(data.confirmed!==true||!uuid(data.invoice_id))return response("confirmation_required");
+      const scenario=data.scenario??"delivery";
+      if(!sandboxRoute(scenario,row.tin))return response("unsupported_scenario");
       const source=await loadSource(company,data.invoice_id);
-      const copy=buildSandboxCopy(source,row,newId());
+      const copy=buildSandboxCopy(source,row,newId(),scenario);
       if(!copy)return response("unsupported_invoice");
-      const filters={source_invoice_id:eq(copy.source_invoice_id),source_version:eq(copy.source_version)};
+      const filters={source_invoice_id:eq(copy.source_invoice_id),source_version:eq(copy.source_version),scenario:eq(scenario),document_kind:"eq.invoice"};
       let existing=await one(filters);
       if(existing)return output("already_prepared",existing);
       if(!await stillAllowed())return response("permission_required");
       try{existing=(await rest(TABLE,{},"POST",{...copy,status:"draft"}))[0];}catch{existing=await one(filters);}
       return existing?output("prepared",existing):response("unavailable");
     }
+    const originalUncredited=async(original)=>{
+      if(!original||!/^inv_[A-Za-z0-9_-]{1,100}$/.test(original.document_id??""))return false;
+      try{
+        const r=await provider("invoices/"+encodeURIComponent(original.document_id),"GET");
+        const d=r.http===200?strictDocument(r.data,original):null;
+        return !!d&&["sent","delivered_confirmed"].includes(d.delivery_status)&&d.tdd_status==="not_reported"&&!d.credited_by_invoice_number&&readContractTotal(r.data,{...original,source_id:original.id}).status==="total_matched";
+      }catch{return false;}
+    };
+    if(action==="sandbox_credit_prepare"){
+      if(data.confirmed!==true||!uuid(data.sandbox_id))return response("confirmation_required");
+      const original=await one({id:eq(data.sandbox_id)});
+      if(!original||original.document_kind!=="invoice")return response("credit_original_required");
+      const filters={parent_sandbox_id:eq(original.id),document_kind:"eq.credit_note"};
+      let existing=await one(filters);
+      if(existing)return output("already_prepared",existing);
+      const copy=buildSandboxCredit(original,row,newId(),day(clock()));
+      if(!copy||!await originalUncredited(original)||!await stillAllowed())return response("credit_original_required");
+      try{existing=(await rest(TABLE,{},"POST",{...copy,status:"draft"}))[0];}catch{existing=await one(filters);}
+      return existing?output("credit_prepared",existing):response("unavailable");
+    }
     if(!uuid(data.sandbox_id))return response("invalid_document");
     let saved=await one({id:eq(data.sandbox_id)});
     if(!saved)return response("document_unavailable");
-    const sourceMatches=async()=>sameCopy(saved,buildSandboxCopy(await loadSource(company,saved.source_invoice_id),row,saved.id));
+    const route=sandboxRoute(saved.scenario,row.tin);
+    if(!route)return response("unsupported_scenario");
+    const credit=saved.document_kind==="credit_note",endpoint=credit?"credit-notes":"invoices";
+    const sourceMatches=async()=>{
+      if(!credit)return sameCopy(saved,buildSandboxCopy(await loadSource(company,saved.source_invoice_id),row,saved.id,saved.scenario));
+      if(!uuid(saved.parent_sandbox_id))return false;
+      const original=await one({id:eq(saved.parent_sandbox_id)});
+      return sameCopy(saved,buildSandboxCredit(original,row,saved.id,JSON.parse(saved.payload).issue_date))&&await originalUncredited(original);
+    };
     const identity={...saved,source_id:saved.id};
     if(action==="sandbox_invoice_validate"){
       if(!activeStates.includes(saved.status))return output("already_submitted",saved);
       if(!await sourceMatches())return output("source_changed",saved);
       // Invalidate before the external call, so an uncertain revalidation
       // cannot leave an earlier validation eligible for submission.
-      const cleared=await change(saved,{status:"invalid",validated_at:null,validation_errors:[],validation_warnings:[]});
+      const cleared=await change(saved,{status:"invalid",validated_at:null,validation_contract_version:0,validation_route:null,validation_errors:[],validation_warnings:[]});
       if(!cleared)return response("refresh_required");
       saved=cleared;
       let result;
-      try{result=await provider("invoices/validate","POST",saved.payload);}
+      try{result=await provider(endpoint+"/validate","POST",saved.payload);}
       catch{return output("validation_unavailable",saved);}
       if(!await stillAllowed())return response("permission_required");
       if(!await sourceMatches())return output("source_changed",saved);
-      const v=result.data,p=JSON.parse(saved.payload);
-      const recognized=result.http===200&&v?.invoice_id===saved.invoice_number&&typeof v.valid==="boolean"&&Array.isArray(v.errors)&&Array.isArray(v.warnings);
-      const errors=recognized?codes(v.errors):[],warnings=recognized?codes(v.warnings):[];
-      const valid=recognized&&v.valid&&v.errors.length===0&&v.warnings.length===0&&v.invoice_type_code==="380"&&v.route==="delivery"&&v.effective_recipient_id===p.customer.id;
+      const check=checkValidation(result.data,result.http,saved,JSON.parse(saved.payload),route);
       // A failed revalidation cannot leave an earlier successful validation usable.
-      const changed=await change(saved,{status:valid?"validated":"invalid",validated_at:valid?now():null,validation_errors:errors,validation_warnings:warnings});
-      return changed?output(valid?"validated":recognized?"validation_rejected":"validation_unavailable",changed):response("refresh_required");
+      const changed=await change(saved,{status:check.valid?"validated":"invalid",validated_at:check.valid?now():null,validation_contract_version:check.valid?2:0,validation_route:check.observedRoute,validation_errors:check.errors,validation_warnings:check.warnings});
+      return changed?output(check.outcome,changed):response("refresh_required");
     }
     if(action==="sandbox_invoice_submit"){
       if(data.confirmed!==true)return output("confirmation_required",saved);
       if(saved.status!=="validated")return output("already_reserved_or_not_validated",saved);
+      if(saved.validation_contract_version!==2||saved.validation_route!==route.route||route.route==="directory_unavailable")return output("validation_required",saved);
+      if(!Number.isInteger(data.validation_revision)||data.validation_revision!==saved.revision)return output("validation_changed",saved);
       if(!validationFresh(saved,clock()))return output("validation_expired",saved);
       if(!await sourceMatches()||!await stillAllowed())return output("source_changed",saved);
       const claimed=await change(saved,{status:"submitting"});
@@ -123,38 +166,65 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
       saved=claimed;
       const uncertain=async()=>{try{const changed=await change(saved,{status:"uncertain"});return output("submission_unconfirmed",changed??saved);}catch{return response("submission_unconfirmed");}};
       try{
-        if(!await sourceMatches()||!await stillAllowed())return uncertain();
-        const r=await provider("invoices","POST",saved.payload,{"Idempotency-Key":saved.idempotency_key,Prefer:"respond-async"});
+        if(!validationFresh(saved,clock())||!await sourceMatches()||!await stillAllowed())return uncertain();
+        const r=await provider(endpoint,"POST",saved.payload,{"Idempotency-Key":saved.idempotency_key,Prefer:"respond-async"});
         const receipt=readSubmissionReceipt(r.http,r.data);
-        if(!receipt)return uncertain();
+        if(!receipt||(r.data.invoice_id!=null&&r.data.invoice_id!==saved.invoice_number))return uncertain();
         const changed=await change(saved,{status:"accepted",document_id:receipt.document_id,submission_status:receipt.status});
-        return changed?output("accepted",changed):response("submission_unconfirmed");
+        const expected=route.route==="reporting_only"?receipt.status==="reporting_only":["queued","delivered"].includes(receipt.status);
+        return changed?output(expected?"accepted":"submission_needs_review",changed):response("submission_unconfirmed");
       }catch{return uncertain();}
     }
     if(action==="sandbox_invoice_recover"){
       if(!["submitting","uncertain"].includes(saved.status)||saved.document_id)return output("not_eligible",saved);
       const r=await provider("submissions/receipt","GET",undefined,{"Idempotency-Key":saved.idempotency_key});
       const receipt=readSubmissionReceipt(r.http,r.data);
-      if(!receipt)return output("receipt_unconfirmed",saved);
+      if(!receipt||(r.data.invoice_id!=null&&r.data.invoice_id!==saved.invoice_number))return output("receipt_unconfirmed",saved);
       const detail=await provider("invoices/"+encodeURIComponent(receipt.document_id),"GET");
-      if(detail.http!==200||!matchRecoveredDocument(detail.data,identity,receipt.document_id))return output("receipt_unconfirmed",saved);
+      if(detail.http!==200||!strictDocument(detail.data,{...saved,document_id:receipt.document_id})||!matchRecoveredDocument(detail.data,identity,receipt.document_id))return output("receipt_unconfirmed",saved);
       if(!await stillAllowed())return response("permission_required");
       const changed=await change(saved,{status:"accepted",document_id:receipt.document_id,submission_status:receipt.status});
       return changed?output("receipt_recovered",changed):response("refresh_required");
     }
     if(action==="sandbox_invoice_track"){
       if(saved.status!=="accepted"||!/^inv_[A-Za-z0-9_-]+$/.test(saved.document_id??""))return output("not_eligible",saved);
-      const r=await provider("invoices/"+encodeURIComponent(saved.document_id),"GET");
-      if(r.http!==200)return output("tracking_unavailable",saved);
+      const unavailable=async()=>{if(!await stillAllowed())return response("permission_required");const changed=await change(saved,{tracking_state:"unavailable",tracking_checked_at:now()});return changed?output("tracking_unavailable",changed):response("refresh_required");};
+      let r;
+      try{r=await provider("invoices/"+encodeURIComponent(saved.document_id),"GET");}
+      catch{return unavailable();}
+      if(r.http!==200||!strictDocument(r.data,saved))return unavailable();
       const amounts=readContractTotal(r.data,identity),tracking=parseTracking(r.data,identity,true);
-      if(amounts.reason==="identity_not_verified"||tracking.reason==="identity_mismatch")return output("tracking_unavailable",saved);
-      const updates={};
+      if(amounts.reason==="identity_not_verified"||tracking.reason==="identity_mismatch")return unavailable();
+      const tax=tracking.sandbox_tax_response==="not_reported"?"not_reported":tracking.sandbox_tax_response==="reported"||tracking.observed_tax_status?"unexpected":"unavailable";
+      const deliveryOK=tracking.reason===null&&(route.route==="reporting_only"?tracking.delivery_status==="not_applicable":tracking.delivery_status!=="not_applicable");
+      const needsReview=amounts.status==="mismatch"||tax==="unexpected"||["failed","rejected","attention_required"].includes(tracking.delivery_status)||tracking.provider_document_status==="failed"||saved.submission_status==="failed"||!deliveryOK&&tracking.reason===null;
+      const checked=amounts.status==="total_matched"&&deliveryOK&&tax==="not_reported";
+      const updates={tracking_state:needsReview?"needs_review":checked?"verified":"unavailable",tracking_checked_at:now(),tax_observation:tax};
       if(["total_matched","mismatch"].includes(amounts.status)){updates.amount_status=amounts.status;updates.observed_total_fils=amounts.observed_total_fils;}
       else if(saved.amount_status==="pending")updates.amount_status="unavailable";
       if(tracking.reason===null){updates.delivery_status=tracking.delivery_status;updates.provider_document_status=tracking.provider_document_status??null;}
       if(!await stillAllowed())return response("permission_required");
       const changed=await change(saved,updates);
-      return changed?output("tracked",changed):response("refresh_required");
+      return changed?output(needsReview?"tracking_needs_review":checked?"tracked":"tracking_unavailable",changed):response("refresh_required");
+    }
+    if(action==="sandbox_invoice_verify_xml"){
+      if(saved.status!=="accepted"||!/^inv_[A-Za-z0-9_-]{1,100}$/.test(saved.document_id??""))return output("not_eligible",saved);
+      if(route.route!=="delivery"||credit)return output("xml_route_not_supported",saved);
+      if(saved.tracking_state!=="verified"||saved.amount_status!=="total_matched")return output("tracking_required",saved);
+      if(!await stillAllowed())return response("permission_required");
+      let proof;
+      try{proof=await verifyXml(row,key,saved);}catch{/* Do not store raw provider errors. */}
+      if(!await stillAllowed())return response("permission_required");
+      const sha=typeof proof?.sha256==="string"&&/^[a-f0-9]{64}$/.test(proof.sha256)?proof.sha256:null;
+      const evidence=sha?sanitizedXmlEvidence(proof.evidence,saved):{status:"unavailable"};
+      // Never discard an earlier observed XML mismatch or replace its hash.
+      if(saved.xml_sha256&&sha&&saved.xml_sha256!==sha){
+        const changed=await change(saved,{xml_status:"mismatch",xml_checked_at:now(),xml_result:{...saved.xml_result,status:"mismatch",reason:"provider_xml_changed"}});
+        return changed?output("xml_changed",changed):response("refresh_required");
+      }
+      if(saved.xml_status==="mismatch"||(saved.xml_status==="matched"&&evidence.status==="unavailable"))return output("xml_previous_evidence",saved);
+      const changed=await change(saved,{xml_status:evidence.status,xml_checked_at:now(),xml_sha256:sha,xml_result:evidence});
+      return changed?output(evidence.status==="matched"?"xml_matched":evidence.status==="mismatch"?"xml_mismatch":"xml_unavailable",changed):response("refresh_required");
     }
     return response("invalid_action");
   };
