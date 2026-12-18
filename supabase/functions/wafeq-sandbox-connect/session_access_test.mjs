@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
+import {resolveSandboxCallback} from "./sandbox_callback.mjs";
 
 // Evaluate only the production helper with a synthetic fetch and environment.
 // No network, provider credentials, OAuth callback or live accounting action.
@@ -47,4 +48,22 @@ test("request dispatch has the session check before all user-initiated actions",
   const gate=dispatch.indexOf("if(!await requestAccess(req,company)||!await activeAccess(user,company))");
   const first=dispatch.indexOf('if(data.action==="list_local_drafts")');
   assert.ok(gate>0&&first>gate);
+});
+
+test("sandbox callback accepts only the dedicated local callback or a hosted HTTPS origin",()=>{
+  const local="http://localhost:54321/functions/v1/wafeq-sandbox-connect";
+  assert.deepEqual(resolveSandboxCallback("http://kong:8000",local),{url:local,kind:"local"});
+  assert.deepEqual(resolveSandboxCallback("http://127.0.0.1:54321",local),{url:local,kind:"local"});
+  assert.equal(resolveSandboxCallback("http://kong:8000"),null);
+  for(const bad of ["http://localhost:54321/functions/v1/wafeq-live-connect","http://localhost:54321/functions/v1/wafeq-sandbox-connect?x=1","https://example.com/callback","http://evil.invalid/callback"])assert.equal(resolveSandboxCallback("http://kong:8000",bad),null);
+  assert.deepEqual(resolveSandboxCallback("https://fixture.supabase.co"),{url:"https://fixture.supabase.co/functions/v1/wafeq-sandbox-connect",kind:"hosted"});
+  assert.equal(resolveSandboxCallback("https://fixture.supabase.co",local),null);
+  for(const bad of ["http://example.com","https://user:pass@fixture.supabase.co","https://fixture.supabase.co/path","https://fixture.supabase.co?x=1"])assert.equal(resolveSandboxCallback(bad),null);
+});
+test("sandbox status adds configuration booleans without exposing secrets",()=>{
+  const status=source.split('if(data.action==="status")return json(')[1]?.split(");")[0]??"";
+  assert.match(status,/environment:"sandbox"/);
+  assert.match(status,/callback_ready:callbackConfig!==null/);
+  assert.match(status,/api_key_ready:sandboxKey\(\)!==null/);
+  assert.doesNotMatch(status,/api_key:\s*|client_secret:\s*|client_id:\s*|service_role:\s*/);
 });

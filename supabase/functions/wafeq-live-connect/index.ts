@@ -432,8 +432,18 @@ Deno.serve(async req=>{
     }
     const tin=await companyTin(company),row=await rowFor(company),state=stateOf(row,tin);
     if(d.action==="status"){
+      // Read-only release evidence. Never authorize a send from the setup screen.
+      // Reuse the same environment and database flag as the submission workflow.
+      let submissionReleaseEnabled=false;
+      if(outgoingConfigured&&Deno.env.get("WAFEQ_LIVE_SUBMISSION_ENABLED")==="true"&&allowedScopedRpc("outgoing","erp_live_submission_release_enabled",{},company,user)){
+        try {
+          const release=await fetch(base+"/rest/v1/rpc/erp_live_submission_release_enabled",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:"{}"});
+          if(release.ok)submissionReleaseEnabled=await release.json()===true;
+          else await release.body?.cancel();
+        }catch{/* Unavailable evidence stays locked. */}
+      }
       if(!await requestAccess(req,user,company))return json({error:"Company access denied"},403);
-      return json({configured,outgoing_configured:outgoingConfigured,identity_ready:tin!==null,state,mode:row?.requested_mode??"read_only",outgoing_permission:state==="authorized_outgoing"});
+      return json({environment:"live",configured,outgoing_configured:outgoingConfigured,identity_ready:tin!==null,state,mode:row?.requested_mode??"read_only",outgoing_permission:state==="authorized_outgoing",submission_release_enabled:submissionReleaseEnabled,provider_setup:{hosted_callback_ready:base.startsWith("https://"),oauth_credentials_ready:/^ocl_[A-Za-z0-9_-]+$/.test(clientId)&&!!clientSecret,api_key_ready:validLiveKey(key),onboarding_enabled:Deno.env.get("WAFEQ_LIVE_ONBOARDING_ENABLED")==="true",outgoing_onboarding_enabled:Deno.env.get("WAFEQ_LIVE_OUTGOING_ONBOARDING_ENABLED")==="true"}});
     }
     if(!configured)return json({error:"Live setup disabled"},409);
     if(!tin)return json({error:"Confirm the company TIN and VAT TRN in settings"},409);

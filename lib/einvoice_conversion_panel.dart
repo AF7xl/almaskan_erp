@@ -300,13 +300,13 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
           Text('Invoice total: ${_money(draft['total_fils'])}'),
           if(widget.simple)...[
             if(draft['local_review'] is Map&&draft['local_review']['status']=='local_review_recorded'&&draft['local_review']['send_enabled']==false)
-              const Text('Invoice review saved. Live sending is not yet available.',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold))
+              const Text('Invoice review saved. Open the Live Draft Register for separate submission checks.',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold))
             else if(draft['local_review'] is Map)
               const Text('We couldn’t confirm the review. Try again before sending.',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
             if(draft['local_recheck'] is Map&&draft['local_recheck']['status']=='local_evidence_matches'&&draft['local_recheck']['send_enabled']==false)
               const Text('Invoice checks passed. Approval for live sending is still required.',style:TextStyle(color:Color(0xFF167548),fontWeight:FontWeight.bold))
             else const Text('Draft prepared. Check the invoice again before proceeding.',style:TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
-          ]else const Text('The invoice details above are ready for review. Live sending remains unavailable.'),
+          ]else const Text('The invoice details above are ready for review. Live submission requires separate authorization.'),
         ]else Text(draft['status']=='unavailable'?'Unable to build draft. Retry.':_message(draft['draft_reason']??draft['reason']),style:const TextStyle(color:Color(0xFF996000),fontWeight:FontWeight.bold)),
         if(draft['draft_requirements'] is List)for(final code in draft['draft_requirements'] as List)Text('• ${_message(code)}'),
       ],

@@ -163,6 +163,7 @@ class WafeqSandboxController extends ChangeNotifier {
     busy=true;message=null;apiStatus=null;checkedAt=null;validation=null;sample=null;sampleMessage=null;fixtureResult=null;contract=null;contractMessage=null;erpTest=null;erpTestMessage=null;_changed();
     try{
       final result=await call(companyId,'status');
+      if(result['environment']!=null&&result['environment']!='sandbox')throw StateError('Unexpected provider environment');
       if(!_disposed){status=result;readSample(result['sample']);readContract(result['contract']);readErpTest(result['erp_test']);}
     }catch(_){if(!_disposed){status=null;message='Unable to verify sandbox connection. Retry.';}}
     finally{if(!_disposed){busy=false;_changed();}}
@@ -296,7 +297,7 @@ class WafeqSandboxConnection extends StatelessWidget {
     return Card(child:Padding(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
         const Icon(Icons.vpn_key_outlined),
-        Text('Wafeq connection',style:Theme.of(context).textTheme.titleLarge),
+        Text('Wafeq sandbox connection',style:Theme.of(context).textTheme.titleLarge),
         WafeqConnectionBadge(controller:controller),
       ]),
       const SizedBox(height:16),
@@ -310,6 +311,19 @@ class WafeqSandboxConnection extends StatelessWidget {
       const Text('Service provider: Wafeq'),
       const SizedBox(height:6),
       const Text('Environment: Sandbox (test only)'),
+      if(controller.status?['provider_setup'] is Map)...[
+        const SizedBox(height:10),
+        if(controller.status?['provider_setup']['callback_ready']==false||
+            (controller.status?['provider_setup']['callback_ready']==null&&controller.status?['provider_setup']['hosted_callback_ready']==false))
+          const Text('Sandbox callback setup is incomplete. InfitBooks support must configure a hosted callback or the approved local test callback.'),
+        if(controller.status?['provider_setup']['oauth_credentials_ready']==false)
+          const Text('InfitBooks support must finish the sandbox authorization setup.'),
+        if(controller.status?['provider_setup']['api_key_ready']==false)
+          const Text('Sandbox API setup is incomplete. Provider tests are not ready.'),
+      ],
+      if(!controller.configured)
+        const Padding(padding:EdgeInsets.only(top:10),child:Text('You can still use Practice without connecting an ASP.')),
+
       if(state=='authorized')...[
         const SizedBox(height:6),
         Text('Test TIN: ${controller.status?['tin']??''}'),
@@ -337,7 +351,7 @@ class WafeqSandboxConnection extends StatelessWidget {
       if(controller.busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
       if(controller.message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(controller.message!)),
       const SizedBox(height:16),
-      const Text('Sandbox only. Production access and revocation are not enabled. Do not use real taxpayer or invoice data.'),
+      const Text('Sandbox only. Do not use real taxpayer or invoice data. Live setup is separate.'),
     ])));
   }
 }

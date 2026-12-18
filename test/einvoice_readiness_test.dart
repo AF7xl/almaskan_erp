@@ -12,6 +12,16 @@ Map<String,dynamic> example()=> {
   'net_fils':10000,'vat_fils':500,'total_fils':10500,
   'lines':[{'description':'Test work','charge_fils':10000,'line_vat_fils':500}],
 };
+Future<void> openTab(WidgetTester tester,String key) async {
+  final target=find.byKey(ValueKey(key));
+  await tester.ensureVisible(target);
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+Future<void> openLiveOutgoing(WidgetTester tester) async {
+  await openTab(tester,'einvoice-live-mode');
+  await openTab(tester,'einvoice-outgoing-tab');
+}
 void main(){
   test('basic checks pass without granting transmission readiness',(){
     final r=EInvoiceReadiness(example());
@@ -43,8 +53,7 @@ void main(){
       companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'not_connected'},loader:(id) async=>records,
     )))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
-    await tester.pumpAndSettle();
+    await openLiveOutgoing(tester);
     expect(find.byKey(const ValueKey('erp-einvoice-number-large-0')),findsOneWidget);
     expect(find.byKey(const ValueKey('erp-einvoice-number-large-50')),findsNothing);
     expect(find.text('Page 1 of 3'),findsOneWidget);
@@ -66,8 +75,7 @@ void main(){
       companyId:1,connectionCall:(id,action) async=>{'configured':true,'state':'not_connected'},loader:(id) async=>[example(),{...example(),'id':'foreign','company_id':2,'invoice_number':'FOREIGN-ONLY'}],
     )))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
-    await tester.pumpAndSettle();
+    await openLiveOutgoing(tester);
     expect(find.textContaining('TEST-01'),findsOneWidget);
     expect(find.textContaining('FOREIGN-ONLY'),findsNothing);
     expect(find.text('Read-only preparation'),findsOneWidget);
@@ -89,15 +97,16 @@ void main(){
       companyId:1,connectionCall:status,loader:(id) async=>[example()],
     )))));
     await tester.pumpAndSettle();
+    await openTab(tester,'einvoice-dashboard-tab');
     expect(find.text('Connected (Sandbox)'),findsOneWidget);
     expect(find.text('Test TIN: 1990000001'),findsNothing);
-    expect(find.text('Outgoing invoice readiness'),findsOneWidget);
+    expect(find.text('Provider sandbox overview'),findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.tap(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.pumpAndSettle();
     expect(find.text('Connected (Sandbox)'),findsOneWidget);
     expect(find.text('Test TIN: 1990000001'),findsOneWidget);
-    expect(find.text('Outgoing invoice readiness'),findsNothing);
+    expect(find.text('Provider sandbox overview'),findsNothing);
     expect(find.text('Connect Wafeq'),findsNothing);
     expect(calls,1);
     await tester.ensureVisible(find.text('Refresh connection'));
@@ -109,7 +118,7 @@ void main(){
     await tester.tap(find.byKey(const ValueKey('einvoice-dashboard-tab')));
     await tester.pumpAndSettle();
     expect(find.text('Status unavailable'),findsOneWidget);
-    expect(find.text('Outgoing invoice readiness'),findsOneWidget);
+    expect(find.text('Provider sandbox overview'),findsOneWidget);
     expect(calls,2);
   });
   testWidgets('changing company clears connection status',(tester) async{
@@ -120,9 +129,11 @@ void main(){
     Widget page(int id)=>MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:id,connectionCall:status,loader:rows))));
     await tester.pumpWidget(page(1));
     await tester.pumpAndSettle();
+    await openTab(tester,'einvoice-dashboard-tab');
     expect(find.text('Connected (Sandbox)'),findsOneWidget);
     await tester.pumpWidget(page(2));
     await tester.pumpAndSettle();
+    await openTab(tester,'einvoice-dashboard-tab');
     expect(find.text('Connected (Sandbox)'),findsNothing);
     expect(find.text('Not connected'),findsOneWidget);
   });
@@ -138,6 +149,7 @@ void main(){
     }
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoicingWorkspace(companyId:1,connectionCall:call,loader:(id) async=>[])))));
     await tester.pumpAndSettle();
+    await openTab(tester,'einvoice-dashboard-tab');
     expect(find.text('API access not tested'),findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('einvoice-connection-tab')));
     await tester.tap(find.byKey(const ValueKey('einvoice-connection-tab')));
@@ -312,8 +324,7 @@ void main(){
       loader:(id) async=>[example(),{...example(),'id':'second','invoice_number':'OTHER-02'}],
     )))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
-    await tester.pumpAndSettle();
+    await openLiveOutgoing(tester);
     await tester.ensureVisible(find.byType(TextField));
     await tester.enterText(find.byType(TextField),'TEST-01');
     await tester.pumpAndSettle();
@@ -336,9 +347,7 @@ void main(){
       loader:(id) async=>[example()],
     )))));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('einvoice-outgoing-tab')));
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
-    await tester.pumpAndSettle();
+    await openLiveOutgoing(tester);
     final dropdown=find.byType(DropdownButtonFormField<String>);
     await tester.ensureVisible(dropdown);
     await tester.tap(dropdown);
@@ -369,8 +378,7 @@ void main(){
       loader:(id) async=>[example(),{...example(),'id':'credited','invoice_number':'CREDITED','_einvoice_credited':true}],
     )))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('einvoice-outgoing-tab')));
-    await tester.pumpAndSettle();
+    await openLiveOutgoing(tester);
     final eligible=find.byKey(const ValueKey('select-einvoice-test-a'));
     final blocked=find.byKey(const ValueKey('select-einvoice-credited'));
     expect(tester.widget<Checkbox>(blocked).onChanged,isNull);
@@ -382,9 +390,9 @@ void main(){
     await tester.tap(find.text('Review selected invoices'));
     await tester.pumpAndSettle();
     expect(find.text('Review e-invoice'),findsOneWidget);
-    expect(find.textContaining('No data will be sent to the ASP'),findsOneWidget);
+    expect(find.textContaining('This review does not send data to the ASP.'),findsOneWidget);
     expect(find.text('Total: AED 105.00'),findsOneWidget);
-    expect(actions,['status']);
+    expect(actions,isEmpty);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Refresh checks'));

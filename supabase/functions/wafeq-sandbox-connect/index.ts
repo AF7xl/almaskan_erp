@@ -1,4 +1,5 @@
 import { objectValue, parseTracking } from "./tracking.ts";
+import { resolveSandboxCallback } from "./sandbox_callback.mjs";
 import { percentageFixtures } from "./percentage_fixtures.ts";
 import { guideErpInvoice } from "./erp_invoice_preview.mjs";
 import { syntheticErpDraft } from "./synthetic_erp_draft.mjs";
@@ -14,8 +15,9 @@ const base=Deno.env.get("SUPABASE_URL")??"";
 const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
 const clientId=Deno.env.get("WAFEQ_SANDBOX_CLIENT_ID")??"";
 const clientSecret=Deno.env.get("WAFEQ_SANDBOX_CLIENT_SECRET")??"";
-const callback=base+"/functions/v1/wafeq-sandbox-connect";
-const configured=/^ocl_[A-Za-z0-9_-]+$/.test(clientId)&&clientSecret.length>0&&base.startsWith("https://")&&service.length>0;
+const callbackConfig=resolveSandboxCallback(base,Deno.env.get("WAFEQ_SANDBOX_CALLBACK_URL")??"");
+const callback=callbackConfig?.url??"";
+const configured=/^ocl_[A-Za-z0-9_-]+$/.test(clientId)&&clientSecret.length>0&&callbackConfig!==null&&service.length>0;
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:cors});
 const page=(message:string,status=200)=>new Response(message,{status,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"}});
@@ -817,7 +819,7 @@ Deno.serve(async(req:Request)=>{
     if(data.action==="prepare_reviewed_erp_draft")return json(await prepareReviewedDraft(user,company,data.invoice_id,data.options??{}));
     if(data.action==="production_gate")return json({mode:"sandbox_only",send_enabled:false,requirements:["live_asp_subscription","live_company_onboarding","verified_seller_and_buyer_identity","tax_and_credit_note_review","live_submission_and_tracking_acceptance"]});
     const existing=await getRow(company);
-    if(data.action==="status")return json({configured,state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company)),erp_test:publicErpTest(existing,await getErpTest(company)),erp_test_webhook:await latestSandboxEvent(existing,await getErpTest(company))}: {})});
+    if(data.action==="status")return json({environment:"sandbox",configured,provider_setup:{callback_ready:callbackConfig!==null,callback_kind:callbackConfig?.kind??"unavailable",hosted_callback_ready:callbackConfig?.kind==="hosted",oauth_credentials_ready:/^ocl_[A-Za-z0-9_-]+$/.test(clientId)&&!!clientSecret,api_key_ready:sandboxKey()!==null},state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company)),erp_test:publicErpTest(existing,await getErpTest(company)),erp_test_webhook:await latestSandboxEvent(existing,await getErpTest(company))}: {})});
     if(["prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","recover_erp_test"].includes(data.action))return json(await erpTestOperation(existing,user,company,data.action));
     if(data.action==="upgrade")return await startUpgrade(existing,user);
     if(data.action==="validate_sample")return json(await validateSample(existing,user,company));

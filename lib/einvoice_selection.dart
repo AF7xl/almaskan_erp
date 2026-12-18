@@ -74,7 +74,7 @@ Future<void> showEInvoicePreparation(BuildContext context,List<EInvoiceReadiness
     title:Text(rows.length==1?'Review e-invoice':'Review ${rows.length} selected invoices'),
     content:SizedBox(width:600,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:const Color(0xFFFFF5DD),borderRadius:BorderRadius.circular(8)),
-        child:const Text('Local checks only. Real invoice sending is disabled while Wafeq is in Sandbox. No data will be sent to the ASP.',style:TextStyle(color:Color(0xFF805000),fontWeight:FontWeight.w700))),
+        child:const Text('Local invoice preparation only. This review does not send data to the ASP. Transmission requires separate live authorization and confirmation.',style:TextStyle(color:Color(0xFF805000),fontWeight:FontWeight.w700))),
       const SizedBox(height:16),
       for(final row in rows)...[
         Text(row.number,style:Theme.of(context).textTheme.titleMedium),
