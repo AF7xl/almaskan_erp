@@ -103,6 +103,48 @@ void main(){
     expect(find.text('FTA reporting: not sent (Sandbox).'),findsOneWidget);
     expect(find.text('Send sandbox e-invoice'),findsNothing);
     expect(actions.where((a)=>a=='sandbox_invoice_submit').length,1);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds:15));
+    expect(actions.where((a)=>a=='sandbox_invoice_track').length,1);
     expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('queued invoice retries by lookup only, then stops after a final answer',(tester) async {
+    final controller = WafeqSandboxController(companyId: 1, call: (_, __) async => {});
+    addTearDown(controller.dispose);
+    final actions = <String>[];
+    var checks = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+      child: EInvoiceSandboxDocuments(companyId: 1, connection: controller, openConnection: () {},
+        loader: (_) async => [], call: (company, action, fields) async {
+          actions.add(action);
+          const base = {'environment':'sandbox', 'send_enabled':false};
+          if (action == 'sandbox_invoice_track') {
+            checks++;
+            return {...base, 'operation_status':checks < 2 ? 'tracking_unavailable' : 'tracked'};
+          }
+          return {...base, 'operation_status':'listed','connection_ready':true,'documents':[
+            {'id':'one','company_id':1,'document_id':'inv_fixture','invoice_number':'SBX-1',
+             'source_invoice_number':'INV-26-01','status':'accepted','submission_status':'queued',
+             'connection_matches':true,'total_fils':88200,'amount_status':checks < 2 ? 'pending':'total_matched',
+             'tracking_state':checks < 2 ? 'unavailable':'verified',
+             'tracking_reason':checks == 1 ? 'not_found':null,
+             if(checks == 2) 'delivery_status':'forwarded',
+             if(checks == 2) 'tax_observation':'simulated_reported'}
+          ]};
+        }),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('Do not resend this invoice.'), findsOneWidget);
+    await click(tester,'Check status');
+    expect(find.textContaining('Checking again automatically'), findsOneWidget);
+    await tester.pump(const Duration(seconds:10));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Receipt by the buyer is unconfirmed'), findsOneWidget);
+    expect(find.text('Simulated tax report: reported'), findsOneWidget);
+    expect(find.text('FTA reporting: not sent (Sandbox).'), findsOneWidget);
+    await tester.pump(const Duration(seconds:40));
+    expect(checks,2);
+    expect(actions.toSet(),{'sandbox_invoice_list','sandbox_invoice_track'});
   });
 }

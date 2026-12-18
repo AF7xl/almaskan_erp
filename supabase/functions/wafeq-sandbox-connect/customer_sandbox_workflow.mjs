@@ -1,14 +1,14 @@
 import {mapPercentageFinancials} from "./percentage_mapper.mjs";
 import {readContractTotal} from "./contract_reconciliation.mjs";
 import {readSubmissionReceipt,matchRecoveredDocument} from "./submission_recovery.mjs";
-import {sandboxRoute,checkValidation,strictDocument,sanitizedXmlEvidence} from "./customer_sandbox_evidence.mjs";
+import {sandboxRoute,checkValidation,inspectDocument,findOutbound,strictDocument,sanitizedXmlEvidence} from "./customer_sandbox_evidence.mjs";
 
 const TABLE="erp_wafeq_sandbox_documents";
 const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const eq=v=>"eq."+v;
 const day=ms=>new Date(ms+14400000).toISOString().slice(0,10);
 const activeStates=["draft","invalid","validated"];
-const fields=["id","company_id","source_invoice_id","source_version","source_invoice_number","source_kind","invoice_number","scenario","document_kind","parent_sandbox_id","revision","net_fils","vat_fils","total_fils","status","validation_errors","validation_warnings","validated_at","validation_contract_version","validation_route","document_id","submission_status","delivery_status","provider_document_status","amount_status","observed_total_fils","tracking_state","tracking_checked_at","tax_observation","xml_status","xml_checked_at","xml_result","created_at","updated_at"];
+const fields=["id","company_id","source_invoice_id","source_version","source_invoice_number","source_kind","invoice_number","scenario","document_kind","parent_sandbox_id","revision","net_fils","vat_fils","total_fils","status","validation_errors","validation_warnings","validated_at","validation_contract_version","validation_route","document_id","submission_status","delivery_status","provider_document_status","amount_status","observed_total_fils","tracking_state","tracking_reason","tracking_checked_at","tax_observation","xml_status","xml_checked_at","xml_result","created_at","updated_at"];
 const visible=s=>Object.fromEntries(fields.map(k=>[k,s[k]??null]));
 
 // Only copy reconciled amount, tax rate and issue date. Never transmit customer
@@ -42,7 +42,7 @@ export function buildStandalonePractice(row,id,issueDate,scenario){
 // One full reversal of a verified fictional invoice. This does not read/write
 // ERP credit records, allocate a fiscal credit number or change accounting.
 export function buildSandboxCredit(original,row,id,issueDate){
-  if(!uuid(id)||!uuid(original?.id)||id===original.id||original.company_id!==row.company_id||original.connection_attempt_id!==row.attempt_id||original.grant_id!==row.grant_id||original.taxpayer_id!==row.taxpayer_id||original.document_kind!=="invoice"||original.scenario!=="delivery"||original.status!=="accepted"||original.xml_status!=="matched"||original.tracking_state!=="verified"||original.amount_status!=="total_matched"||!["sent","delivered_confirmed"].includes(original.delivery_status)||!/^inv_[A-Za-z0-9_-]{1,100}$/.test(original.document_id??""))return null;
+  if(!uuid(id)||!uuid(original?.id)||id===original.id||original.company_id!==row.company_id||original.connection_attempt_id!==row.attempt_id||original.grant_id!==row.grant_id||original.taxpayer_id!==row.taxpayer_id||original.document_kind!=="invoice"||original.scenario!=="delivery"||original.status!=="accepted"||original.xml_status!=="matched"||original.tracking_state!=="verified"||original.amount_status!=="total_matched"||!["forwarded","delivered_confirmed"].includes(original.delivery_status)||!/^inv_[A-Za-z0-9_-]{1,100}$/.test(original.document_id??""))return null;
   if(![original.net_fils,original.vat_fils,original.total_fils].every(Number.isSafeInteger)||original.net_fils<=0||original.net_fils+original.vat_fils!==original.total_fils||Number((BigInt(original.net_fils)*5n+50n)/100n)!==original.vat_fils)return null;
   let p;try{p=JSON.parse(original.payload);}catch{return null;}
   const route=sandboxRoute("delivery",row.tin);
@@ -126,7 +126,7 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
       try{
         const r=await provider("invoices/"+encodeURIComponent(original.document_id),"GET");
         const d=r.http===200?strictDocument(r.data,original):null;
-        return !!d&&["sent","delivered_confirmed"].includes(d.delivery_status)&&d.tdd_status==="not_reported"&&!d.credited_by_invoice_number&&readContractTotal(r.data,{...original,source_id:original.id}).status==="total_matched";
+        return !!d&&["forwarded","delivered_confirmed"].includes(d.delivery_status)&&["not_reported","reported"].includes(d.tdd_status)&&!d.credited_by_invoice_number&&readContractTotal(d,{...original,source_id:original.id}).status==="total_matched";
       }catch{return false;}
     };
     if(action==="sandbox_credit_prepare"){
@@ -203,31 +203,58 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
       const receipt=readSubmissionReceipt(r.http,r.data);
       if(!receipt||(r.data.invoice_id!=null&&r.data.invoice_id!==saved.invoice_number))return output("receipt_unconfirmed",saved);
       const detail=await provider("invoices/"+encodeURIComponent(receipt.document_id),"GET");
-      if(detail.http!==200||!strictDocument(detail.data,{...saved,document_id:receipt.document_id})||!matchRecoveredDocument(detail.data,identity,receipt.document_id))return output("receipt_unconfirmed",saved);
+      const matched=detail.http===200?strictDocument(detail.data,{...saved,document_id:receipt.document_id}):null;
+      if(!matched||!matchRecoveredDocument(matched,identity,receipt.document_id))return output("receipt_unconfirmed",saved);
       if(!await stillAllowed())return response("permission_required");
       const changed=await change(saved,{status:"accepted",document_id:receipt.document_id,submission_status:receipt.status});
       return changed?output("receipt_recovered",changed):response("refresh_required");
     }
     if(action==="sandbox_invoice_track"){
       if(saved.status!=="accepted"||!/^inv_[A-Za-z0-9_-]+$/.test(saved.document_id??""))return output("not_eligible",saved);
-      const unavailable=async()=>{if(!await stillAllowed())return response("permission_required");const changed=await change(saved,{tracking_state:"unavailable",tracking_checked_at:now()});return changed?output("tracking_unavailable",changed):response("refresh_required");};
-      let r;
-      try{r=await provider("invoices/"+encodeURIComponent(saved.document_id),"GET");}
-      catch{return unavailable();}
-      if(r.http!==200||!strictDocument(r.data,saved))return unavailable();
-      const amounts=readContractTotal(r.data,identity),tracking=parseTracking(r.data,identity,true);
-      if(amounts.reason==="identity_not_verified"||tracking.reason==="identity_mismatch")return unavailable();
-      const tax=tracking.sandbox_tax_response==="not_reported"?"not_reported":tracking.sandbox_tax_response==="reported"||tracking.observed_tax_status?"unexpected":"unavailable";
-      const deliveryOK=tracking.reason===null&&(route.route==="reporting_only"?tracking.delivery_status==="not_applicable":tracking.delivery_status!=="not_applicable");
-      const needsReview=amounts.status==="mismatch"||tax==="unexpected"||["failed","rejected","attention_required"].includes(tracking.delivery_status)||tracking.provider_document_status==="failed"||saved.submission_status==="failed"||!deliveryOK&&tracking.reason===null;
-      const checked=amounts.status==="total_matched"&&deliveryOK&&tax==="not_reported";
-      const updates={tracking_state:needsReview?"needs_review":checked?"verified":"unavailable",tracking_checked_at:now(),tax_observation:tax};
+      const unavailable=async reason=>{
+        if(!await stillAllowed())return response("permission_required");
+        const changed=await change(saved,{tracking_state:"unavailable",tracking_reason:reason,tracking_checked_at:now()});
+        return changed?output("tracking_unavailable",changed):response("refresh_required");
+      };
+      const httpReason=http=>http===401||http===403?"permission":http===429?"rate_limit":http===404?"not_found":"provider_error";
+      let lookup;
+      try{
+        const r=await provider("invoices/"+encodeURIComponent(saved.document_id),"GET");
+        lookup=r.http===200?inspectDocument(r.data,saved):{reason:httpReason(r.http)};
+        // Bounded, read-only fallback only for absent/incomplete detail. Never
+        // override conflicting identity, currency, amount, or a refused grant.
+        if(!credit&&(r.http===404||lookup.reason==="missing_identity")){
+          const list=await provider("invoices?direction=outbound&limit=50&offset=0","GET");
+          if(list.http!==200)return unavailable(httpReason(list.http));
+          const found=findOutbound(list.data,saved);
+          if(found.reason!=="not_found"||r.http===404)lookup=found;
+        }
+      }catch(error){
+        return unavailable(error instanceof SyntaxError||error?.message==="response_too_large"?"invalid_response":"network");
+      }
+      if(!lookup.document)return unavailable(lookup.reason);
+      const d=lookup.document;
+      const amounts=readContractTotal(d,identity),tracking=parseTracking(d,identity,true);
+      if(amounts.reason==="identity_not_verified"||tracking.reason==="identity_mismatch")return unavailable("identity_conflict");
+      // Sandbox TDD states are simulated and never evidence of a live filing.
+      const tax=["reporting","reported","rejected","withdrawn","unresolved"].includes(d.tdd_status)
+        ?"simulated_"+d.tdd_status:d.tdd_status==="not_reported"?"not_reported":d.tdd_status==null?"unavailable":"unexpected";
+      const routeConflict=tracking.reason===null&&((route.route==="reporting_only")!==(tracking.delivery_status==="not_applicable"));
+      const review=amounts.status==="mismatch"?"amount_mismatch":
+        ["unexpected","simulated_rejected","simulated_withdrawn","simulated_unresolved"].includes(tax)?"report_problem":
+        ["failed","rejected","attention_required"].includes(tracking.delivery_status)?"delivery_problem":
+        d.status==="failed"||saved.submission_status==="failed"?"document_problem":routeConflict?"route_conflict":null;
+      const reason=review??(amounts.status!=="total_matched"?"missing_amount":
+        tracking.reason!==null?"missing_delivery":tax==="unavailable"?"missing_report":
+        tax==="simulated_reporting"?"report_pending":null);
+      const updates={tracking_state:review?"needs_review":reason?"unavailable":"verified",
+        tracking_reason:reason,tracking_checked_at:now(),tax_observation:tax};
       if(["total_matched","mismatch"].includes(amounts.status)){updates.amount_status=amounts.status;updates.observed_total_fils=amounts.observed_total_fils;}
       else if(saved.amount_status==="pending")updates.amount_status="unavailable";
       if(tracking.reason===null){updates.delivery_status=tracking.delivery_status;updates.provider_document_status=tracking.provider_document_status??null;}
       if(!await stillAllowed())return response("permission_required");
       const changed=await change(saved,updates);
-      return changed?output(needsReview?"tracking_needs_review":checked?"tracked":"tracking_unavailable",changed):response("refresh_required");
+      return changed?output(review?"tracking_needs_review":reason?"tracking_unavailable":"tracked",changed):response("refresh_required");
     }
     if(action==="sandbox_invoice_verify_xml"){
       if(saved.status!=="accepted"||!/^inv_[A-Za-z0-9_-]{1,100}$/.test(saved.document_id??""))return output("not_eligible",saved);

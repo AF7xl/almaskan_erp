@@ -1,3 +1,4 @@
+import {parseTracking} from "./tracking.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {buildSandboxCopy,createCustomerSandboxWorkflow} from "./customer_sandbox_workflow.mjs";
@@ -9,8 +10,9 @@ const source={id:sourceId,company_id:1,version:1,status:"issued",kind:"tax_invoi
 const grant={company_id:1,attempt_id:attempt,status:"authorized",grant_id:"tgr_test",taxpayer_id:"txpay_test",tin:"1000000001",approved_scopes:["invoices:read","invoices:write"]};
 const matches=(r,f)=>Object.entries(f).every(([k,v])=>!v.startsWith("eq.")||String(r[k])===v.slice(3));
 function harness(){
-  let rows=[],calls=[],sourceReads=0,src=structuredClone(source),conn=structuredClone(grant),key="pk_test_demo",allowed=true,failSend=false,failValidation=false,profile="00000000",scenario="delivery",xmlMismatch=false,xmlHash="a",wrongIdentity=false,reported=false,nextId=id,outsideCredit=false,clock=Date.parse("2026-12-18T00:00:00Z");
-  const doc=docId=>({document_id:docId,invoice_number:"SBX-"+(docId==="inv_credit"?nextId:id),source_id:wrongIdentity?sourceId:docId==="inv_credit"?nextId:id,currency:"AED",total:rows[0]?.source_kind==="practice"?"1050.00":"3150.00",delivery_status:scenario==="reporting_only"?"not_applicable":"sent",tdd_status:reported?"reported":"not_reported",invoice_type_code:docId==="inv_credit"?"381":"380",...(outsideCredit&&docId==="inv_test"?{credited_by_invoice_number:"OTHER"}:{})});
+  let lookup=null,delivery="forwarded",tax="not_reported";
+  let rows=[],calls=[],sourceReads=0,src=structuredClone(source),conn=structuredClone(grant),key="pk_test_demo",allowed=true,failSend=false,failValidation=false,profile="00000000",scenario="delivery",xmlMismatch=false,xmlHash="a",wrongIdentity=false,nextId=id,outsideCredit=false,clock=Date.parse("2026-12-18T00:00:00Z");
+  const doc=docId=>({document_id:docId,invoice_number:"SBX-"+(docId==="inv_credit"?nextId:id),source_id:wrongIdentity?sourceId:docId==="inv_credit"?nextId:id,currency:"AED",total:rows[0]?.source_kind==="practice"?"1050.00":"3150.00",delivery_status:scenario==="reporting_only"?"not_applicable":delivery,tdd_status:tax,invoice_type_code:docId==="inv_credit"?"381":"380",...(outsideCredit&&docId==="inv_test"?{credited_by_invoice_number:"OTHER"}:{})});
   const run=createCustomerSandboxWorkflow({
     rest:async(table,f,method="GET",body)=>{
       assert.equal(table,"erp_wafeq_sandbox_documents");
@@ -19,7 +21,7 @@ function harness(){
       if(method==="PATCH")for(const i of r)Object.assign(i,body);
       return structuredClone(r);
     },loadSource:async(c,i)=>{sourceReads++;return c===src.company_id&&i===src.id?src:null;},allowed:async()=>allowed,
-    getConnection:async c=>c===conn.company_id?conn:null,getKey:()=>key,parseTracking:()=>({reason:null,delivery_status:scenario==="reporting_only"?"not_applicable":"sent",provider_document_status:"delivered",sandbox_tax_response:reported?"reported":"not_reported"}),
+    getConnection:async c=>c===conn.company_id?conn:null,getKey:()=>key,parseTracking,
     verifyXml:async()=>({sha256:xmlHash.repeat(64),evidence:{status:"matched",net_fils:300000,vat_fils:xmlMismatch?15001:15000,total_fils:315000,reference_count:0,checks:Object.fromEntries(["identity","currency","amounts","vat_category","line_amount","line_quantity","line_price","line_base_quantity","line_vat_category","line_vat_rate","seller","buyer","references","no_extra_charges"].map(k=>[k,true]))}}),
     fetcher:async(url,opt)=>{
       assert.equal(opt.headers.Authorization,"Api-Key pk_test_demo");
@@ -29,10 +31,11 @@ function harness(){
       if(url.endsWith("/validate"))return Response.json({invoice_id:payload.invoice_number??payload.credit_note_number,valid:true,errors:[],warnings:scenario==="directory_unavailable"?[{code:"smp_unavailable"}]:[],invoice_type_code:payload.credit_note_number?"381":"380",profile_execution_id:profile,route:scenario==="directory_unavailable"?"unconfirmed":scenario,effective_recipient_id:scenario==="reporting_only"?"0235:9900000098":payload.customer.id});
       if(opt.method==="POST"){if(failSend)throw Error("lost receipt");return Response.json({document_id:url.endsWith("/credit-notes")?"inv_credit":"inv_test",status:scenario==="reporting_only"?"reporting_only":"queued"},{status:202});}
       if(url.endsWith("/receipt"))return Response.json({document_id:"inv_test",status:"queued"},{status:202});
+      if(lookup)return lookup(url,doc("inv_test"));
       return Response.json(doc(url.split("/").at(-1)));
     },clock:()=>clock,newId:()=>nextId
   });
-  return {rows,calls,src,conn,sourceReads:()=>sourceReads,practice:d=>run("user",1,"sandbox_practice_prepare",d),run:(a,d={},c=1)=>run("user",c,"sandbox_invoice_"+a,d),setKey:v=>key=v,setAllowed:v=>allowed=v,loseReceipt:()=>failSend=true,loseValidation:()=>failValidation=true,setScenario:v=>scenario=v,setProfile:v=>profile=v,setXmlMismatch:()=>xmlMismatch=true,changeXml:()=>xmlHash="b",badIdentity:()=>wrongIdentity=true,reportTax:()=>reported=true,setId:v=>nextId=v,setOutsideCredit:()=>outsideCredit=true,credit:(d)=>run("user",1,"sandbox_credit_prepare",d),advance:ms=>clock+=ms};
+  return {rows,calls,src,conn,sourceReads:()=>sourceReads,practice:d=>run("user",1,"sandbox_practice_prepare",d),run:(a,d={},c=1)=>run("user",c,"sandbox_invoice_"+a,d),setKey:v=>key=v,setAllowed:v=>allowed=v,loseReceipt:()=>failSend=true,loseValidation:()=>failValidation=true,setScenario:v=>scenario=v,setProfile:v=>profile=v,setXmlMismatch:()=>xmlMismatch=true,changeXml:()=>xmlHash="b",badIdentity:()=>wrongIdentity=true,setTax:v=>tax=v,setDelivery:v=>delivery=v,setLookup:v=>lookup=v,setId:v=>nextId=v,setOutsideCredit:()=>outsideCredit=true,credit:(d)=>run("user",1,"sandbox_credit_prepare",d),advance:ms=>clock+=ms};
 }
 const prepare={invoice_id:sourceId,confirmed:true},ref={sandbox_id:id},send=h=>({...ref,confirmed:true,validation_revision:h.rows[0]?.revision});
 test("copy preserves exact amount and uses fictional buyer and provider reference",()=>{
@@ -57,7 +60,7 @@ test("prepare, validate, submit, track; no double send and no cross-company evid
   assert.equal(h.calls.filter(x=>x[1]==="POST"&&x[0].endsWith("/invoices")).length,1);
   assert.equal((await h.run("track",ref)).operation_status,"tracked");
   const r=(await h.run("list")).documents[0];
-  assert.equal(r.amount_status,"total_matched");assert.equal(r.delivery_status,"sent");assert.equal(r.tracking_state,"verified");
+  assert.equal(r.amount_status,"total_matched");assert.equal(r.delivery_status,"forwarded");assert.equal(r.tracking_state,"verified");
   assert.equal((await h.run("verify_xml",ref)).operation_status,"xml_matched");
   assert.ok(!("payload" in r));assert.ok(!("grant_id" in r));
   assert.equal((await h.run("list",{},2)).documents.length,0);
@@ -161,7 +164,7 @@ test("changed XML and unexpected sandbox tax observation require review",async()
   const h=harness();await h.run("prepare",prepare);await h.run("validate",ref);await h.run("submit",send(h));await h.run("track",ref);await h.run("verify_xml",ref);
   h.changeXml();
   assert.equal((await h.run("verify_xml",ref)).operation_status,"xml_changed");assert.equal(h.rows[0].xml_status,"mismatch");assert.equal(h.rows[0].xml_sha256,"a".repeat(64));
-  h.reportTax();
+  h.setTax("unknown");
   assert.equal((await h.run("track",ref)).operation_status,"tracking_needs_review");assert.equal(h.rows[0].tax_observation,"unexpected");
 });
 
@@ -177,4 +180,83 @@ test("a first-time customer can practise without reading or creating an accounti
   assert.equal((await h.run("submit",send(h))).operation_status,"accepted");
   assert.equal((await h.run("track",ref)).operation_status,"tracked");
   assert.equal(h.sourceReads(),0);
+});
+
+async function submitted(){
+  const h=harness();
+  await h.run("prepare",prepare);await h.run("validate",ref);
+  assert.equal((await h.run("submit",send(h))).operation_status,"accepted");
+  return h;
+}
+test("Wafeq simulated reporting, sent and final delivery are distinct from live filing",async()=>{
+  const h=await submitted();
+  h.setDelivery("sent");h.setTax("reporting");
+  const pending=await h.run("track",ref);
+  assert.equal(pending.document.tracking_reason,"report_pending");
+  assert.equal(pending.document.delivery_status,"sent");
+  assert.equal(pending.document.amount_status,"total_matched");
+  h.setTax("reported");
+  const result=await h.run("track",ref);
+  assert.equal(result.operation_status,"tracked");
+  assert.equal(result.document.tax_observation,"simulated_reported");
+  assert.equal(result.document.tracking_reason,null);
+  assert.equal(result.send_enabled,false);
+  await h.run("verify_xml",ref);
+  h.setId("42345678-1234-4123-8123-123456789abc");
+  assert.equal((await h.credit({...ref,confirmed:true})).operation_status,"credit_original_required");
+  h.setDelivery("delivered_confirmed");
+  await h.run("track",ref);
+  assert.equal((await h.credit({...ref,confirmed:true})).operation_status,"credit_prepared");
+});
+test("incomplete detail or 404 falls back to one exact scoped outbound match, GET only",async()=>{
+  for(const missing of [true,false]){
+    const h=await submitted();
+    h.setLookup((url,d)=>{
+      if(!url.includes("?"))return missing?new Response(null,{status:404}):Response.json({...d,source_id:null});
+      const hit={...d,document_id:undefined,id:d.document_id,total:undefined,total_exact:"3150.0000",invoice_type_code:380,tdd_status:"reported"};
+      return Response.json({data:{items:[{...d,document_id:"inv_other"},hit]}});
+    });
+    const result=await h.run("track",ref);
+    assert.equal(result.operation_status,"tracked");
+    assert.equal(result.document.observed_total_fils,315000);
+    assert.deepEqual(h.calls.slice(-2).map(([url,method,,headers])=>[url.split("/v1/")[1],method,headers["x-ae-grant-id"]]),
+      [["invoices/inv_test","GET","tgr_test"],["invoices?direction=outbound&limit=50&offset=0","GET","tgr_test"]]);
+    assert.equal(h.calls.filter(x=>x[1]==="POST"&&x[0].endsWith("/invoices")).length,1);
+  }
+});
+test("ambiguous or incomplete list data never verifies the saved submission",async()=>{
+  for(const [reason,items] of [["duplicate_match",d=>[d,d]],["missing_identity",d=>[{...d,source_id:null}]],["not_found",()=>[]]]){
+    const h=await submitted();
+    h.setLookup((url,d)=>url.includes("?")?Response.json({items:items(d)}):new Response(null,{status:404}));
+    const r=await h.run("track",ref);
+    assert.equal(r.document.tracking_reason,reason);assert.equal(r.document.status,"accepted");
+    assert.equal((await h.run("verify_xml",ref)).operation_status,"tracking_required");
+  }
+});
+test("conflicts, provider errors and outages are specific, sanitized, and never retried via list",async()=>{
+  const h=await submitted();
+  for(const [reason,get] of [
+    ["permission",()=>new Response("secret",{status:403})],
+    ["rate_limit",()=>new Response("secret",{status:429})],
+    ["provider_error",()=>new Response("secret",{status:503})],
+    ["network",()=>{throw Error("secret");}],
+    ["invalid_response",()=>new Response("secret")],
+    ["identity_conflict",d=>Response.json({...d,id:"inv_other"})],
+    ["identity_conflict",d=>Response.json({...d,taxpayer_id:"txpay_wrong"})],
+    ["identity_conflict",d=>Response.json({...d,direction:"inbound"})],
+    ["currency_conflict",d=>Response.json({...d,currency:"USD"})],
+    ["amount_conflict",d=>Response.json({...d,total_exact:"3150.001"})],
+    ["amount_conflict",d=>Response.json({...d,total_exact:"3150.01"})],
+    ["amount_mismatch",d=>Response.json({...d,total:"3150.01"})],
+    ["report_problem",d=>Response.json({...d,tdd_status:"withdrawn"})],
+  ]){
+    h.setLookup((url,d)=>get(d));
+    const before=h.calls.length,result=await h.run("track",ref);
+    assert.equal(result.document.tracking_reason,reason);
+    assert.equal(result.document.document_id,"inv_test");
+    assert.equal(h.calls.length,before+1);
+    assert.equal(h.calls.at(-1)[1],"GET");
+    assert.doesNotMatch(JSON.stringify(result),/secret/);
+    assert.equal((await h.run("verify_xml",ref)).operation_status,"tracking_required");
+  }
 });

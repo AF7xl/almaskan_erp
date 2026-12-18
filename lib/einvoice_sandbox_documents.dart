@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
@@ -29,10 +30,34 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
   bool busy=false,ready=false,truncated=false;
   String? message;
   String scenario='delivery';
+  Timer? _statusCheck;
+  String? _checkingId;
+
+  void _stopChecks() {
+    _statusCheck?.cancel();
+    _statusCheck = null;
+    _checkingId = null;
+  }
+
+  void _scheduleCheck(Object? id, int remaining) {
+    if (id is! String || remaining <= 0 || !ready || documents == null) return;
+    final row = documents!.where((r) => r['id'] == id).firstOrNull;
+    if (row == null || row['status'] != 'accepted' || row['connection_matches'] != true) return;
+    final state = row['tracking_state'];
+    final pending = state == null || state == 'not_checked' ||
+        const ['not_found', 'report_pending'].contains(row['tracking_reason']) ||
+        (state == 'verified' && const ['queued', 'sending', 'sent', 'retrying', 'received_by_ap'].contains(row['delivery_status']));
+    if (!pending) return;
+    _checkingId = id;
+    _statusCheck = Timer(const Duration(seconds: 10), () {
+      if (!mounted || busy) return;
+      unawaited(run('sandbox_invoice_track', {'sandbox_id': id}, remaining: remaining - 1));
+    });
+  }
   @override
   void initState(){super.initState();refresh();}
   @override
-  void dispose(){search.dispose();super.dispose();}
+  void dispose(){_stopChecks();search.dispose();super.dispose();}
   Future<Map<String,dynamic>> call(String action,[Map<String,dynamic> fields=const {}])async{
     final r=await widget.call(widget.companyId,action,fields);
     if(r['environment']!='sandbox'||r['send_enabled']!=false)throw StateError('Unverified environment');
@@ -47,6 +72,7 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
   }
   Future<void> refresh({bool loadInvoices=false}) async{
     if(busy)return;
+    _stopChecks();
     setState((){busy=true;message=null;});
     try{
       if(loadInvoices){
@@ -92,7 +118,7 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
     'source_changed'=>'The saved invoice changed. Prepare the current version instead.',
     'unsupported_invoice'=>'This invoice is not an eligible standard-rated tax invoice or its amounts do not reconcile.',
     'permission_required'||'setup_required'=>'Connect and authorize Wafeq Sandbox first.',
-    'tracking_unavailable'=>'Provider status not verified. Refresh status again.',
+    'tracking_unavailable'=>'Submission saved. See the latest check on the document below.',
     'tracking_needs_review'=>'The returned provider status or amount needs review. Do not resend.',
     'tracking_required'=>'Check the provider status and amount before verifying the XML.',
     'xml_matched'=>'The generated XML matched the expected invoice identity, VAT and amounts.',
@@ -103,14 +129,19 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
     'already_reserved_or_not_validated'||'already_submitted'=>'The invoice is already reserved, submitted, or needs validation.',
     _=>'Action not confirmed. Refresh the register before retrying.',
   };
-  Future<void> run(String action,Map<String,dynamic> fields)async{
+  Future<void> run(String action,Map<String,dynamic> fields,{int remaining=3})async{
     if(busy)return;
+    _stopChecks();
     setState((){busy=true;message=null;});
     try{
       final r=await call(action,fields);
       if(!mounted)return;
       setState(()=>message=outcome(r['operation_status']));
       await readDocuments();
+      if(mounted && const ['sandbox_invoice_submit','sandbox_invoice_track','sandbox_invoice_recover'].contains(action)
+          && const ['accepted','tracked','tracking_unavailable','receipt_recovered'].contains(r['operation_status'])){
+        _scheduleCheck(fields['sandbox_id'],remaining);
+      }
     }catch(_){if(mounted)setState((){ready=false;documents=null;message='Request result unavailable. Refresh the register before taking another action. Never resend an uncertain submission.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -138,11 +169,41 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
     'directory_unavailable'=>'Buyer directory unavailable — validation blocked',
     _=>'Normal simulated delivery',
   };
+  String trackingGuide(Map<String,dynamic> row) {
+    final reason = row['tracking_reason'];
+    if (row['connection_matches'] != true) return 'Check the original company connection in ASP connection.';
+    if (row['xml_status'] == 'mismatch') return 'The generated XML differs from the test invoice. Review it before continuing.';
+    if (row['tracking_state'] == 'needs_review' || row['tracking_state'] == 'unavailable') {
+      return switch (reason) {
+        'permission' => 'Wafeq denied access. Open ASP connection and check the permissions for this test taxpayer.',
+        'rate_limit' => 'Wafeq has paused status requests. Wait a minute before checking again.',
+        'network' => 'InfitBooks could not reach Wafeq. Check your connection and try Check status again.',
+        'not_found' => 'The document is not visible in Wafeq yet. Check again shortly.',
+        'missing_identity' => 'Wafeq returned an incomplete document reference. Check the sandbox reference in Wafeq.',
+        'identity_conflict' || 'duplicate_match' => 'The document details do not uniquely match the saved invoice. Review the reference in Wafeq.',
+        'currency_conflict' || 'amount_conflict' || 'amount_mismatch' => 'The returned currency or total does not match. Compare the amounts with Wafeq.',
+        'missing_amount' => 'Wafeq has not returned a usable AED total. Check again shortly.',
+        'report_pending' => 'Wafeq is processing the simulated tax report.',
+        'report_problem' => 'Review the simulated tax response in Wafeq.',
+        'delivery_problem' || 'route_conflict' || 'document_problem' => 'Review the delivery result and selected practice scenario in Wafeq.',
+        'missing_delivery' || 'missing_report' || 'invalid_response' => 'Wafeq returned incomplete status details. Check again or contact support.',
+        _ => 'The last check could not verify the result. Select Check status to try again.',
+      };
+    }
+    return switch (row['delivery_status']) {
+      'forwarded' => 'The test provider forwarded the invoice. Receipt by the buyer is unconfirmed.',
+      'delivered_confirmed' => 'Simulated delivery confirmed. This does not indicate buyer approval.',
+      'sent' || 'received_by_ap' => 'Awaiting the simulated buyer’s response. Delivery is still in progress.',
+      'not_applicable' => 'Reporting-only practice. No buyer delivery is expected.',
+      _ => 'Wafeq has the submission. Delivery is still in progress.',
+    };
+  }
+
   Widget document(Map<String,dynamic> row){
     final status=row['status'],allowed=ready&&row['connection_matches']==true&&!busy;
     final credit=row['document_kind']=='credit_note';
     final hasCredit=documents?.any((item)=>item['parent_sandbox_id']==row['id'])==true;
-    final canPrepareCredit=!credit&&!hasCredit&&status=='accepted'&&row['scenario']=='delivery'&&row['tracking_state']=='verified'&&row['xml_status']=='matched'&&row['amount_status']=='total_matched'&&const ['sent','delivered_confirmed'].contains(row['delivery_status']);
+    final canPrepareCredit=!credit&&!hasCredit&&status=='accepted'&&row['scenario']=='delivery'&&row['tracking_state']=='verified'&&row['xml_status']=='matched'&&row['amount_status']=='total_matched'&&const ['forwarded','delivered_confirmed'].contains(row['delivery_status']);
     final strictValidation=row['validation_contract_version']==2&&row['revision'] is int&&row['scenario']!='directory_unavailable';
     final codes=[if(row['validation_errors'] is List)...row['validation_errors'] as List,if(row['validation_warnings'] is List)...row['validation_warnings'] as List];
     return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -155,12 +216,26 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
       if(row['connection_matches']!=true)const Text('This document belongs to a previous authorization. Actions are unavailable.'),
       if(codes.isNotEmpty)Text('Wafeq checks: ${codes.map((x)=>x.toString()).join(', ')}'),
       if(row['document_id']!=null)...[
+        const SizedBox(height:8),
+        Text(trackingGuide(row),style:const TextStyle(fontWeight:FontWeight.w600)),
+        if(_checkingId!=null&&_checkingId==row['id'])
+          const Text('Checking again automatically. No need to resend.')
+        else if(row['tracking_state']=='unavailable'||row['tracking_state']=='needs_review')
+          const Text('Do not resend this invoice.'),
+        const SizedBox(height:8),
         SelectableText('Wafeq document: ${row['document_id']}'),
         Text('Provider acknowledgment: ${label(row['submission_status'])}'),
-        Text('Simulated delivery: ${label(row['delivery_status'])}'),
+        if(row['tracking_state']=='unavailable'&&row['tracking_reason']!='report_pending')
+          const Text('Last known results may be out of date.')
+        else if(row['tracking_state']=='verified'&&row['amount_status']=='total_matched'&&row['xml_status']=='not_checked'&&!credit&&row['scenario']=='delivery')
+          const Text('Next, select Verify generated XML to compare the invoice details.'),
+        if(row['delivery_status']!=null)Text('Simulated delivery: ${label(row['delivery_status'])}'),
+        if(row['tax_observation'] is String && (row['tax_observation'] as String).startsWith('simulated_'))
+          Text('Simulated tax report: ${label(row['tax_observation']).substring(10)}'),
         Text('Amount verification: ${label(row['amount_status'])}'),
         if(row['observed_total_fils']!=null)Text('Provider total: ${amount(row['observed_total_fils'])}'),
-        Text('Status check: ${label(row['tracking_state'])}'),
+        if(row['tracking_reason']!='report_pending')
+          Text('Status check: ${label(row['tracking_state'])}'),
         if(row['tracking_checked_at']!=null)Text('Last check (UTC): ${row['tracking_checked_at']}'),
         if(!credit&&row['scenario']!='reporting_only')Text('XML reconciliation: ${label(row['xml_status'])}'),
         if(credit)const Text('Credit note XML reconciliation is not yet available. This is practice only.'),
