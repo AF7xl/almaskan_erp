@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'workspace_tour.dart';
 import 'company_settings.dart';
 import 'records_workspace.dart';
 import 'payments_workspace.dart';
@@ -27,9 +29,10 @@ enum ErpModule {
 class LiveWorkspace extends StatefulWidget {
   const LiveWorkspace({
     super.key, required this.displayName, required this.companies,
-    required this.onSignOut, required this.onRefreshAccess, this.subscriptionStatus, this.reportLoader=loadFinancialReport, this.dashboardLoader=loadDashboardReport,
+    required this.onSignOut, required this.onRefreshAccess, this.tourUserId, this.subscriptionStatus, this.reportLoader=loadFinancialReport, this.dashboardLoader=loadDashboardReport,
   });
   final String displayName;
+  final String? tourUserId;
   final Map<String,dynamic>? subscriptionStatus;
   final ReportLoader reportLoader, dashboardLoader;
   final List<Map<String, dynamic>> companies;
@@ -47,6 +50,111 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     super.initState();
     companies = widget.companies.map((c) => Map<String,dynamic>.from(c)).toList();
     companyId = companies.first['id'] as int;
+    WidgetsBinding.instance.addPostFrameCallback((_) => maybeShowTour());
+  }
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _companyTourKey = GlobalKey();
+  final _menuTourKey = GlobalKey();
+  final _navTourKeys = {for(final module in ErpModule.values) module: GlobalKey()};
+  final _drawerTourKeys = {for(final module in ErpModule.values) module: GlobalKey()};
+  int? _tourIndex;
+  int _tourRequest = 0;
+  bool _drawerOpen = false;
+  final _dismissedTours = <String>{};
+
+  String? get _tourStorageKey {
+    final user = widget.tourUserId;
+    return user == null || user.isEmpty ? null : workspaceTourStorageKey(user, companyId);
+  }
+
+  Future<void> maybeShowTour() async {
+    if (!mounted) return;
+    final request = ++_tourRequest;
+    final key = _tourStorageKey;
+    if (key == null || _dismissedTours.contains(key)) return;
+    var dismissed = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      dismissed = prefs.getBool(key) ?? false;
+    } catch (_) {
+      // The tour is optional even if device preferences are unavailable.
+    }
+    if (!mounted || request != _tourRequest || _tourStorageKey != key ||
+        dismissed || _dismissedTours.contains(key) ||
+        ModalRoute.of(context)?.isCurrent != true || _tourIndex != null) {
+      return;
+    }
+    setState(() => _tourIndex = 0);
+  }
+
+  void _startTour() {
+    ++_tourRequest;
+    if (_drawerOpen) _scaffoldKey.currentState?.closeDrawer();
+    setState(() => _tourIndex = 0);
+  }
+
+  Future<void> _finishTour() async {
+    final key = _tourStorageKey;
+    ++_tourRequest;
+    if (key != null) _dismissedTours.add(key);
+    if (_drawerOpen) _scaffoldKey.currentState?.closeDrawer();
+    setState(() => _tourIndex = null);
+    if (key != null) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(key, true);
+      } catch (_) {
+        // Dismissal still applies for the current workspace session.
+      }
+    }
+  }
+
+  void _nextTour() {
+    final index = _tourIndex;
+    if (index == null) return;
+    if (index == workspaceTourSteps.length - 1) {
+      _finishTour();
+    } else {
+      setState(() => _tourIndex = index + 1);
+    }
+  }
+
+  void _previousTour() {
+    final index = _tourIndex;
+    if (index == null || index == 0) return;
+    if (index <= 2 && _drawerOpen) _scaffoldKey.currentState?.closeDrawer();
+    setState(() => _tourIndex = index - 1);
+  }
+
+  Widget _tourLayer(bool wide) {
+    final index = _tourIndex!;
+    final moduleName = workspaceTourSteps[index].module;
+    final module = moduleName == null ? null :
+        ErpModule.values.firstWhere((m) => m.name == moduleName);
+    final menuFirst = module != null && !wide && !_drawerOpen;
+    final target = index == 1 ? _companyTourKey :
+        module == null ? null : menuFirst ? _menuTourKey :
+        wide ? _navTourKeys[module] : _drawerTourKeys[module];
+    return WorkspaceTourLayer(
+      index: index,
+      displayName: widget.displayName,
+      targetKey: target,
+      targetHint: module == null ? null : menuFirst
+          ? 'Click the highlighted menu to find ${module.label}.'
+          : 'Click the highlighted ${module.label} button, or select Next.',
+      onTargetTap: module == null ? null : () {
+        if (menuFirst) {
+          _scaffoldKey.currentState?.openDrawer();
+        } else {
+          if (_drawerOpen) _scaffoldKey.currentState?.closeDrawer();
+          navigate(module);
+          _nextTour();
+        }
+      },
+      onNext: _nextTour,
+      onBack: _previousTour,
+      onSkip: _finishTour,
+    );
   }
   Map<String,dynamic> get company => companies.firstWhere((c) => c['id'] == companyId);
   void updateCompany(Map<String,dynamic> profile) {
@@ -61,8 +169,8 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     if(selected==item)return;
     setState((){selected=item;initialProjectId=null;});
   }
-  Widget navAction({required String title,required IconData icon,required VoidCallback onTap,bool compact=false,bool active=false}){
-    return Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Tooltip(
+  Widget navAction({Key? key,required String title,required IconData icon,required VoidCallback onTap,bool compact=false,bool active=false}){
+    return Padding(key:key,padding:const EdgeInsets.symmetric(vertical:3),child:Tooltip(
       message:title,child:Semantics(selected:active,button:true,child:Material(
         color:active?ErpStyle.selected:Colors.transparent,borderRadius:BorderRadius.circular(11),
         child:InkWell(onTap:onTap,borderRadius:BorderRadius.circular(11),
@@ -88,7 +196,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           ]),
           const SizedBox(height:24),
           if(!compact)const Padding(padding:EdgeInsets.only(left:12,bottom:7),child:Text('WORKSPACE',style:TextStyle(color:Color(0xFFC2D7CB),fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.2))),
-          for(final item in ErpModule.values)navAction(title:item.label,icon:item.icon,active:item==selected,compact:compact,onTap:(){
+          for(final item in ErpModule.values)navAction(key:close?_drawerTourKeys[item]:_navTourKeys[item],title:item.label,icon:item.icon,active:item==selected,compact:compact,onTap:(){
             if(close)Navigator.pop(context);
             navigate(item);
           }),
@@ -113,6 +221,9 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
               },
             )));
           }),
+          navAction(title:'Take a tour',icon:Icons.explore_outlined,compact:compact,onTap:(){
+            _startTour();
+          }),
           navAction(title:'Refresh workspace',icon:Icons.verified_user_outlined,compact:compact,onTap:(){if(close)Navigator.pop(context);widget.onRefreshAccess();}),
           if(mfaSetupTestEnabled)navAction(title:'Two-step verification',icon:Icons.security,compact:compact,onTap:(){
             if(close)Navigator.pop(context);
@@ -123,7 +234,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       ));
     })));
   }
-  Widget companySwitcher()=>ConstrainedBox(constraints:const BoxConstraints(maxWidth:288),child:Container(
+  Widget companySwitcher()=>ConstrainedBox(key:_companyTourKey,constraints:const BoxConstraints(maxWidth:288),child:Container(
     padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
     decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(10)),
     child:Row(children:[
@@ -137,7 +248,12 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           icon:const Icon(Icons.expand_more),
           style:const TextStyle(fontSize:14,color:ErpStyle.ink,fontWeight:FontWeight.w700),
           items:companies.map((c)=>DropdownMenuItem<int>(value:c['id'] as int,child:Text(c['short_name'] as String,overflow:TextOverflow.ellipsis))).toList(),
-          onChanged:(value){if(value!=null&&value!=companyId)setState((){companyId=value;initialProjectId=null;});},
+          onChanged:(value){
+            if(value!=null&&value!=companyId){
+              setState((){companyId=value;initialProjectId=null;_tourIndex=null;});
+              maybeShowTour();
+            }
+          },
         )),
       ])),
     ]),
@@ -177,9 +293,19 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
   @override
   Widget build(BuildContext context)=>LayoutBuilder(builder:(context,constraints){
     final wide=constraints.maxWidth>=ErpStyle.desktopBreakpoint;
-    return Scaffold(
-      appBar:wide?null:AppBar(title:const InfitWordmark(size:22)),
+    return Stack(fit:StackFit.expand,children:[
+      ExcludeFocus(excluding:_tourIndex!=null,child:ExcludeSemantics(excluding:_tourIndex!=null,child:Scaffold(
+      key:_scaffoldKey,
+      appBar:wide?null:AppBar(title:const InfitWordmark(size:22),
+        leading:Builder(builder:(context)=>IconButton(
+          key:_menuTourKey,
+          tooltip:MaterialLocalizations.of(context).openAppDrawerTooltip,
+          onPressed:()=>Scaffold.of(context).openDrawer(),
+          icon:const Icon(Icons.menu),
+        )),
+      ),
       drawer:wide?null:Drawer(child:Builder(builder:(drawerContext)=>navigation(drawerContext,close:true))),
+      onDrawerChanged:(open){if(mounted)setState(()=>_drawerOpen=open);},
       body:Row(children:[
         if(wide)SizedBox(key:const ValueKey('desktop-sidebar'),width:collapsed?ErpStyle.railWidth:ErpStyle.sidebarWidth,child:navigation(context,compact:collapsed)),
         Expanded(key:const ValueKey('live-module-content'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -199,6 +325,8 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           )),
         ])),
       ]),
-    );
+      ))),
+      if(_tourIndex!=null) Positioned.fill(child:_tourLayer(wide)),
+    ]);
   });
 }
