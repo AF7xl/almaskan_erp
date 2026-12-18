@@ -95,8 +95,16 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
     if(action==="sandbox_invoice_validate"){
       if(!activeStates.includes(saved.status))return output("already_submitted",saved);
       if(!await sourceMatches())return output("source_changed",saved);
-      const result=await provider("invoices/validate","POST",saved.payload);
+      // Invalidate before the external call, so an uncertain revalidation
+      // cannot leave an earlier validation eligible for submission.
+      const cleared=await change(saved,{status:"invalid",validated_at:null,validation_errors:[],validation_warnings:[]});
+      if(!cleared)return response("refresh_required");
+      saved=cleared;
+      let result;
+      try{result=await provider("invoices/validate","POST",saved.payload);}
+      catch{return output("validation_unavailable",saved);}
       if(!await stillAllowed())return response("permission_required");
+      if(!await sourceMatches())return output("source_changed",saved);
       const v=result.data,p=JSON.parse(saved.payload);
       const recognized=result.http===200&&v?.invoice_id===saved.invoice_number&&typeof v.valid==="boolean"&&Array.isArray(v.errors)&&Array.isArray(v.warnings);
       const errors=recognized?codes(v.errors):[],warnings=recognized?codes(v.warnings):[];

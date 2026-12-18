@@ -9,7 +9,7 @@ const source={id:sourceId,company_id:1,version:1,status:"issued",kind:"tax_invoi
 const grant={company_id:1,attempt_id:attempt,status:"authorized",grant_id:"tgr_test",taxpayer_id:"txpay_test",tin:"1000000001",approved_scopes:["invoices:read","invoices:write"]};
 const matches=(r,f)=>Object.entries(f).every(([k,v])=>!v.startsWith("eq.")||String(r[k])===v.slice(3));
 function harness(){
-  let rows=[],calls=[],src=structuredClone(source),conn=structuredClone(grant),key="pk_test_demo",allowed=true,failSend=false,clock=Date.parse("2026-12-18T00:00:00Z");
+  let rows=[],calls=[],src=structuredClone(source),conn=structuredClone(grant),key="pk_test_demo",allowed=true,failSend=false,failValidation=false,clock=Date.parse("2026-12-18T00:00:00Z");
   const doc=()=>({document_id:"inv_test",invoice_number:"SBX-"+id,source_id:id,currency:"AED",total:"3150.00",delivery_status:"sent"});
   const run=createCustomerSandboxWorkflow({
     rest:async(table,f,method="GET",body)=>{
@@ -24,13 +24,14 @@ function harness(){
       assert.equal(opt.headers.Authorization,"Api-Key pk_test_demo");
       calls.push([url,opt.method,opt.body,opt.headers]);
       const payload=opt.body&&JSON.parse(opt.body);
+      if(url.endsWith("/validate")&&failValidation)throw Error("validation timeout");
       if(url.endsWith("/validate"))return Response.json({invoice_id:payload.invoice_number,valid:true,errors:[],warnings:[],invoice_type_code:"380",route:"delivery",effective_recipient_id:payload.customer.id});
       if(opt.method==="POST"){if(failSend)throw Error("lost receipt");return Response.json({document_id:"inv_test",status:"queued"},{status:202});}
       if(url.endsWith("/receipt"))return Response.json({document_id:"inv_test",status:"queued"},{status:202});
       return Response.json(doc());
     },clock:()=>clock,newId:()=>id
   });
-  return {rows,calls,src,conn,run:(a,d={},c=1)=>run("user",c,"sandbox_invoice_"+a,d),setKey:v=>key=v,setAllowed:v=>allowed=v,loseReceipt:()=>failSend=true,advance:ms=>clock+=ms};
+  return {rows,calls,src,conn,run:(a,d={},c=1)=>run("user",c,"sandbox_invoice_"+a,d),setKey:v=>key=v,setAllowed:v=>allowed=v,loseReceipt:()=>failSend=true,loseValidation:()=>failValidation=true,advance:ms=>clock+=ms};
 }
 const prepare={invoice_id:sourceId,confirmed:true},ref={sandbox_id:id},send={...ref,confirmed:true};
 test("copy preserves exact amount and uses fictional buyer and provider reference",()=>{
@@ -75,4 +76,12 @@ test("uncertain send recovers original receipt without new POST",async()=>{
   assert.equal((await h.run("recover",ref)).operation_status,"receipt_recovered");
   assert.equal(h.calls.filter(x=>x[1]==="POST"&&x[0].endsWith("/invoices")).length,1);
   assert.equal(h.calls.find(x=>x[0].endsWith("/receipt"))[3]["Idempotency-Key"],"SBX-"+id);
+});
+
+test("uncertain revalidation invalidates previous successful evidence",async()=>{
+  const h=harness();await h.run("prepare",prepare);await h.run("validate",ref);
+  h.loseValidation();
+  assert.equal((await h.run("validate",ref)).operation_status,"validation_unavailable");
+  assert.equal((await h.run("submit",send)).operation_status,"already_reserved_or_not_validated");
+  assert.equal(h.calls.filter(x=>x[0].endsWith("/invoices")).length,0);
 });
