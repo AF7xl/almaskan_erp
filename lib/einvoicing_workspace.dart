@@ -9,7 +9,7 @@ import 'einvoice_credit_workspace.dart';
 import 'einvoice_incoming_workspace.dart';
 import 'einvoice_readiness.dart';
 import 'commercial_document_format.dart';
-import 'einvoice_practice_workspace.dart';
+import 'einvoice_sandbox_documents.dart';
 
 typedef EInvoiceReadinessLoader=Future<List<Map<String,dynamic>>> Function(int companyId);
 
@@ -18,13 +18,14 @@ typedef EInvoiceReadinessLoader=Future<List<Map<String,dynamic>>> Function(int c
 Future<List<Map<String,dynamic>>> loadEInvoiceReadiness(int companyId)=>loadEInvoiceCandidates(companyId);
 
 class EInvoicingWorkspace extends StatefulWidget {
-  const EInvoicingWorkspace({super.key,required this.companyId,this.companyName='',this.loader=loadEInvoiceReadiness,this.connectionCall=callSandboxConnection,this.incomingCall=callLiveSetup,this.onOpenCompanySettings});
+  const EInvoicingWorkspace({super.key,required this.companyId,this.companyName='',this.loader=loadEInvoiceReadiness,this.connectionCall=callSandboxConnection,this.incomingCall=callLiveSetup,this.onOpenCompanySettings,this.sandboxDocumentCall=callSandboxDocument});
   final int companyId;
   final String companyName;
   final EInvoiceReadinessLoader loader;
   final SandboxConnectionCall connectionCall;
   final LiveSetupCall incomingCall;
   final VoidCallback? onOpenCompanySettings;
+  final SandboxDocumentCall sandboxDocumentCall;
   @override
   State<EInvoicingWorkspace> createState()=>_EInvoicingWorkspaceState();
 }
@@ -67,9 +68,9 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     });
   }
   void selectTab(int value){
-    if(!(liveMode?const [7,2,5,8,3,4]:const [9,0,1,6]).contains(value))return;
+    if(!(liveMode?const [7,2,5,8,3,4]:const [9,0,1,6,10]).contains(value))return;
     setState((){tab=value;invoicePage=0;selectedInvoices.clear();if(liveMode&&value==2)future=widget.loader(widget.companyId);});
-    if(!liveMode&&value!=9&&!sandboxLoaded){
+    if(!liveMode&&value!=9&&value!=10&&!sandboxLoaded){
       sandboxLoaded=true;
       connection.refresh();
     }
@@ -322,7 +323,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     ]),
     const SizedBox(height:8),
     Text(liveMode?'Work with real company invoices and activate an authorized ASP connection.':
-      'Learn with fictional invoices, or connect a separate provider sandbox when available.'),
+      'Validate and submit independent copies of your issued invoices using Wafeq’s real sandbox.'),
   ]));
   @override
   Widget build(BuildContext context)=>ListenableBuilder(listenable:connection,builder:(context,_)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -336,16 +337,17 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
         const SizedBox(width:10),
         Expanded(child:Text(liveMode
           ?'Live mode — real company data. Activation and individual invoice confirmation are required before transmission.'
-          :'Sandbox — fictional test data only. No real invoices are sent or reported to the FTA.',
+          :'Sandbox — test copies only. No actual buyer delivery, financial posting or FTA reporting.',
           style:TextStyle(color:liveMode?ErpStyle.brand:const Color(0xFF805000),fontWeight:FontWeight.w700))),
       ])),
     const SizedBox(height:12),
     panel(Wrap(spacing:8,runSpacing:8,children:[
       if(!liveMode)...[
-        tabButton(9,'Practice',Icons.school_outlined,'einvoice-practice-tab'),
-        tabButton(0,'Sandbox Overview',Icons.dashboard_outlined,'einvoice-dashboard-tab'),
         tabButton(1,'ASP Connection',Icons.link,'einvoice-connection-tab'),
-        tabButton(6,'Provider Tests',Icons.science_outlined,'einvoice-diagnostics-tab'),
+        tabButton(9,'Outgoing Invoices',Icons.receipt_long_outlined,'einvoice-sandbox-outgoing-tab'),
+        tabButton(10,'Submission Status',Icons.track_changes_outlined,'einvoice-sandbox-submissions-tab'),
+        tabButton(0,'Test overview',Icons.dashboard_outlined,'einvoice-dashboard-tab'),
+        tabButton(6,'Advanced tests',Icons.science_outlined,'einvoice-diagnostics-tab'),
       ]else...[
         tabButton(7,'Live setup',Icons.verified_user_outlined,'einvoice-live-tab'),
         tabButton(2,'Outgoing Invoices',Icons.receipt_long_outlined,'einvoice-outgoing-tab'),
@@ -357,18 +359,18 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     ])),
     const SizedBox(height:12),
     if(!liveMode)...[
-      if(tab==9)EInvoicePracticeWorkspace(key:ValueKey('practice-${widget.companyId}'))
+      if(tab==9||tab==10)EInvoiceSandboxDocuments(key:ValueKey('sandbox-documents-${widget.companyId}-$tab'),companyId:widget.companyId,loader:widget.loader,connection:connection,openConnection:()=>selectTab(1),call:widget.sandboxDocumentCall,registerOnly:tab==10)
       else if(tab==0)overview()
       else if(tab==1)WafeqSandboxConnection(controller:connection)
       else if(tab==6)...[
         heading('Provider sandbox tests','Requires separate fictional taxpayer authorization. All provider results are sandbox-only.'),
         const SizedBox(height:12),
         if(!connection.configured)panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('Provider sandbox is not available yet. You can still practice the complete workflow locally.'),
+          const Text('Provider sandbox is not available yet. Complete the ASP connection before testing.'),
           const SizedBox(height:8),
           Wrap(spacing:8,children:[
             OutlinedButton(onPressed:()=>selectTab(1),child:const Text('Check sandbox setup')),
-            FilledButton(onPressed:()=>selectTab(9),child:const Text('Open practice')),
+            FilledButton(onPressed:()=>selectTab(9),child:const Text('Open outgoing invoices')),
           ]),
         ])),
         metrics(),sandboxTable(),WafeqSampleValidation(controller:connection),WafeqPercentageValidation(controller:connection),

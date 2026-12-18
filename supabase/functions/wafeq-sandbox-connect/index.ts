@@ -1,5 +1,6 @@
 import { objectValue, parseTracking } from "./tracking.ts";
 import { resolveSandboxCallback } from "./sandbox_callback.mjs";
+import {createCustomerSandboxWorkflow} from "./customer_sandbox_workflow.mjs";
 import { percentageFixtures } from "./percentage_fixtures.ts";
 import { guideErpInvoice } from "./erp_invoice_preview.mjs";
 import { syntheticErpDraft } from "./synthetic_erp_draft.mjs";
@@ -26,7 +27,7 @@ const b64=(data:Uint8Array)=>btoa(String.fromCharCode(...data)).replaceAll("+","
 const digest=async(s:string)=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
 const hex=(data:Uint8Array)=>Array.from(data,x=>x.toString(16).padStart(2,"0")).join("");
 const now=()=>new Date().toISOString();
-type Row={company_id:number;attempt_id:string;initiator:string;state_hash:string|null;pkce_verifier:string|null;external_id:string;status:string;expires_at:string;taxpayer_id:string|null;grant_id:string|null;tin:string|null;approved_scopes:string[];upgrade_attempt_id:string|null;upgrade_initiator:string|null;upgrade_state_hash:string|null;upgrade_verifier:string|null;upgrade_expires_at:string|null;upgrade_status:string|null};
+type Row={company_id:number;attempt_id:string;initiator:string;state_hash:string|null;pkce_verifier:string|null;external_id:string;status:string;expires_at:string;taxpayer_id:string|null;grant_id:string|null;tin:string|null;approved_scopes:string[];requested_scopes?:string[];upgrade_attempt_id:string|null;upgrade_initiator:string|null;upgrade_state_hash:string|null;upgrade_verifier:string|null;upgrade_expires_at:string|null;upgrade_status:string|null};
 function params(filters:Record<string,string>){return new URLSearchParams(filters).toString();}
 async function rest(table:string,filters:Record<string,string>,method="GET",body?:unknown){
   const response=await fetch(base+"/rest/v1/"+table+"?"+params(filters),{method,redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json",Prefer:"return=representation"},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -118,7 +119,7 @@ async function startUpgrade(row:Row|undefined,user:string){
   });
   if(changed.length!==1)return json({error:"Another approval attempt started"},409);
   const url=new URL(AUTH);
-  url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:WRITE_SCOPE,state,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"Al Maskan ERP sandbox",external_id:row.external_id,tin_hint:row.tin}).toString();
+  url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:WRITE_SCOPE,state,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"InfitBooks Sandbox",external_id:row.external_id,tin_hint:row.tin}).toString();
   return json({authorization_url:url.toString()});
 }
 const SAMPLES="erp_wafeq_sandbox_samples";
@@ -511,13 +512,14 @@ async function handleCallback(req:Request){
     const response=await fetch(TOKEN,{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:new URLSearchParams({grant_type:"authorization_code",client_id:clientId,client_secret:clientSecret,code:codes[0],redirect_uri:callback,code_verifier:row.pkce_verifier})});
     if(!response.ok){await fail(row);return page("Sandbox authorization failed. Return to ERP and retry.",400);}
     const token=await response.json();
-    if(typeof token.access_token!=="string"||!token.access_token.startsWith("wat_test_")||token.external_id!==row.external_id||grantedScopes(token).length!==1||!grantedScopes(token).includes("invoices:read")||!/^txpay_[A-Za-z0-9_-]+$/.test(String(token.taxpayer_id??""))||!/^tgr_[A-Za-z0-9_-]+$/.test(String(token.grant_id??""))||!/^1[0-9]{9}$/.test(String(token.tin??""))||!await activeAccess(row.initiator,row.company_id)){
+    const expected=row.requested_scopes??["invoices:read"],scopes=grantedScopes(token);
+    if(typeof token.access_token!=="string"||!token.access_token.startsWith("wat_test_")||token.external_id!==row.external_id||scopes.length!==expected.length||!expected.every(scope=>scopes.includes(scope))||!/^txpay_[A-Za-z0-9_-]+$/.test(String(token.taxpayer_id??""))||!/^tgr_[A-Za-z0-9_-]+$/.test(String(token.grant_id??""))||!/^1[0-9]{9}$/.test(String(token.tin??""))||!await activeAccess(row.initiator,row.company_id)){
       await fail(row);return page("Sandbox identity could not be verified. Return to ERP.",400);
     }
     // Keep only the approved grant and taxpayer identifiers. Tokens never persist.
-    const saved=await finish(row,{status:"authorized",taxpayer_id:token.taxpayer_id,grant_id:token.grant_id,tin:String(token.tin)});
+    const saved=await finish(row,{status:"authorized",taxpayer_id:token.taxpayer_id,grant_id:token.grant_id,tin:String(token.tin),approved_scopes:scopes});
     if(saved.length!==1)return page("Authorization expired. Return to ERP.",400);
-    return page("Sandbox authorization recorded. Return to Al Maskan ERP and click Refresh connection. No invoices were submitted.");
+    return page("Sandbox authorization recorded. Return to InfitBooks and click Refresh connection. No invoices were submitted.");
   }catch{await fail(row);return page("Sandbox authorization failed. Return to ERP and retry.",400);}
 }
 // Read-only access check: the shared organization API key must be a test key.
@@ -797,6 +799,20 @@ async function listLocalDrafts(user:string,company:number){
   return json({draft_rows,truncated:rows.length>50,send_enabled:false});
 }
 
+// Actual provider Sandbox copies are independent of local, live and fixture registers.
+async function loadCustomerSandboxSource(company:number,invoiceId:string){
+  if(!previewUuid(invoiceId))return null;
+  const fields="id,company_id,version,status,kind,billing_mode,invoice_number,subject,issued_at,installment_percent,taxable_base_fils,net_fils,vat_fils,total_fils,lines";
+  const rows=await rest("erp_invoices",{select:fields,company_id:"eq."+company,id:"eq."+invoiceId,status:"eq.issued",limit:"1"});
+  if(rows.length!==1)return null;
+  const [credits,removals]=await Promise.all([
+    rest("erp_invoice_credits",{select:"invoice_id",company_id:"eq."+company,invoice_id:"eq."+invoiceId,limit:"1"}),
+    rest("erp_record_removals",{select:"record_id",company_id:"eq."+company,record_id:"eq."+invoiceId,entity:"eq.erp_invoices",limit:"1"})
+  ]);
+  return {...rows[0],_einvoice_credited:credits.length>0,_einvoice_removed:removals.length>0};
+}
+const customerSandboxActions=["sandbox_invoice_list","sandbox_invoice_prepare","sandbox_invoice_validate","sandbox_invoice_submit","sandbox_invoice_track","sandbox_invoice_recover"];
+
 Deno.serve(async(req:Request)=>{
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
   try{
@@ -810,8 +826,17 @@ Deno.serve(async(req:Request)=>{
     const data=JSON.parse(raw);
     if(raw.length>1024&&!["prepare_erp_draft","prepare_reviewed_erp_draft"].includes(data.action))return json({error:"Invalid request"},400);
     const company=data.company_id;
-    if(!Number.isInteger(company)||company<=0||!["status","start","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","recover_erp_test","list_local_drafts","recheck_local_draft","prepare_reviewed_erp_draft","production_gate"].includes(data.action))return json({error:"Invalid request"},400);
+    if(!Number.isInteger(company)||company<=0||![...customerSandboxActions,"status","start","start_customer","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","recover_erp_test","list_local_drafts","recheck_local_draft","prepare_reviewed_erp_draft","production_gate"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await requestAccess(req,company)||!await activeAccess(user,company))return json({error:"Company access denied"},403);
+    if(customerSandboxActions.includes(data.action)){
+      const workflow=createCustomerSandboxWorkflow({
+        rest,loadSource:loadCustomerSandboxSource,
+        allowed:async(id:string,companyId:number)=>id===user&&companyId===company&&await requestAccess(req,companyId)&&await activeAccess(id,companyId),
+        getConnection:async(companyId:number)=>{const row=await getRow(companyId);return permitted(row)?row:null;},
+        getKey:sandboxKey,parseTracking
+      });
+      return json(await workflow(user,company,data.action,data));
+    }
     if(data.action==="list_local_drafts")return await listLocalDrafts(user,company);
     if(data.action==="recheck_local_draft")return json(await recheckLocalDraft(user,company,data.draft_id));
     if(data.action==="preview_erp_invoice")return json(await previewErpInvoice(user,company,data.invoice_id));
@@ -828,10 +853,11 @@ Deno.serve(async(req:Request)=>{
     if(data.action==="send_sample")return json(await sendSample(existing,user,company));
     if(data.action==="track_sample")return json(await trackSample(existing,user,company));
     if(data.action==="probe")return json(await probe(existing,user,company));
-    if(!configured)return json({error:"Administrator must configure sandbox credentials first"},409);
+    if(!configured||(data.action==="start_customer"&&!sandboxKey()))return json({error:"Administrator must configure sandbox credentials first"},409);
     if(existing&&["pending","exchanging","authorized"].includes(stateOf(existing)))return json({error:"Existing authorization or attempt. Refresh status."},409);
     const state=b64(bytes(32)),verifier=b64(bytes(64)),attempt=crypto.randomUUID(),external="almaskan-sandbox-"+attempt;
-    const record={company_id:company,attempt_id:attempt,initiator:user,state_hash:hex(await digest(state)),pkce_verifier:verifier,external_id:external,status:"pending",expires_at:new Date(Date.now()+600000).toISOString(),taxpayer_id:null,grant_id:null,tin:null,updated_at:now()};
+    const requestedScopes=data.action==="start_customer"?["invoices:read","invoices:write"]:["invoices:read"];
+    const record={company_id:company,attempt_id:attempt,initiator:user,requested_scopes:requestedScopes,approved_scopes:["invoices:read"],state_hash:hex(await digest(state)),pkce_verifier:verifier,external_id:external,status:"pending",expires_at:new Date(Date.now()+600000).toISOString(),taxpayer_id:null,grant_id:null,tin:null,updated_at:now()};
     if(existing){
       const changed=await rest(TABLE,{attempt_id:"eq."+existing.attempt_id,status:"eq."+existing.status},"PATCH",record);
       if(changed.length!==1)return json({error:"Another authorization attempt started"},409);
@@ -839,7 +865,7 @@ Deno.serve(async(req:Request)=>{
       await rest(TABLE,{},"POST",record);
     }
     const url=new URL(AUTH);
-    url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:SCOPE,state,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"Al Maskan ERP sandbox",external_id:external}).toString();
+    url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:data.action==="start_customer"?WRITE_SCOPE:SCOPE,state,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"InfitBooks Sandbox",external_id:external}).toString();
     return json({authorization_url:url.toString()});
   }catch{return req.method==="GET"?page("Sandbox authorization unavailable. Return to ERP.",503):json({error:"Sandbox authorization unavailable. Try again later."},503);}
 });

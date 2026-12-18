@@ -42,8 +42,8 @@ void main(){
     expect(s.stage,PracticeStage.rejected);
   });
 
-  testWidgets('practice is usable without provider or live data, and mode switches isolate tabs',(tester)async{
-    final sandbox=<String>[],live=<String>[];
+  testWidgets('real provider sandbox opens safely and modes isolate outgoing tabs',(tester)async{
+    final sandbox=<String>[],live=<String>[],documents=<String>[];
     var realInvoiceReads=0;
     tester.view.physicalSize=const Size(1100,850);
     tester.view.devicePixelRatio=1;
@@ -58,42 +58,34 @@ void main(){
       incomingCall:(id,action)async{
         live.add(action);return {'environment':'live','configured':false,'identity_ready':false,'state':'not_connected','send_enabled':false};
       },
+      sandboxDocumentCall:(id,action,fields)async{
+        documents.add(action);return {'environment':'sandbox','send_enabled':false,'operation_status':'listed','documents':[],'connection_ready':false};
+      },
       loader:(id)async{realInvoiceReads++;return [];},
     )))));
     await tester.pumpAndSettle();
-    expect(find.text('Practice e-invoicing'),findsOneWidget);
-    expect(find.textContaining('Real company must not appear in training'),findsNothing);
+    expect(find.text('Outgoing invoices — Sandbox'),findsOneWidget);
+    expect(find.text('Create practice invoice'),findsNothing);
     expect(find.byKey(const ValueKey('einvoice-outgoing-tab')),findsNothing);
-    expect(find.byKey(const ValueKey('einvoice-live-tab')),findsNothing);
     expect(sandbox,isEmpty);expect(live,isEmpty);expect(realInvoiceReads,0);
 
-    await click(tester,find.text('Create practice invoice'));
-    await click(tester,find.text('Validate practice invoice'));
-    await click(tester,find.text('Simulate submission'));
-    expect(find.text('Simulate sending this practice invoice?'),findsOneWidget);
-    await tester.tap(find.text('Confirm simulation'));
-    await tester.pumpAndSettle();
-    await click(tester,find.text('Track simulated status'));
-    expect(find.text('Buyer delivery: Delivered (simulated)'),findsOneWidget);
-    expect(find.text('Tax reporting: Reported (simulated)'),findsOneWidget);
-    expect(sandbox,isEmpty);expect(live,isEmpty);expect(realInvoiceReads,0);
-
+    await click(tester,find.text('Load issued invoices'));
+    expect(realInvoiceReads,1);expect(documents,['sandbox_invoice_list']);
+    expect(find.textContaining('connection or invoice permission is required'),findsOneWidget);
     await click(tester,find.byKey(const ValueKey('einvoice-connection-tab')));
     expect(sandbox,['status']);
     expect(find.textContaining('Sandbox callback setup is incomplete'),findsOneWidget);
     expect(tester.widget<FilledButton>(find.ancestor(of:find.text('Connect Wafeq'),matching:find.byWidgetPredicate((w)=>w is FilledButton))).onPressed,isNull);
-    expect(live,isEmpty);
     await click(tester,find.byKey(const ValueKey('einvoice-live-mode')));
     expect(live,['status']);
     expect(find.text('Production sending: locked'),findsOneWidget);
-    expect(find.byKey(const ValueKey('einvoice-practice-tab')),findsNothing);
+    expect(find.byKey(const ValueKey('einvoice-sandbox-outgoing-tab')),findsNothing);
     expect(find.byKey(const ValueKey('einvoice-diagnostics-tab')),findsNothing);
-    expect(realInvoiceReads,0);
     await click(tester,find.byKey(const ValueKey('einvoice-outgoing-tab')));
-    expect(realInvoiceReads,1);
+    expect(realInvoiceReads,2);
     expect(sandbox,['status']);
     await click(tester,find.byKey(const ValueKey('einvoice-sandbox-mode')));
-    expect(find.text('Practice e-invoicing'),findsOneWidget);
+    expect(find.text('Outgoing invoices — Sandbox'),findsOneWidget);
     expect(find.byKey(const ValueKey('einvoice-outgoing-tab')),findsNothing);
     expect(tester.takeException(),isNull);
   });

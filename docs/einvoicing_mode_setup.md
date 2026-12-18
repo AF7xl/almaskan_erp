@@ -1,41 +1,37 @@
-# E-invoicing: practice, provider sandbox, and live activation
+# E-invoicing: Wafeq Sandbox and Live
 
-## Customer experience
+## Customer workflow
 
-E-Invoicing opens in **Sandbox → Practice**. The training invoice uses only fictional information and integer fils. A customer can choose a standard or percentage-billing example, create a training draft, validate it, simulate submission and inspect a simulated outcome. It also supports intentionally missing information and simulated rejection. This is a local teaching exercise, not PINT-AE certification, Wafeq validation, a fiscal invoice, customer delivery or FTA reporting. Practice is repeatable and is never stored in an ERP financial register.
+InfitBooks uses platform-owned provider credentials and individual company grants. Customers do not paste developer API secrets into Flutter. Sandbox and Live have independent keys, OAuth clients, taxpayers, grants, documents and callbacks; switching screens never promotes a test document.
 
-**Sandbox → ASP Connection / Provider Tests** is the optional real Wafeq ASP sandbox. It uses the existing separate fictional taxpayer grant, test-only key, validation, submission, reconciliation, recovery and webhook flows. No actual ERP customer invoices are selectable in this environment.
+1. Open E-invoicing, choose Sandbox, then ASP Connection.
+2. Connect Wafeq. New customers grant read and write access in one Sandbox OAuth approval; existing read-only grants can be upgraded. Return and refresh. Test API access if needed.
+3. Create/issue a supported tax invoice in the accounting workspace, then open Sandbox → Outgoing Invoices and Load issued invoices. Select the invoice to prepare a test copy.
+4. The server reconciles the saved standard-rated percentage tax invoice, copies its amount and issue date into a new sandbox document, generates its own test reference, and substitutes fictional buyer/details. The ERP source, customer identity, project description, and original invoice number are not transmitted. The original accounting record is never updated.
+5. Validate with Wafeq's actual validation endpoint. A successful response is saved and tied to the exact draft. Validation expires after 15 minutes. Review the amount and explicitly confirm Send sandbox e-invoice.
+6. Submission is atomically reserved before network I/O. Status checks read the document and reconcile the provider total. If submission is uncertain, Recover receipt reads the original idempotency key, not a second POST.
+7. Review Sandbox → Submission Status. Real FTA reporting and delivery do not occur in sandbox. Advanced test fixtures remain available separately.
+8. Live uses its existing independent authorization, invoice preparation, draft register, submission, incoming invoice and credit note workflows. Sandbox copies cannot be transmitted to Live.
 
-**Live** is the separate real company workspace: Live setup, Outgoing Invoices, Draft Register, Submission Status, Incoming Invoices and Credit Notes. Local real-invoice preparation does not send anything. The setup screen reports release evidence but can never authorize an invoice.
+Current customer-copy scope: issued, uncredited, nonremoved, standard-rated percentage tax invoices with exact local financial reconciliation. The test payload presents the same billed amount as a single service charge, not a new contract measurement. The generated sandbox document does not certify real buyer identity, external credit history, or legal/tax classification. It does not build an externally linked prior-invoice chain. Existing synthetic contract and XML tests remain separate. Unsupported tax categories, general invoice types, sandbox incoming/credit-note customer workflows and additional ASP adapters require separate implementation/acceptance.
 
-## Administrator: actual Wafeq Sandbox connection
+## Administrator: real sandbox connection
 
-1. Sign into the Wafeq ASP portal and select **Sandbox**. Complete organization setup (API key, OAuth client, callback, optionally test webhook). This does not activate Live.
-2. For a hosted test environment, register `https://<test-project>.supabase.co/functions/v1/wafeq-sandbox-connect` as the Sandbox OAuth callback. Use a dedicated non-production project/company for the integration acceptance tests.
-3. Store the sandbox credentials **only in server-side Edge Function secrets**:
-   - `WAFEQ_SANDBOX_CLIENT_ID`
-   - `WAFEQ_SANDBOX_CLIENT_SECRET`
-   - `WAFEQ_SANDBOX_API_KEY` (must be a test key beginning with `pk_test_`)
-4. Optional developer-only localhost test: register the exact `http://localhost:54321/functions/v1/wafeq-sandbox-connect` redirect URI in the **Sandbox** OAuth client, and set server-side `WAFEQ_SANDBOX_CALLBACK_URL` to that same exact URL. The callback resolver accepts it only for the dedicated local Supabase gateway. The Wafeq portal permits localhost for Sandbox; this exception never applies to Live. Do not use a production/live key in local development. The default local preview needs no provider credentials and does not automatically configure this integration.
-5. Restart the local Edge Function runtime with the locally stored test-only environment, or deploy the reviewed functions to the intended hosted test environment. Never commit an env file or put a secret in Flutter dart-defines, browser storage, SQL, support logs or a customer form.
-6. Sign in with a synthetic test tenant. Open Sandbox → ASP Connection, Connect Wafeq, complete simulated onboarding and approve invoice access for a fictional taxpayer. Refresh; verify API access, then run the provider test cases.
-7. Validate receipt recovery, duplicate prevention, simulated delivery, amount comparison and XML evidence. Where webhook verification is enabled, use the appropriate sandbox signing secret, callback and event configuration for that specific test environment. Wafeq sandbox tax reporting events are simulated, not real tax reporting.
+- Register the Sandbox OAuth callback in Wafeq Developer settings.
+- Hosted: register https://<approved-test-project>.supabase.co/functions/v1/wafeq-sandbox-connect.
+- Local developer preview: register exactly http://localhost:54321/functions/v1/wafeq-sandbox-connect and set WAFEQ_SANDBOX_CALLBACK_URL to that value. This exception is sandbox local only.
+- Server secrets only: WAFEQ_SANDBOX_CLIENT_ID, WAFEQ_SANDBOX_CLIENT_SECRET, WAFEQ_SANDBOX_API_KEY (a pk_test_ key). Never put credentials in Dart, Git, chat or logs.
+- Use separate test taxpayers. The customer clicks Connect; the platform operator configures the provider once.
+- Apply the new migration using the reviewed local/staging migration workflow, then run the updated Edge Functions. Do not deploy to production before acceptance. For the local preview, restart the local stack/runtime after setting test-only credentials; do not reset or delete existing data.
+- Confirm the actual validation, submission, receipt recovery and status from Wafeq sandbox. The unit tests use mock API responses; they do not certify a real ASP transmission.
 
-## Administrator: live onboarding and release
+## Live and commercial release
 
-Wafeq requires separate Live organization configuration, an approved commercial arrangement and the actual taxpayer authorization. Customers appoint their chosen ASP through EmaraTax and approve the integration in the provider portal. Confirm current provider terms and applicability. No Sandbox authorization or test document can be promoted to Live.
-
-- Register the correct HTTPS Live callback: `https://<approved-live-project>.supabase.co/functions/v1/wafeq-live-connect`.
-- Securely configure distinct `WAFEQ_LIVE_CLIENT_ID`, `WAFEQ_LIVE_CLIENT_SECRET`, `WAFEQ_LIVE_API_KEY` (live key), and the intended live onboarding switches only after controlled readiness approval.
-- Check the real company profile, actual TIN/TRN, seller identity and buyer electronic addresses. Grant only the scopes needed for the workflow. Outgoing authorization and incoming authorization are separate.
-- Keep `WAFEQ_LIVE_SUBMISSION_ENABLED`, production credit/incoming accounting gates, and SQL release locks disabled until the independent company-specific, business, tax, reconciliation, access review and actual provider acceptance are complete. A successful practice session is not evidence authorizing live release.
-- Existing read-only grants are not automatically upgraded to outgoing grants; supervised authorization review is required. Never replace a working grant without reviewing dependent submissions and recovery.
-- Before any first real transmission, verify the correct company, exact source version and amount, approved recipient, verified grant, subscription/entitlement, and explicit confirmation. Recover an uncertain submission by the original reference rather than resending.
-- Release the gates only through the existing reviewed production release procedure after acceptance and approval; do not bypass database or environment checks.
+The provider organization needs its distinct Live OAuth client, API key, HTTPS callback, active subscription/available seats and per-business authorization. Confirm the negotiated partner agreement with Wafeq before commercial release. Keep live send/credit/accounting release gates locked until individual readiness and provider acceptance have been approved. The live application, live provider keys and production database were not deployed or changed by this sandbox feature. Do not share developer keys with customers.
 
 ## References
 
-- Wafeq ASP Sandbox: https://wafeq-e-invoicing-asp.readme.io/docs/sandbox
-- Wafeq setup: https://wafeq-e-invoicing-asp.readme.io/docs/set-up-your-organization
-- Wafeq authentication: https://wafeq-e-invoicing-asp.readme.io/docs/authentication
-- UAE MoF Accredited Service Providers: https://mof.gov.ae/en/about-us/initiatives/einvoicing/einvoicing-accredited-service-providers-asps/
+- https://wafeq-e-invoicing-asp.readme.io/docs/sandbox
+- https://wafeq-e-invoicing-asp.readme.io/docs/authentication
+- https://wafeq-e-invoicing-asp.readme.io/docs/connect-a-taxpayer
+- https://wafeq-e-invoicing-asp.readme.io/docs/go-live

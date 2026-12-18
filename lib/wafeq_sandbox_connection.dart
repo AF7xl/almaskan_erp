@@ -148,7 +148,7 @@ class WafeqSandboxController extends ChangeNotifier {
   String? get state=>status?['state']?.toString();
   bool get configured=>status?['configured']==true;
   bool get connected=>configured&&state=='authorized'&&!busy&&!const ['rejected','authorization_required','access_denied'].contains(apiStatus);
-  bool get canConnect=>!busy&&configured&&['not_connected','retry'].contains(state);
+  bool get canConnect=>!busy&&configured&&status?['provider_setup']?['api_key_ready']!=false&&['not_connected','retry'].contains(state);
   String get label=>busy?'Checking connection':switch(state){
     'authorized'=>!configured?'Authorization saved — setup required':connected?'Connected (Sandbox)':'Authorization saved — API check failed',
     'pending'||'exchanging'=>'Authorization pending',
@@ -258,7 +258,7 @@ class WafeqSandboxController extends ChangeNotifier {
     if(!canConnect||_disposed)return;
     busy=true;message=null;_changed();
     try{
-      final result=await call(companyId,'start');
+      final result=await call(companyId,'start_customer');
       final uri=Uri.tryParse(result['authorization_url']?.toString()??'');
       if(uri==null||uri.scheme!='https'||uri.host!='einvoicing.wafeq.com'||uri.port!=443||uri.userInfo.isNotEmpty||uri.path!='/sandbox/oauth/authorize')throw StateError('Invalid authorization URL');
       if(_disposed)return;
@@ -322,7 +322,7 @@ class WafeqSandboxConnection extends StatelessWidget {
           const Text('Sandbox API setup is incomplete. Provider tests are not ready.'),
       ],
       if(!controller.configured)
-        const Padding(padding:EdgeInsets.only(top:10),child:Text('You can still use Practice without connecting an ASP.')),
+        const Padding(padding:EdgeInsets.only(top:10),child:Text('Contact InfitBooks support to enable the Wafeq sandbox connection.')),
 
       if(state=='authorized')...[
         const SizedBox(height:6),
@@ -351,7 +351,7 @@ class WafeqSandboxConnection extends StatelessWidget {
       if(controller.busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
       if(controller.message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(controller.message!)),
       const SizedBox(height:16),
-      const Text('Sandbox only. Do not use real taxpayer or invoice data. Live setup is separate.'),
+      const Text('Sandbox only. Test taxpayer and buyer identities are used. Live setup is separate.'),
     ])));
   }
 }
