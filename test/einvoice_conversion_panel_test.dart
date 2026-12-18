@@ -6,8 +6,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 void main(){
   test('preparation diagnostics distinguish session, access, missing service and backend errors',(){
     for(final status in [400,401,403,404,429,500,503]){
-      expect(eInvoicePreparationFailure(status),contains('$status'));
+      expect(eInvoicePreparationFailure(status),isNot(contains('$status')));
+      expect(eInvoicePreparationFailure(status),isNot(contains('backend')));
     }
+    expect(eInvoicePreparationFailure(401),contains('Sign in'));
+    expect(eInvoicePreparationFailure(403),contains('administrator'));
+    expect(eInvoicePreparationFailure(404),contains('support'));
     expect(eInvoicePreparationFailure(0),'Unable to prepare invoice. Retry.');
   });
   testWidgets('failed preview exposes safe status and allows rechecking',(tester) async{
@@ -20,7 +24,7 @@ void main(){
       },
     )))));
     await tester.pumpAndSettle();
-    expect(find.textContaining('service failed (503)'),findsOneWidget);
+    expect(find.textContaining('We could not prepare this invoice.'),findsOneWidget);
     expect(find.textContaining('secret backend response'),findsNothing);
     await tester.tap(find.text('Recheck saved invoice'));
     await tester.pumpAndSettle();

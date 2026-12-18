@@ -1,3 +1,4 @@
+import 'einvoice_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
@@ -6,29 +7,29 @@ import 'einvoice_draft_register.dart' show LocalDraftRecheck, recheckLocalDraft;
 /// Safe, user-facing diagnostics. Never display the response body, access
 /// tokens, provider secrets or raw backend exceptions.
 String eInvoicePreparationFailure(int status)=>switch(status){
-  400=>'Invoice preparation request was rejected (400). Reopen the invoice and retry.',
-  401=>'Your session is not authenticated (401). Sign in again to the same account.',
-  403=>'Invoice preparation access denied (403). Check company access and any required security verification.',
-  404=>'E-invoice preparation service was not found (404). Check that the test Edge Functions runtime is running.',
-  429=>'Too many requests (429). Retry shortly.',
-  >=500=>'E-invoice preparation service failed ($status). Check the test backend and function logs.',
+  400=>'Reopen the saved invoice and check the details.',
+  401=>'Your session expired. Sign in again.',
+  403=>'Ask your administrator for access to this company.',
+  404=>'Invoice preparation is unavailable. Contact InfitBooks support.',
+  429=>'Please wait a moment and try again.',
+  >=500=>'We could not prepare this invoice. Try again shortly.',
   _=>'Unable to prepare invoice. Retry.',
 };
 
 typedef EInvoicePreviewCall=Future<Map<String,dynamic>> Function(int companyId,String invoiceId);
 Future<Map<String,dynamic>> loadEInvoicePreview(int companyId,String invoiceId) async{
-  final result=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':'preview_erp_invoice','invoice_id':invoiceId});
+  final result=await invoiceProvider.request(InvoiceMode.sandbox,companyId,'preview_erp_invoice',{'invoice_id':invoiceId});
   if(result.status!=200||result.data is! Map)throw StateError('Local preparation failed');
   return Map<String,dynamic>.from(result.data as Map);
 }
 typedef EInvoiceDraftCall=Future<Map<String,dynamic>> Function(int companyId,String invoiceId,Map<String,dynamic> options);
 Future<Map<String,dynamic>> loadEInvoiceDraft(int companyId,String invoiceId,Map<String,dynamic> options) async{
-  final result=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':'prepare_erp_draft','invoice_id':invoiceId,'options':options});
+  final result=await invoiceProvider.request(InvoiceMode.sandbox,companyId,'prepare_erp_draft',{'invoice_id':invoiceId,'options':options});
   if(result.status!=200||result.data is! Map)throw StateError('Local draft preparation failed');
   return Map<String,dynamic>.from(result.data as Map);
 }
 Future<Map<String,dynamic>> loadReviewedEInvoiceDraft(int companyId,String invoiceId,Map<String,dynamic> options) async{
-  final result=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':'prepare_reviewed_erp_draft','invoice_id':invoiceId,'options':options});
+  final result=await invoiceProvider.request(InvoiceMode.sandbox,companyId,'prepare_reviewed_erp_draft',{'invoice_id':invoiceId,'options':options});
   if(result.status!=200||result.data is! Map)throw StateError('Local review preparation failed');
   return Map<String,dynamic>.from(result.data as Map);
 }
@@ -273,7 +274,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
       Text(widget.simple?'Confirm invoice review':'3. Prepare electronic invoice draft',style:const TextStyle(fontWeight:FontWeight.bold)),
       if(widget.simple)CheckboxListTile(key:const ValueKey('single-review-confirmation'),contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:detailsConfirmed&&historyConfirmed&&scopeConfirmed,onChanged:busy?null:(v)=>setState((){detailsConfirmed=v==true;historyConfirmed=v==true;scopeConfirmed=v==true;draftResult=null;}),title:const Text('I reviewed the saved business and VAT details, agreed payment terms, contract and earlier billing. This is a distinct standard-rated supply invoice, not a duplicate payment claim.')),
       const SizedBox(height:8),
-      const Text('Save a reviewed draft for later use. Nothing is sent to Wafeq.'),
+      const Text('Save a reviewed draft for later use. Nothing is sent.'),
       const SizedBox(height:8),
       if(draftMissing.isNotEmpty)...[
         Container(
@@ -320,7 +321,7 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     return Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(border:Border.all(color:Theme.of(context).dividerColor),borderRadius:BorderRadius.circular(10)),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Text('Electronic invoice preparation',style:TextStyle(fontWeight:FontWeight.bold)),
       const SizedBox(height:6),
-      const Text('Reads the saved invoice and converts its billed amounts locally. Nothing is sent to Wafeq.'),
+      const Text('Reads the saved invoice and converts its billed amounts locally. Nothing is sent.'),
       const SizedBox(height:10),
       if(!widget.simple||data!=null)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy?null:prepare,icon:const Icon(Icons.fact_check_outlined),label:Text(data==null?'Prepare invoice data':'Recheck saved invoice'))),
       if(busy)const LinearProgressIndicator(),

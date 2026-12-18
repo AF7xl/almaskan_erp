@@ -1,5 +1,6 @@
 import { objectValue, parseTracking } from "./tracking.ts";
 import { resolveSandboxCallback } from "./sandbox_callback.mjs";
+import {createWafeqSandboxProvider} from "./wafeq_sandbox_provider.mjs";
 import {createCustomerSandboxWorkflow} from "./customer_sandbox_workflow.mjs";
 import { percentageFixtures } from "./percentage_fixtures.ts";
 import { guideErpInvoice } from "./erp_invoice_preview.mjs";
@@ -862,7 +863,7 @@ Deno.serve(async(req:Request)=>{
         rest,loadSource:loadCustomerSandboxSource,
         allowed:async(id:string,companyId:number)=>id===user&&companyId===company&&await requestAccess(req,companyId)&&await activeAccess(id,companyId),
         getConnection:async(companyId:number)=>{const row=await getRow(companyId);return permitted(row)?row:null;},
-        getKey:sandboxKey,parseTracking,verifyXml:verifyCustomerSandboxXml
+        provider:createWafeqSandboxProvider({getKey:sandboxKey,parseTracking,verifyXml:verifyCustomerSandboxXml})
       });
       return json(await workflow(user,company,data.action,data));
     }
@@ -902,4 +903,3 @@ Deno.serve(async(req:Request)=>{
     return req.method==="GET"?page("Sandbox authorization unavailable. Return to ERP.",503):json({error:"Sandbox authorization unavailable. Try again later.",code:info.public_code},503);
   }
 });
-

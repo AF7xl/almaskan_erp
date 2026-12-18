@@ -24,7 +24,8 @@ void main(){
     expect(find.textContaining('LOCAL-TWO'),findsNothing);
     expect(find.textContaining('UNSAFE-ROW'),findsNothing);
     await tester.tap(find.textContaining('LOCAL-ONE'));await tester.pumpAndSettle();
-    expect(find.text('Draft ID: draft-one'),findsOneWidget);
+    expect(find.textContaining('draft-one'),findsNothing);
+    expect(find.text('Invoice: LOCAL-ONE'),findsOneWidget);
     expect(find.text('Saved invoice matches the draft. Business, tax and billing checks are still required.'),findsOneWidget);
     expect(find.text('Submit'),findsNothing);
     await tester.tap(find.text('Close'));await tester.pumpAndSettle();

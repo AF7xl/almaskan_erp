@@ -1,3 +1,4 @@
+import 'einvoice_provider.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,15 +14,15 @@ class SandboxConnectionFailure implements Exception {
     (401,_)=>'Your session expired. Sign in again and refresh the sandbox connection.',
     (403,_)=>'Your current session cannot manage this company. Sign in as an authorized administrator.',
     (404,_)=>'The sandbox service is not available. Contact InfitBooks support.',
-    (503,'SANDBOX_SCHEMA_UNAVAILABLE')=>'The sandbox database setup is incomplete. Contact InfitBooks support.',
-    (503,'SANDBOX_SERVER_CONFIG')=>'The sandbox service configuration is incomplete. Contact InfitBooks support.',
+    (503,'SANDBOX_SCHEMA_UNAVAILABLE')=>'Practice setup is incomplete. Contact InfitBooks support.',
+    (503,'SANDBOX_SERVER_CONFIG')=>'Practice setup is incomplete. Contact InfitBooks support.',
     (500,_)||(503,_)=>'The sandbox service is temporarily unavailable. Refresh or contact InfitBooks support.',
     _=>'Unable to verify sandbox connection. Retry.',
   };
 }
 Future<Map<String,dynamic>> callSandboxConnection(int companyId,String action) async {
   try{
-    final r=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':action});
+    final r=await invoiceProvider.request(InvoiceMode.sandbox,companyId,action);
     if(r.status!=200)throw SandboxConnectionFailure(r.status,r.data);
     if(r.data is! Map)throw StateError('Connection request failed');
     return Map<String,dynamic>.from(r.data as Map);
@@ -81,7 +82,7 @@ class WafeqSandboxController extends ChangeNotifier {
       // A blocked browser can be reopened by a direct click.
     }
     if (!_disposed && _approvalUrl == url && !opened) {
-      message = 'Allow pop-ups for InfitBooks, then select Reopen Wafeq.';
+      message = 'Allow pop-ups for InfitBooks, then select Reopen $invoiceProviderName.';
     }
   }
 
@@ -145,7 +146,7 @@ class WafeqSandboxController extends ChangeNotifier {
           'validation_failed'=>'Sandbox validation failed. No document submitted (HTTP ${result['http_status']??'unknown'}).',
           'tracking_unavailable'=>'Provider status could not be verified. Refresh or retry tracking only.',
           'permission_required'=>'Refresh sandbox authorization.',
-          'setup_required'=>'Sandbox API key setup required.',
+          'setup_required'=>'Contact support to finish setup.',
           _=>'Review required. Refresh connection; do not repeat an uncertain submission.',
         };
       }
@@ -170,11 +171,11 @@ class WafeqSandboxController extends ChangeNotifier {
         readContract(result['contract']);
         contractMessage=switch(result['operation_status']){
           'prepared'=>'Three validated test invoices saved.',
-          'accepted'=>'Test invoice accepted by Wafeq. Check its delivery and amount.',
+          'accepted'=>'Test invoice accepted by $invoiceProviderName. Check its delivery and amount.',
           'tracking_checked'=>'Read completed. Only returned provider totals are compared.',
           'xml_checked'=>'XML verification checked. Review each saved result below.',
           'already_prepared'=>'Existing test batch retained.',
-          'validation_failed'=>'Wafeq refused validation. No invoices submitted.',
+          'validation_failed'=>'$invoiceProviderName refused validation. No invoices submitted.',
           'permission_required'=>'Refresh the sandbox authorization.',
           _=>'Review required. Refresh connection before taking further action.',
         };
@@ -198,7 +199,7 @@ class WafeqSandboxController extends ChangeNotifier {
   String get sampleLabel=>switch(sampleState){
     'validated'=>'Validated — ready for sandbox submission',
     'submitting'=>'Submission reserved — check provider before retrying',
-    'accepted'=>'Accepted by Wafeq (Sandbox)',
+    'accepted'=>'Accepted by $invoiceProviderName (Sandbox)',
     'needs_review'=>'Submission needs review — do not resend',
     'connection_changed'=>'Sample belongs to a different authorization',
     _=>'No saved test invoice',
@@ -212,27 +213,27 @@ class WafeqSandboxController extends ChangeNotifier {
     'invalid'=>'Sample invoice has validation errors',
     'review_required'=>'Sample requires review',
     'permission_required'=>'Invoice permission required',
-    'access_rejected'=>'Invoice API access rejected',
-    'setup_required'=>'Sandbox API key setup required',
-    'request_rejected'=>'Wafeq rejected the sample request',
+    'access_rejected'=>'Invoice Access denied',
+    'setup_required'=>'Contact support to finish setup',
+    'request_rejected'=>'$invoiceProviderName rejected the sample request',
     _=>'Validation unavailable',
   };
   bool get apiVerified=>apiStatus=='verified'&&!busy;
   bool get canProbe=>!busy&&configured&&state=='authorized'&&!upgradePending;
   String get apiLabel=>switch(apiStatus){
-    'verified'=>'Read API verified',
-    'setup_required'=>'Sandbox API key setup required',
-    'rejected'=>'API access rejected',
+    'verified'=>'Connection verified',
+    'setup_required'=>'Contact support to finish setup',
+    'rejected'=>'Access denied',
     'authorization_required'||'access_denied'=>'Authorization required',
-    'unavailable'=>'API check unavailable',
-    _=>'API access not tested',
+    'unavailable'=>'Connection check unavailable',
+    _=>'Connection not checked',
   };
   String? get state=>status?['state']?.toString();
   bool get configured=>status?['configured']==true;
   bool get connected=>configured&&state=='authorized'&&!busy&&!const ['rejected','authorization_required','access_denied'].contains(apiStatus);
   bool get canConnect=>!busy&&configured&&status?['provider_setup']?['api_key_ready']!=false&&['not_connected','retry'].contains(state);
   String get label=>busy?'Checking connection':switch(state){
-    'authorized'=>!configured?'Authorization saved — setup required':connected?'Connected (Sandbox)':'Authorization saved — API check failed',
+    'authorized'=>!configured?'Authorization saved — setup required':connected?'Connected (Sandbox)':'Check connection',
     'pending'||'exchanging'=>'Authorization pending',
     'retry'=>'Reconnect required',
     'not_connected'=>configured?'Not connected':'Setup required',
@@ -297,9 +298,9 @@ class WafeqSandboxController extends ChangeNotifier {
         apiStatus=const ['verified','setup_required','rejected','authorization_required','access_denied','unavailable'].contains(value)?value as String:'unavailable';
         checkedAt=apiStatus=='verified'?result['checked_at']?.toString():null;
         if(apiStatus=='setup_required')message='Connection setup is incomplete. Contact your administrator.';
-        if(apiStatus=='rejected')message='Check the sandbox key and taxpayer grant in Wafeq. No invoices were submitted.';
+        if(apiStatus=='rejected')message='Access could not be confirmed. Ask your administrator to check this connection.';
       }
-    }catch(_){if(!_disposed){apiStatus='unavailable';message='Unable to test API access. Retry.';}}
+    }catch(_){if(!_disposed){apiStatus='unavailable';message='Unable to check your connection. Try again.';}}
     finally{if(!_disposed){busy=false;_changed();}}
   }
   Future<void> approveInvoicePermission() => _startApproval(upgrade: true);
@@ -315,9 +316,8 @@ class WafeqSandboxController extends ChangeNotifier {
       final result = await call(companyId, upgrade ? 'upgrade' : 'start_customer');
       if (_disposed) return;
       final uri = Uri.tryParse(result['authorization_url']?.toString() ?? '');
-      if (uri == null || uri.scheme != 'https' || uri.host != 'einvoicing.wafeq.com' ||
-          uri.port != 443 || uri.userInfo.isNotEmpty || uri.path != '/sandbox/oauth/authorize' ||
-          uri.hasFragment || (result['environment'] != null && result['environment'] != 'sandbox')) {
+      if (uri == null || !invoiceProvider.permitsApproval(InvoiceMode.sandbox, uri) ||
+          (result['environment'] != null && result['environment'] != 'sandbox')) {
         throw StateError('Invalid authorization URL');
       }
       status = {...?status, if (upgrade) 'upgrade_state': 'pending' else 'state': 'pending', 'own_attempt': true};
@@ -351,18 +351,18 @@ class WafeqSandboxController extends ChangeNotifier {
         if(result['sample'] is Map)readSample(result['sample']);
         final outcome=result['operation_status'];
         sampleMessage=switch(outcome){
-          'accepted'=>'Wafeq accepted the test invoice. Check delivery separately.',
+          'accepted'=>'$invoiceProviderName accepted the test invoice. Check delivery separately.',
           'tracked'=>'Sandbox delivery status refreshed.',
           'already_reserved'=>'This sample is already reserved or submitted; no new invoice was created.',
-          'setup_required'=>'Sandbox API key setup required.',
+          'setup_required'=>'Contact support to finish setup.',
           'permission_required'=>'Sandbox permission required. Refresh connection.',
           'tracking_unavailable'=>'Delivery status could not be verified. The original submission is preserved.',
-          _=>'Review required. Refresh connection and inspect Wafeq before resending.',
+          _=>'Review required. Refresh connection and inspect $invoiceProviderName before resending.',
         };
         if(action=='track_sample'){
           final reason=switch(result['tracking_reason']){
-            'provider_http_error'=>'Wafeq rejected the document lookup',
-            'list_http_error'=>'Wafeq rejected the list lookup',
+            'provider_http_error'=>'$invoiceProviderName rejected the document lookup',
+            'list_http_error'=>'$invoiceProviderName rejected the list lookup',
             'identity_mismatch'=>'Provider document identity does not match',
             'duplicate_document_match'=>'Multiple matches for the same document',
             'unexpected_tax_status'=>'Delivery read successfully; provider tax status is inconsistent with sandbox. FTA status remains unverified',
@@ -385,7 +385,7 @@ class WafeqSandboxController extends ChangeNotifier {
       }
     }catch(_){if(!_disposed){
       if(action=='send_sample')sample={...?sample,'status':'needs_review'};
-      sampleMessage='Request result unknown. Refresh connection and inspect Wafeq before taking further action.';
+      sampleMessage='Request result unknown. Refresh connection and inspect $invoiceProviderName before taking further action.';
     }}
     finally{if(!_disposed){busy=false;_changed();}}
   }
@@ -431,7 +431,7 @@ class _ApprovalGuideState extends State<_ApprovalGuide> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     final remaining = c.secondsLeft;
-    final retry = c.upgradePending ? 'Approve invoice permissions' : 'Connect Wafeq';
+    final retry = c.upgradePending ? 'Approve invoice permissions' : 'Connect $invoiceProviderName';
     final time = remaining == null ? null
         : '${(remaining ~/ 60).toString().padLeft(2, '0')}:${(remaining % 60).toString().padLeft(2, '0')}';
     final waiting = remaining != 0 && !c.exchanging;
@@ -447,12 +447,12 @@ class _ApprovalGuideState extends State<_ApprovalGuide> {
         const SizedBox(height: 6),
         if (waiting) ...[
           if (c.status?['own_attempt'] == false)
-            const Text('Another administrator started this request. Ask them to finish approval in Wafeq.')
+            const Text('Another administrator started this request. Ask them to finish approval in $invoiceProviderName.')
           else ...[
             Text(c.upgradePending
-                ? 'Approve invoice permissions in Wafeq for the same test taxpayer.'
-                : 'Select a fictional test taxpayer in the Wafeq tab and approve access.'),
-            Text(c.canReopen ? 'Closed the tab? Select Reopen Wafeq to continue.'
+                ? 'Approve invoice permissions in $invoiceProviderName for the same test taxpayer.'
+                : 'Select a fictional test taxpayer in the $invoiceProviderName tab and approve access.'),
+            Text(c.canReopen ? 'Closed the tab? Select Reopen $invoiceProviderName to continue.'
                 : 'Closed the tab? Restore it from your browser history. On Windows, press Ctrl+Shift+T.'),
           ],
           Text('If time runs out, select $retry to start again.'),
@@ -461,7 +461,7 @@ class _ApprovalGuideState extends State<_ApprovalGuide> {
         if (c.canReopen) ...[
           const SizedBox(height: 10),
           FilledButton.icon(onPressed: c.busy ? null : c.reopen,
-              icon: const Icon(Icons.open_in_new), label: const Text('Reopen Wafeq')),
+              icon: const Icon(Icons.open_in_new), label: const Text('Reopen $invoiceProviderName')),
         ],
       ]),
     );
@@ -484,71 +484,48 @@ class WafeqConnectionBadge extends StatelessWidget {
 }
 
 class WafeqSandboxConnection extends StatelessWidget {
-  const WafeqSandboxConnection({super.key,required this.controller});
+  const WafeqSandboxConnection({super.key, required this.controller, this.onContinue});
   final WafeqSandboxController controller;
+  final VoidCallback? onContinue;
   @override
-  Widget build(BuildContext context){
-    final state=controller.state;
-    return Card(child:Padding(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        const Icon(Icons.vpn_key_outlined),
-        Text('Wafeq sandbox connection',style:Theme.of(context).textTheme.titleLarge),
-        WafeqConnectionBadge(controller:controller),
-      ]),
-      const SizedBox(height:16),
-      if(controller.awaitingApproval)_ApprovalGuide(controller)
-      else Text(switch(state){
-        'authorized'=>controller.status?['upgrade_state']=='retry'?'Invoice approval ended. Select Approve invoice permissions to try again.':'Your sandbox business authorization is recorded.',
-        'retry'=>'Approval expired or was unsuccessful. Select Connect Wafeq to try again.',
-        null=>'Refresh to check the sandbox connection.',
-        _=>controller.configured?'Authorize a fictional sandbox taxpayer.':'Refresh to check setup. An administrator must configure the provider before authorization.',
-      }),
-      const SizedBox(height:16),
-      const Text('Service provider: Wafeq'),
-      const SizedBox(height:6),
-      const Text('Environment: Sandbox (test only)'),
-      if(controller.status?['provider_setup'] is Map)...[
-        const SizedBox(height:10),
-        if(controller.status?['provider_setup']['callback_ready']==false||
-            (controller.status?['provider_setup']['callback_ready']==null&&controller.status?['provider_setup']['hosted_callback_ready']==false))
-          const Text('Sandbox callback setup is incomplete. InfitBooks support must configure a hosted callback or the approved local test callback.'),
-        if(controller.status?['provider_setup']['oauth_credentials_ready']==false)
-          const Text('InfitBooks support must finish the sandbox authorization setup.'),
-        if(controller.status?['provider_setup']['api_key_ready']==false)
-          const Text('Sandbox API setup is incomplete. Provider tests are not ready.'),
-      ],
-      if(controller.status!=null&&!controller.configured)
-        const Padding(padding:EdgeInsets.only(top:10),child:Text('Contact InfitBooks support to enable the Wafeq sandbox connection.')),
-
-      if(state=='authorized')...[
-        const SizedBox(height:6),
-        Text('Test TIN: ${controller.status?['tin']??''}'),
-      ],
-      if(state=='authorized')...[
-        const SizedBox(height:14),
-        Row(children:[
-          Icon(controller.apiVerified?Icons.check_circle_outline:Icons.info_outline,color:controller.apiVerified?const Color(0xFF167548):const Color(0xFF706B76)),
-          const SizedBox(width:8),
-          Expanded(child:Text(controller.apiLabel,style:const TextStyle(fontWeight:FontWeight.w700))),
+  Widget build(BuildContext context) {
+    final c = controller;
+    final connected = c.state == 'authorized';
+    final setupMissing = c.status != null && (!c.configured || c.status?['provider_setup']?['api_key_ready'] == false);
+    final ready = c.connected && c.invoicePermission && !c.upgradePending && !setupMissing;
+    return Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text('Connect to $invoiceProviderName', style: Theme.of(context).textTheme.titleLarge),
+          WafeqConnectionBadge(controller: c),
         ]),
-        if(controller.checkedAt!=null)Text('Last read check (UTC): ${controller.checkedAt}'),
-        const SizedBox(height:8),
-        Text(controller.invoicePermission?'Invoice permission approved':controller.upgradePending?'Invoice permission approval pending':'Read permission only'),
-        const SizedBox(height:6),
-        const Text('Read-only test of the authorized sandbox account. Does not send an invoice.'),
+        const SizedBox(height: 12),
+        if (c.awaitingApproval) _ApprovalGuide(c)
+        else if (setupMissing) const Text('Practice is unavailable. Contact InfitBooks support to finish setup.')
+        else if (c.state == 'retry') const Text('Approval expired or was cancelled. Select Connect $invoiceProviderName to try again.')
+        else if (ready) const Text('You can practise with a sample or a copy of your own invoice.')
+        else if (connected && !c.invoicePermission) const Text('Approve invoice permissions to practise sending a test invoice.')
+        else if (!connected && c.status != null) const Text('Choose a test business in the new tab and approve access. You only need to connect once.'),
+        if (connected && !c.awaitingApproval) ...[
+          if (c.status?['tin'] != null) Text('Test business ID  ${c.status?['tin']}'),
+          if (c.apiStatus != null) Text(c.apiLabel),
+        ],
+        const SizedBox(height: 16),
+        Wrap(spacing: 10, runSpacing: 8, children: [
+          if (ready && onContinue != null)
+            FilledButton.icon(onPressed: onContinue, icon: const Icon(Icons.arrow_forward), label: const Text('Go to invoices')),
+          if (!connected && !c.awaitingApproval && !setupMissing && c.status != null)
+            FilledButton.icon(onPressed: c.canConnect ? c.connect : null, icon: const Icon(Icons.link), label: const Text('Connect $invoiceProviderName')),
+          if (c.canUpgrade && !setupMissing)
+            FilledButton(onPressed: c.approveInvoicePermission, child: const Text('Approve invoice permissions')),
+          if (connected && !c.upgradePending && !setupMissing)
+            OutlinedButton(onPressed: c.canProbe ? c.probe : null, child: const Text('Check access')),
+          OutlinedButton.icon(onPressed: c.busy ? null : c.refresh, icon: const Icon(Icons.refresh), label: const Text('Refresh connection')),
+        ]),
+        if (c.busy) const LinearProgressIndicator(),
+        if (c.message != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(c.message!)),
       ],
-      const SizedBox(height:20),
-      Wrap(spacing:12,runSpacing:8,children:[
-        if(state=='authorized'&&!controller.upgradePending)FilledButton.icon(onPressed:controller.canProbe?controller.probe:null,icon:const Icon(Icons.verified_outlined),label:const Text('Test API access')),
-        if(controller.canUpgrade)OutlinedButton.icon(onPressed:controller.approveInvoicePermission,icon:const Icon(Icons.lock_open_outlined),label:const Text('Approve invoice permissions')),
-        if(state!='authorized'&&!controller.awaitingApproval)FilledButton.icon(onPressed:controller.canConnect?controller.connect:null,icon:const Icon(Icons.link),label:const Text('Connect Wafeq')),
-        OutlinedButton.icon(onPressed:controller.busy?null:controller.refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh connection')),
-      ]),
-      if(controller.busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
-      if(controller.message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(controller.message!)),
-      const SizedBox(height:16),
-      const Text('Sandbox only. Test taxpayer and buyer identities are used. Live setup is separate.'),
-    ])));
+    )));
   }
 }
 
@@ -625,7 +602,7 @@ class WafeqPercentageValidation extends StatelessWidget{
           'validated'=>'All 3 sandbox checks passed',
           'review_required'=>'One or more checks need review',
           'permission_required'=>'Invoice permission required',
-          'setup_required'=>'Sandbox API key setup required',
+          'setup_required'=>'Contact support to finish setup',
           _=>'Validation unavailable. Try again.',
         },style:TextStyle(fontWeight:FontWeight.bold,color:state=='validated'?const Color(0xFF167548):const Color(0xFF996000))),
         if(results is List)for(final raw in results)if(raw is Map)...[
@@ -815,4 +792,3 @@ class _WafeqGuidedErpTestState extends State<WafeqGuidedErpTest>{
     ]);
   }
 }
-

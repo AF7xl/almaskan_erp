@@ -1,10 +1,10 @@
+import 'einvoice_provider.dart';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'commercial_document_format.dart';
 
 typedef ProductionCall=Future<Map<String,dynamic>> Function(int company,String action,Map<String,dynamic> fields);
 Future<Map<String,dynamic>> callProduction(int company,String action,Map<String,dynamic> fields) async{
-  final r=await Supabase.instance.client.functions.invoke('wafeq-live-connect',body:{...fields,'company_id':company,'action':action});
+  final r=await invoiceProvider.request(InvoiceMode.live,company,action,fields);
   if(r.status!=200||r.data is! Map){throw StateError('Production service unavailable');}
   return Map<String,dynamic>.from(r.data as Map);
 }
@@ -15,11 +15,11 @@ bool validConfirmation(Map r,int company,String invoice,int total){
   return r['status']=='confirmation_required'&&r['environment']=='live'&&r['company_id']==company&&r['send_enabled']==true&&r['invoice_number']==invoice&&r['total_fils']==total&&net is int&&vat is int&&net>0&&vat>=0&&net+vat==total&&_uuid.hasMatch(r['validation_id']?.toString()??'')&&_sha.hasMatch(r['payload_sha256']?.toString()??'');
 }
 String productionMessage(Object? reason)=>switch(reason){
-  'production_release_locked'=>'Production sending is not enabled. Your invoice remains local.',
-  'current_review_required'||'release_or_review_required'=>'Complete the independent production review and company authorization first.',
+  'production_release_locked'=>'Live sending is locked. Your invoice is saved as a draft.',
+  'current_review_required'||'release_or_review_required'=>'Review the invoice and connect your business first.',
   'provider_validation_failed'=>'The provider could not validate this invoice. Review the invoice details.',
   'draft_changed'||'validation_changed'=>'The invoice or its approval changed. Return to invoice review.',
-  _=>'Production readiness could not be confirmed. No new submission is authorized.',
+  _=>'We could not confirm the details. Sending is locked.',
 };
 class EInvoiceProductionPanel extends StatefulWidget{
   const EInvoiceProductionPanel({super.key,required this.companyId,required this.draftId,required this.invoiceNumber,required this.totalFils,this.call=callProduction});
@@ -52,7 +52,7 @@ class _EInvoiceProductionPanelState extends State<EInvoiceProductionPanel>{
         if(validConfirmation(r,widget.companyId,widget.invoiceNumber,widget.totalFils)){validated=r;message='Provider validation passed. Review the amounts and confirm submission.';}
         else{message=productionMessage(r['reason']);}
       });
-    }catch(_){if(mounted&&generation==g)setState(()=>message='Production readiness unavailable. No invoice was authorized.');}
+    }catch(_){if(mounted&&generation==g)setState(()=>message='We could not check this invoice. Nothing was sent.');}
     finally{if(mounted&&generation==g)setState(()=>busy=false);}
   }
   Future<void> confirm() async{
@@ -73,15 +73,15 @@ class _EInvoiceProductionPanelState extends State<EInvoiceProductionPanel>{
     final v=validated;
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Divider(),
-      const Text('Production e-invoice',style:TextStyle(fontWeight:FontWeight.bold)),
-      const Text('Check the exact saved invoice before sending. Only an authorized live confirmation can transmit it.'),
+      const Text('Live e-invoice',style:TextStyle(fontWeight:FontWeight.bold)),
+      const Text('Check the saved invoice before sending.'),
       if(!attempted&&v==null)OutlinedButton.icon(onPressed:busy?null:prepare,icon:const Icon(Icons.fact_check_outlined),label:const Text('Check submission readiness')),
       if(v!=null)...[
         Text('Invoice: ${widget.invoiceNumber}'),
         Text('Taxable: AED ${docMoney(v['net_fils'])}'),
         Text('VAT: AED ${docMoney(v['vat_fils'])}'),
         Text('Total: AED ${docMoney(widget.totalFils)}',style:const TextStyle(fontWeight:FontWeight.bold)),
-        const Text('Confirmation authorizes transmission of this validated invoice to the accredited service provider.'),
+        const Text('Confirm only if you are ready to send this real invoice.'),
         FilledButton.icon(onPressed:busy?null:confirm,icon:const Icon(Icons.send_outlined),label:const Text('Confirm & Submit E-Invoice')),
       ],
       if(busy)const LinearProgressIndicator(),

@@ -1,7 +1,8 @@
 import {parseTracking} from "./tracking.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import {buildSandboxCopy,createCustomerSandboxWorkflow} from "./customer_sandbox_workflow.mjs";
+import {buildSandboxCopy,createWafeqSandboxProvider} from "./wafeq_sandbox_provider.mjs";
+import {createCustomerSandboxWorkflow} from "./customer_sandbox_workflow.mjs";
 
 const id="12345678-1234-4123-8123-123456789abc";
 const sourceId="22345678-1234-4123-8123-123456789abc";
@@ -13,7 +14,7 @@ function harness(){
   let lookup=null,delivery="forwarded",tax="not_reported";
   let rows=[],calls=[],sourceReads=0,src=structuredClone(source),conn=structuredClone(grant),key="pk_test_demo",allowed=true,failSend=false,failValidation=false,profile="00000000",scenario="delivery",xmlMismatch=false,xmlHash="a",wrongIdentity=false,nextId=id,outsideCredit=false,clock=Date.parse("2026-12-18T00:00:00Z");
   const doc=docId=>({document_id:docId,invoice_number:"SBX-"+(docId==="inv_credit"?nextId:id),source_id:wrongIdentity?sourceId:docId==="inv_credit"?nextId:id,currency:"AED",total:rows[0]?.source_kind==="practice"?"1050.00":"3150.00",delivery_status:scenario==="reporting_only"?"not_applicable":delivery,tdd_status:tax,invoice_type_code:docId==="inv_credit"?"381":"380",...(outsideCredit&&docId==="inv_test"?{credited_by_invoice_number:"OTHER"}:{})});
-  const run=createCustomerSandboxWorkflow({
+  const run=(...args)=>createCustomerSandboxWorkflow({
     rest:async(table,f,method="GET",body)=>{
       assert.equal(table,"erp_wafeq_sandbox_documents");
       if(method==="POST"){if(rows.some(r=>r.id===body.id||r.parent_sandbox_id&&r.parent_sandbox_id===body.parent_sandbox_id||r.source_invoice_id===body.source_invoice_id&&r.source_version===body.source_version&&r.scenario===body.scenario&&r.document_kind===body.document_kind))throw Error("duplicate");const r={...body,revision:0,created_at:new Date(clock).toISOString()};rows.push(r);return [structuredClone(r)];}
@@ -21,7 +22,7 @@ function harness(){
       if(method==="PATCH")for(const i of r)Object.assign(i,body);
       return structuredClone(r);
     },loadSource:async(c,i)=>{sourceReads++;return c===src.company_id&&i===src.id?src:null;},allowed:async()=>allowed,
-    getConnection:async c=>c===conn.company_id?conn:null,getKey:()=>key,parseTracking,
+    getConnection:async c=>c===conn.company_id?conn:null,provider:createWafeqSandboxProvider({getKey:()=>key,parseTracking,
     verifyXml:async()=>({sha256:xmlHash.repeat(64),evidence:{status:"matched",net_fils:300000,vat_fils:xmlMismatch?15001:15000,total_fils:315000,reference_count:0,checks:Object.fromEntries(["identity","currency","amounts","vat_category","line_amount","line_quantity","line_price","line_base_quantity","line_vat_category","line_vat_rate","seller","buyer","references","no_extra_charges"].map(k=>[k,true]))}}),
     fetcher:async(url,opt)=>{
       assert.equal(opt.headers.Authorization,"Api-Key pk_test_demo");
@@ -33,8 +34,8 @@ function harness(){
       if(url.endsWith("/receipt"))return Response.json({document_id:"inv_test",status:"queued"},{status:202});
       if(lookup)return lookup(url,doc("inv_test"));
       return Response.json(doc(url.split("/").at(-1)));
-    },clock:()=>clock,newId:()=>nextId
-  });
+    }}),clock:()=>clock,newId:()=>nextId
+  })(...args);
   return {rows,calls,src,conn,sourceReads:()=>sourceReads,practice:d=>run("user",1,"sandbox_practice_prepare",d),run:(a,d={},c=1)=>run("user",c,"sandbox_invoice_"+a,d),setKey:v=>key=v,setAllowed:v=>allowed=v,loseReceipt:()=>failSend=true,loseValidation:()=>failValidation=true,setScenario:v=>scenario=v,setProfile:v=>profile=v,setXmlMismatch:()=>xmlMismatch=true,changeXml:()=>xmlHash="b",badIdentity:()=>wrongIdentity=true,setTax:v=>tax=v,setDelivery:v=>delivery=v,setLookup:v=>lookup=v,setId:v=>nextId=v,setOutsideCredit:()=>outsideCredit=true,credit:(d)=>run("user",1,"sandbox_credit_prepare",d),advance:ms=>clock+=ms};
 }
 const prepare={invoice_id:sourceId,confirmed:true},ref={sandbox_id:id},send=h=>({...ref,confirmed:true,validation_revision:h.rows[0]?.revision});
@@ -259,4 +260,45 @@ test("conflicts, provider errors and outages are specific, sanitized, and never 
     assert.doesNotMatch(JSON.stringify(result),/secret/);
     assert.equal((await h.run("verify_xml",ref)).operation_status,"tracking_required");
   }
+});
+
+test("replacement adapter uses a separate store and the same confirmation and tracking rules",async()=>{
+  const events=[], records=[];
+  const adapter={
+    environment:"sandbox",id:"demo",table:"erp_demo_sandbox_documents",configured:true,
+    authorized:r=>r.grant_id==="demo-grant",
+    validReference:id=>id==="demo-ref",
+    sandboxRoute:()=>({route:"delivery"}),
+    buildSandboxCopy:(s,row,id)=>({id,company_id:1,invoice_number:"Sample",source_invoice_id:s.id,
+      source_version:1,document_kind:"invoice",scenario:"delivery",source_kind:"erp_invoice",
+      connection_attempt_id:row.attempt_id,taxpayer_id:row.taxpayer_id,grant_id:row.grant_id,total_fils:315000}),
+    bind:()=>({
+      validate:async()=>({valid:true,outcome:"validated",errors:[],warnings:[],observedRoute:"delivery"}),
+      submit:async()=>{events.push("send");return {status:"queued",document_id:"demo-ref"};},
+      track:async()=>{events.push("lookup");return {tracking:{reason:null,delivery_status:"forwarded"},amounts:{status:"total_matched",observed_total_fils:315000},tax:"simulated_reported"};},
+    })
+  };
+  const workflow=createCustomerSandboxWorkflow({provider:adapter,allowed:async()=>true,
+    getConnection:async()=>({...grant,grant_id:"demo-grant",taxpayer_id:"demo-company"}),
+    newId:()=>id,loadSource:async()=>source,
+    rest:async(table,filters,method,body)=>{
+      assert.equal(table,adapter.table);
+      if(method==="POST"){records.push({...body,revision:0});return structuredClone(records);}
+      const found=records.filter(x=>matches(x,filters));
+      if(method==="PATCH")for(const row of found)Object.assign(row,body);
+      return structuredClone(found);
+    }
+  });
+  const run=(action,data)=>workflow("admin",1,"sandbox_invoice_"+action,data);
+  assert.equal((await run("prepare",prepare)).operation_status,"prepared");
+  assert.equal((await run("validate",ref)).operation_status,"validated");
+  assert.equal((await run("submit",ref)).operation_status,"confirmation_required");
+  const confirmed={...ref,confirmed:true,validation_revision:records[0].revision};
+  assert.equal((await run("submit",confirmed)).operation_status,"accepted");
+  await run("submit",confirmed);
+  assert.equal((await run("track",ref)).document.delivery_status,"forwarded");
+  assert.deepEqual(events,["send","lookup"]);
+  assert.throws(()=>createCustomerSandboxWorkflow({provider:{...adapter,environment:"live"}}));
+  assert.throws(()=>createCustomerSandboxWorkflow({provider:{...adapter,table:"erp_wafeq_sandbox_documents"}}));
+  assert.equal((await run("list",{provider_id:"wafeq"})).operation_status,"invalid_request");
 });
