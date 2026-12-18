@@ -813,7 +813,7 @@ async function loadCustomerSandboxSource(company:number,invoiceId:string){
   ]);
   return {...rows[0],_einvoice_credited:credits.length>0,_einvoice_removed:removals.length>0};
 }
-const customerSandboxActions=["sandbox_invoice_list","sandbox_invoice_prepare","sandbox_invoice_validate","sandbox_invoice_submit","sandbox_invoice_track","sandbox_invoice_recover","sandbox_invoice_verify_xml","sandbox_credit_prepare"];
+const customerSandboxActions=["sandbox_invoice_list","sandbox_invoice_prepare","sandbox_invoice_validate","sandbox_invoice_submit","sandbox_invoice_track","sandbox_invoice_recover","sandbox_invoice_verify_xml","sandbox_credit_prepare","sandbox_practice_prepare"];
 // Independently verify the actual provider UBL; do not infer tax correctness
 // from a submission receipt or even a matching total. The existing database
 // verifier checks the one-line standard-rated invoice shape and both parties.
@@ -822,7 +822,7 @@ async function verifyCustomerSandboxXml(row:Row,key:string,saved:any){
   const payload=JSON.parse(saved.payload),buyer=payload.customer?.id;
   if(!/^0235:1[0-9]{9}$/.test(buyer??"")||payload.invoice_number!==saved.invoice_number||payload.source_id!==saved.id||payload.customer.vat_number!==buyer.slice(5)+"00003")return null;
   const downloaded=await downloadContractXml(row,key,saved.document_id);
-  if(!downloaded.ok)return null;
+  if(!downloaded.ok){console.warn("WAFEQ_SANDBOX_XML_UNAVAILABLE",JSON.stringify({reason:downloaded.reason,...(downloaded.redirect_host?{redirect_host:downloaded.redirect_host}:{})}));return null;}
   const expected={invoice_number:saved.invoice_number,issue_date:payload.issue_date,seller_tin:row.tin,seller_trn:row.tin+"00003",buyer_tin:buyer.slice(5),buyer_trn:payload.customer.vat_number,net_fils:saved.net_fils,vat_fils:saved.vat_fils,total_fils:saved.total_fils,preceding_invoices:[]};
   const response=await fetch(base+"/rest/v1/rpc/erp_verify_wafeq_contract_xml",{method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_xml:downloaded.xml,p_expected:expected})});
   if(!response.ok){await response.body?.cancel();return null;}

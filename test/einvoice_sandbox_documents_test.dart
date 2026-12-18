@@ -9,6 +9,36 @@ Future<void> click(WidgetTester tester,String text) async{
   await tester.pumpAndSettle();
 }
 void main(){
+  testWidgets('fictional sandbox invoice does not call the ERP invoice loader',(tester)async{
+    final controller=WafeqSandboxController(companyId:1,call:(_,__)async=>{});
+    addTearDown(controller.dispose);
+    await tester.binding.setSurfaceSize(const Size(1000,900));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    var created=false;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoiceSandboxDocuments(
+      companyId:1,connection:controller,openConnection:(){},
+      loader:(_)async=>throw StateError('Must not load accounting invoices'),
+      call:(company,action,fields)async{
+        expect(company,1);
+        if(action=='sandbox_practice_prepare'){
+          expect(fields,{'confirmed':true,'scenario':'delivery'});
+          created=true;
+          return {'environment':'sandbox','send_enabled':false,'operation_status':'prepared'};
+        }
+        expect(action,'sandbox_invoice_list');
+        return {'environment':'sandbox','send_enabled':false,'operation_status':'listed','connection_ready':true,'documents':[
+          if(created){'id':'sample-one','company_id':1,'source_invoice_number':'Fictional practice invoice','source_kind':'practice','invoice_number':'SBX-SAMPLE','status':'draft','net_fils':100000,'vat_fils':5000,'total_fils':105000,'scenario':'delivery','connection_matches':true}
+        ]};
+      },
+    )))));
+    await tester.pumpAndSettle();
+    await click(tester,'Try a practice invoice');
+    expect(created,isFalse);
+    await click(tester,'Create practice invoice');
+    expect(created,isTrue);
+    expect(find.textContaining('Fictional practice invoice'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
   test('sandbox status distinguishes backend failure from missing credentials',()async{
     var unavailable=true;
     final controller=WafeqSandboxController(companyId:1,call:(id,action)async{
@@ -55,12 +85,12 @@ void main(){
       },
     )))));
     await tester.pumpAndSettle();
-    expect(actions,isEmpty);
+    expect(actions,['sandbox_invoice_list']);
     await click(tester,'Load issued invoices');
     expect(find.textContaining('FOREIGN'),findsNothing);
     await click(tester,'Prepare sandbox e-invoice');
     expect(find.text('Create sandbox e-invoice?'),findsOneWidget);
-    expect(actions,['sandbox_invoice_list']);
+    expect(actions,['sandbox_invoice_list','sandbox_invoice_list']);
     await click(tester,'Create test draft');
     await click(tester,'Validate with Wafeq');
     await click(tester,'Send sandbox e-invoice');

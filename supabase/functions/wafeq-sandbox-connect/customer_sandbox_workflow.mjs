@@ -8,7 +8,7 @@ const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const eq=v=>"eq."+v;
 const day=ms=>new Date(ms+14400000).toISOString().slice(0,10);
 const activeStates=["draft","invalid","validated"];
-const fields=["id","company_id","source_invoice_id","source_version","source_invoice_number","invoice_number","scenario","document_kind","parent_sandbox_id","revision","net_fils","vat_fils","total_fils","status","validation_errors","validation_warnings","validated_at","validation_contract_version","validation_route","document_id","submission_status","delivery_status","provider_document_status","amount_status","observed_total_fils","tracking_state","tracking_checked_at","tax_observation","xml_status","xml_checked_at","xml_result","created_at","updated_at"];
+const fields=["id","company_id","source_invoice_id","source_version","source_invoice_number","source_kind","invoice_number","scenario","document_kind","parent_sandbox_id","revision","net_fils","vat_fils","total_fils","status","validation_errors","validation_warnings","validated_at","validation_contract_version","validation_route","document_id","submission_status","delivery_status","provider_document_status","amount_status","observed_total_fils","tracking_state","tracking_checked_at","tax_observation","xml_status","xml_checked_at","xml_result","created_at","updated_at"];
 const visible=s=>Object.fromEntries(fields.map(k=>[k,s[k]??null]));
 
 // Only copy reconciled amount, tax rate and issue date. Never transmit customer
@@ -30,8 +30,14 @@ export function buildSandboxCopy(source,connection,id,scenario="delivery"){
       address:{street:"Test Street 1",city:"Dubai",country:"AE",country_subentity:"DXB"}},
     line_items:[{...f.line,description:f.rawPercent+"% Sandbox construction service"}]};
   return {id,company_id:connection.company_id,connection_attempt_id:connection.attempt_id,taxpayer_id:connection.taxpayer_id,
-    grant_id:connection.grant_id,source_invoice_id:source.id,source_version:source.version,source_invoice_number:source.invoice_number,scenario,document_kind:"invoice",parent_sandbox_id:null,
+    grant_id:connection.grant_id,source_invoice_id:source.id,source_version:source.version,source_invoice_number:source.invoice_number,scenario,document_kind:"invoice",parent_sandbox_id:null,source_kind:"erp_invoice",
     invoice_number:number,idempotency_key:number,payload:JSON.stringify(payload),net_fils:f.net,vat_fils:f.tax,total_fils:f.total};
+}
+export function buildStandalonePractice(row,id,issueDate,scenario){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)||!Number.isFinite(Date.parse(issueDate))||new Date(issueDate).toISOString().slice(0,10)!==issueDate)return null;
+  const fictional={id,company_id:row.company_id,version:0,status:"issued",kind:"tax_invoice",billing_mode:"tax_percent",invoice_number:"Fictional practice invoice",subject:"Fictional practice service",issued_at:issueDate+"T00:00:00+04:00",installment_percent:100,taxable_base_fils:100000,net_fils:100000,vat_fils:5000,total_fils:105000,lines:[{description:"Fictional practice service",charge_fils:100000,line_vat_fils:5000}]};
+  const copy=buildSandboxCopy(fictional,row,id,scenario);
+  return copy?{...copy,source_kind:"practice"}:null;
 }
 // One full reversal of a verified fictional invoice. This does not read/write
 // ERP credit records, allocate a fiscal credit number or change accounting.
@@ -43,7 +49,7 @@ export function buildSandboxCredit(original,row,id,issueDate){
   if(!route||p.customer?.id!=="0235:"+route.buyer||p.customer?.vat_number!==route.buyer+"00003"||p.invoice_number!==original.invoice_number||p.source_id!==original.id||p.currency!=="AED"||!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)||!Number.isFinite(Date.parse(issueDate))||new Date(issueDate).toISOString().slice(0,10)!==issueDate||issueDate<p.issue_date)return null;
   const number="SBX-"+id;
   const body={credit_note_number:number,source_id:id,issue_date:issueDate,currency:"AED",previous_invoice_source:"ap",previous_document_id:original.document_id,credit_note_reason_code:"DL8.61.1.A",customer:p.customer,line_items:[{description:"Sandbox full cancellation practice",quantity:1,unit_code:"E48",unit_price:original.net_fils/100,tax_category:"S",tax_percent:5}]};
-  return {id,company_id:row.company_id,connection_attempt_id:row.attempt_id,taxpayer_id:row.taxpayer_id,grant_id:row.grant_id,source_invoice_id:original.source_invoice_id,source_version:original.source_version,source_invoice_number:original.source_invoice_number,scenario:"delivery",document_kind:"credit_note",parent_sandbox_id:original.id,invoice_number:number,idempotency_key:number,payload:JSON.stringify(body),net_fils:original.net_fils,vat_fils:original.vat_fils,total_fils:original.total_fils};
+  return {id,company_id:row.company_id,connection_attempt_id:row.attempt_id,taxpayer_id:row.taxpayer_id,grant_id:row.grant_id,source_invoice_id:original.source_invoice_id,source_version:original.source_version,source_invoice_number:original.source_invoice_number,source_kind:original.source_kind,scenario:"delivery",document_kind:"credit_note",parent_sandbox_id:original.id,invoice_number:number,idempotency_key:number,payload:JSON.stringify(body),net_fils:original.net_fils,vat_fils:original.vat_fils,total_fils:original.total_fils};
 }
 
 const sameCopy=(a,b)=>b&&Object.keys(b).every(k=>a[k]===b[k]);
@@ -89,6 +95,18 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
       const out=new Uint8Array(bytes);let offset=0;for(const c of chunks){out.set(c,offset);offset+=c.length;}
       return {http:r.status,data:JSON.parse(new TextDecoder().decode(out))};
     };
+    if(action==="sandbox_practice_prepare"){
+      if(data.confirmed!==true)return response("confirmation_required");
+      const scenario=data.scenario??"delivery";
+      if(!sandboxRoute(scenario,row.tin))return response("unsupported_scenario");
+      const filters={source_kind:"eq.practice",document_kind:"eq.invoice",scenario:eq(scenario)};
+      let existing=await one(filters);
+      if(existing)return output("already_prepared",existing);
+      const copy=buildStandalonePractice(row,newId(),day(clock()),scenario);
+      if(!copy||!await stillAllowed())return response("permission_required");
+      try{existing=(await rest(TABLE,{},"POST",{...copy,status:"draft"}))[0];}catch{existing=await one(filters);}
+      return existing?output("prepared",existing):response("unavailable");
+    }
     if(action==="sandbox_invoice_prepare"){
       if(data.confirmed!==true||!uuid(data.invoice_id))return response("confirmation_required");
       const scenario=data.scenario??"delivery";
@@ -130,7 +148,11 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
     if(!route)return response("unsupported_scenario");
     const credit=saved.document_kind==="credit_note",endpoint=credit?"credit-notes":"invoices";
     const sourceMatches=async()=>{
-      if(!credit)return sameCopy(saved,buildSandboxCopy(await loadSource(company,saved.source_invoice_id),row,saved.id,saved.scenario));
+      if(!credit){
+        if(saved.source_kind==="practice")return sameCopy(saved,buildStandalonePractice(row,saved.id,JSON.parse(saved.payload).issue_date,saved.scenario));
+        if(saved.source_kind!=="erp_invoice")return false;
+        return sameCopy(saved,buildSandboxCopy(await loadSource(company,saved.source_invoice_id),row,saved.id,saved.scenario));
+      }
       if(!uuid(saved.parent_sandbox_id))return false;
       const original=await one({id:eq(saved.parent_sandbox_id)});
       return sameCopy(saved,buildSandboxCredit(original,row,saved.id,JSON.parse(saved.payload).issue_date))&&await originalUncredited(original);

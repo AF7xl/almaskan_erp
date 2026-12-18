@@ -9,8 +9,8 @@ const source={id:sourceId,company_id:1,version:1,status:"issued",kind:"tax_invoi
 const grant={company_id:1,attempt_id:attempt,status:"authorized",grant_id:"tgr_test",taxpayer_id:"txpay_test",tin:"1000000001",approved_scopes:["invoices:read","invoices:write"]};
 const matches=(r,f)=>Object.entries(f).every(([k,v])=>!v.startsWith("eq.")||String(r[k])===v.slice(3));
 function harness(){
-  let rows=[],calls=[],src=structuredClone(source),conn=structuredClone(grant),key="pk_test_demo",allowed=true,failSend=false,failValidation=false,profile="00000000",scenario="delivery",xmlMismatch=false,xmlHash="a",wrongIdentity=false,reported=false,nextId=id,outsideCredit=false,clock=Date.parse("2026-12-18T00:00:00Z");
-  const doc=docId=>({document_id:docId,invoice_number:"SBX-"+(docId==="inv_credit"?nextId:id),source_id:wrongIdentity?sourceId:docId==="inv_credit"?nextId:id,currency:"AED",total:"3150.00",delivery_status:scenario==="reporting_only"?"not_applicable":"sent",tdd_status:reported?"reported":"not_reported",invoice_type_code:docId==="inv_credit"?"381":"380",...(outsideCredit&&docId==="inv_test"?{credited_by_invoice_number:"OTHER"}:{})});
+  let rows=[],calls=[],sourceReads=0,src=structuredClone(source),conn=structuredClone(grant),key="pk_test_demo",allowed=true,failSend=false,failValidation=false,profile="00000000",scenario="delivery",xmlMismatch=false,xmlHash="a",wrongIdentity=false,reported=false,nextId=id,outsideCredit=false,clock=Date.parse("2026-12-18T00:00:00Z");
+  const doc=docId=>({document_id:docId,invoice_number:"SBX-"+(docId==="inv_credit"?nextId:id),source_id:wrongIdentity?sourceId:docId==="inv_credit"?nextId:id,currency:"AED",total:rows[0]?.source_kind==="practice"?"1050.00":"3150.00",delivery_status:scenario==="reporting_only"?"not_applicable":"sent",tdd_status:reported?"reported":"not_reported",invoice_type_code:docId==="inv_credit"?"381":"380",...(outsideCredit&&docId==="inv_test"?{credited_by_invoice_number:"OTHER"}:{})});
   const run=createCustomerSandboxWorkflow({
     rest:async(table,f,method="GET",body)=>{
       assert.equal(table,"erp_wafeq_sandbox_documents");
@@ -18,7 +18,7 @@ function harness(){
       const r=rows.filter(x=>matches(x,f));
       if(method==="PATCH")for(const i of r)Object.assign(i,body);
       return structuredClone(r);
-    },loadSource:async(c,i)=>c===src.company_id&&i===src.id?src:null,allowed:async()=>allowed,
+    },loadSource:async(c,i)=>{sourceReads++;return c===src.company_id&&i===src.id?src:null;},allowed:async()=>allowed,
     getConnection:async c=>c===conn.company_id?conn:null,getKey:()=>key,parseTracking:()=>({reason:null,delivery_status:scenario==="reporting_only"?"not_applicable":"sent",provider_document_status:"delivered",sandbox_tax_response:reported?"reported":"not_reported"}),
     verifyXml:async()=>({sha256:xmlHash.repeat(64),evidence:{status:"matched",net_fils:300000,vat_fils:xmlMismatch?15001:15000,total_fils:315000,reference_count:0,checks:Object.fromEntries(["identity","currency","amounts","vat_category","line_amount","line_quantity","line_price","line_base_quantity","line_vat_category","line_vat_rate","seller","buyer","references","no_extra_charges"].map(k=>[k,true]))}}),
     fetcher:async(url,opt)=>{
@@ -32,7 +32,7 @@ function harness(){
       return Response.json(doc(url.split("/").at(-1)));
     },clock:()=>clock,newId:()=>nextId
   });
-  return {rows,calls,src,conn,run:(a,d={},c=1)=>run("user",c,"sandbox_invoice_"+a,d),setKey:v=>key=v,setAllowed:v=>allowed=v,loseReceipt:()=>failSend=true,loseValidation:()=>failValidation=true,setScenario:v=>scenario=v,setProfile:v=>profile=v,setXmlMismatch:()=>xmlMismatch=true,changeXml:()=>xmlHash="b",badIdentity:()=>wrongIdentity=true,reportTax:()=>reported=true,setId:v=>nextId=v,setOutsideCredit:()=>outsideCredit=true,credit:(d)=>run("user",1,"sandbox_credit_prepare",d),advance:ms=>clock+=ms};
+  return {rows,calls,src,conn,sourceReads:()=>sourceReads,practice:d=>run("user",1,"sandbox_practice_prepare",d),run:(a,d={},c=1)=>run("user",c,"sandbox_invoice_"+a,d),setKey:v=>key=v,setAllowed:v=>allowed=v,loseReceipt:()=>failSend=true,loseValidation:()=>failValidation=true,setScenario:v=>scenario=v,setProfile:v=>profile=v,setXmlMismatch:()=>xmlMismatch=true,changeXml:()=>xmlHash="b",badIdentity:()=>wrongIdentity=true,reportTax:()=>reported=true,setId:v=>nextId=v,setOutsideCredit:()=>outsideCredit=true,credit:(d)=>run("user",1,"sandbox_credit_prepare",d),advance:ms=>clock+=ms};
 }
 const prepare={invoice_id:sourceId,confirmed:true},ref={sandbox_id:id},send=h=>({...ref,confirmed:true,validation_revision:h.rows[0]?.revision});
 test("copy preserves exact amount and uses fictional buyer and provider reference",()=>{
@@ -163,4 +163,18 @@ test("changed XML and unexpected sandbox tax observation require review",async()
   assert.equal((await h.run("verify_xml",ref)).operation_status,"xml_changed");assert.equal(h.rows[0].xml_status,"mismatch");assert.equal(h.rows[0].xml_sha256,"a".repeat(64));
   h.reportTax();
   assert.equal((await h.run("track",ref)).operation_status,"tracking_needs_review");assert.equal(h.rows[0].tax_observation,"unexpected");
+});
+
+test("a first-time customer can practise without reading or creating an accounting invoice",async()=>{
+  const h=harness();
+  assert.equal((await h.practice({confirmed:false})).operation_status,"confirmation_required");
+  assert.equal((await h.practice({confirmed:true})).operation_status,"prepared");
+  assert.equal((await h.practice({confirmed:true})).operation_status,"already_prepared");
+  assert.equal(h.rows[0].source_kind,"practice");
+  assert.equal(h.rows[0].source_invoice_id,id);assert.equal(h.rows[0].total_fils,105000);
+  assert.equal(h.sourceReads(),0);assert.equal(h.calls.length,0);
+  assert.equal((await h.run("validate",ref)).operation_status,"validated");
+  assert.equal((await h.run("submit",send(h))).operation_status,"accepted");
+  assert.equal((await h.run("track",ref)).operation_status,"tracked");
+  assert.equal(h.sourceReads(),0);
 });

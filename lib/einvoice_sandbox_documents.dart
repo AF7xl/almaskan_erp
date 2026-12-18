@@ -30,7 +30,7 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
   String? message;
   String scenario='delivery';
   @override
-  void initState(){super.initState();if(widget.registerOnly)refresh();}
+  void initState(){super.initState();refresh();}
   @override
   void dispose(){search.dispose();super.dispose();}
   Future<Map<String,dynamic>> call(String action,[Map<String,dynamic> fields=const {}])async{
@@ -77,7 +77,7 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
     'prepared'=>'Sandbox draft created. Validate with Wafeq next.',
     'credit_prepared'=>'Full cancellation practice credit note created. Validate with Wafeq next.',
     'credit_original_required'=>'A delivered, reconciled and uncredited sandbox invoice is required. Check its status and generated XML first.',
-    'already_prepared'=>'A test copy already exists for this invoice version.',
+    'already_prepared'=>'A test copy already exists for this practice scenario.',
     'validated'=>'Wafeq validation passed. Review and submit the test copy.',
     'validation_rejected'=>'Wafeq did not pass validation. Review the returned checks.',
     'expected_directory_block'=>'Practice check passed: Wafeq reported that the buyer directory is unavailable. Sending is blocked.',
@@ -118,6 +118,11 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
     final selected=scenario;
     if(!await confirm('Create sandbox e-invoice?','Copy the reconciled amounts from ${row['invoice_number']} (${amount(row['total_fils'])}) into a separate fictional test invoice. Practice scenario: ${scenarioLabel(selected)}. The original financial record will not change.','Create test draft')||!mounted)return;
     await run('sandbox_invoice_prepare',{'invoice_id':row['id'],'confirmed':true,if(selected!='delivery')'scenario':selected});
+  }
+  Future<void> preparePractice()async{
+    final selected=scenario;
+    if(!await confirm('Create fictional practice invoice?','Practise with a fictional AED 1,000.00 invoice plus AED 50.00 VAT. Scenario: ${scenarioLabel(selected)}. No ERP invoice or accounting entry will be created.','Create practice invoice')||!mounted)return;
+    await run('sandbox_practice_prepare',{'confirmed':true,'scenario':selected});
   }
   Future<void> submit(Map<String,dynamic> row)async{
     final credit=row['document_kind']=='credit_note';
@@ -179,11 +184,22 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
   Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Text(widget.registerOnly?'Sandbox submission status':'Outgoing invoices — Sandbox',style:Theme.of(context).textTheme.titleLarge),
     const SizedBox(height:8),
-    const Text('Connect Wafeq’s real test environment. Select an issued tax invoice, create an independent copy, validate, submit and track it. No real customer identity or invoice number is sent; only reconciled financial amounts and a test reference leave InfitBooks.'),
+    const Text('Try a fictional invoice, or create an independent test copy of an issued tax invoice. Validate, submit and track in Wafeq Sandbox without creating a financial entry or sending real customer identities.'),
     const SizedBox(height:12),
+    if(!widget.registerOnly)...[
+      DropdownButtonFormField<String>(value:scenario,isExpanded:true,decoration:const InputDecoration(labelText:'Practice scenario'),items:const [
+        DropdownMenuItem(value:'delivery',child:Text('Normal simulated delivery')),
+        DropdownMenuItem(value:'reporting_only',child:Text('Buyer not on Peppol')),
+        DropdownMenuItem(value:'directory_unavailable',child:Text('Buyer directory unavailable')),
+      ],onChanged:busy?null:(value){if(value!=null)setState(()=>scenario=value);}),
+      const SizedBox(height:12),
+    ],
     Wrap(spacing:8,runSpacing:8,children:[
       OutlinedButton.icon(onPressed:busy?null:widget.openConnection,icon:const Icon(Icons.link),label:const Text('ASP connection')),
-      if(!widget.registerOnly)FilledButton.icon(onPressed:busy?null:()=>refresh(loadInvoices:true),icon:const Icon(Icons.receipt_long_outlined),label:const Text('Load issued invoices')),
+      if(!widget.registerOnly)...[
+        FilledButton.icon(onPressed:busy||!ready?null:preparePractice,icon:const Icon(Icons.science_outlined),label:const Text('Try a practice invoice')),
+        OutlinedButton.icon(onPressed:busy?null:()=>refresh(loadInvoices:true),icon:const Icon(Icons.receipt_long_outlined),label:const Text('Load issued invoices')),
+      ],
       OutlinedButton.icon(onPressed:busy?null:()=>refresh(),icon:const Icon(Icons.refresh),label:const Text('Refresh sandbox register')),
     ]),
     const SizedBox(height:8),
@@ -192,12 +208,6 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
     if(documents!=null&&!ready)const Text('Wafeq sandbox connection or invoice permission is required before preparing a test draft.'),
     if(!widget.registerOnly&&invoices!=null)...[
       const SizedBox(height:12),
-      DropdownButtonFormField<String>(value:scenario,isExpanded:true,decoration:const InputDecoration(labelText:'Practice scenario'),items:const [
-        DropdownMenuItem(value:'delivery',child:Text('Normal simulated delivery')),
-        DropdownMenuItem(value:'reporting_only',child:Text('Buyer not on Peppol')),
-        DropdownMenuItem(value:'directory_unavailable',child:Text('Buyer directory unavailable')),
-      ],onChanged:busy?null:(value){if(value!=null)setState(()=>scenario=value);}),
-      const SizedBox(height:8),
       TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Find invoice number')),
       const SizedBox(height:8),
       if(invoices!.isEmpty)const Text('No issued invoices available. Create a tax invoice in your accounting workspace first.'),
