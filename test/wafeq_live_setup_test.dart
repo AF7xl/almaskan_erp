@@ -22,6 +22,8 @@ void main(){
       return action=='status'?{'configured':true,'identity_ready':true,'state':'authorized_read_only','send_enabled':false}:{'api_status':'verified_read_only','send_enabled':false};
     }))));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Verify live read access'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Verify live read access'));await tester.pumpAndSettle();
     expect(actions,['status','probe']);
     expect(find.text('Live read access verified. Sending remains disabled.'),findsOneWidget);

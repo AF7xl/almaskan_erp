@@ -63,7 +63,7 @@ class _WafeqLiveSetupState extends State<WafeqLiveSetup>{
     final released=s?['submission_release_enabled']==true;
     final setup=s?['provider_setup'];
     final canRelease=released&&configured&&outgoingPermission&&identity;
-    return Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    final card=Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text('Live Wafeq connection',style:Theme.of(context).textTheme.titleLarge),
       if(widget.companyName.isNotEmpty)...[
         const SizedBox(height:6),Text(widget.companyName,style:const TextStyle(fontWeight:FontWeight.w700)),
@@ -120,5 +120,8 @@ class _WafeqLiveSetupState extends State<WafeqLiveSetup>{
       const SizedBox(height:12),
       const Text('Next: review outgoing invoices and prepare local drafts. Live sending, buyer delivery and tax reporting are separate stages and must be verified.'),
     ])));
+    return LayoutBuilder(builder:(context,constraints)=>constraints.hasBoundedHeight
+      ? SingleChildScrollView(child:card)
+      : card);
   }
 }
