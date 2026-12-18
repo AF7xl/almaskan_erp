@@ -81,7 +81,9 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     }
     if (!mounted || request != _tourRequest || _tourStorageKey != key ||
         dismissed || _dismissedTours.contains(key) ||
-        ModalRoute.of(context)?.isCurrent != true || _tourIndex != null) return;
+        ModalRoute.of(context)?.isCurrent != true || _tourIndex != null) {
+      return;
+    }
     setState(() => _tourIndex = 0);
   }
 
