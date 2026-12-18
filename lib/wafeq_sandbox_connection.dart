@@ -4,10 +4,28 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 typedef SandboxConnectionCall=Future<Map<String,dynamic>> Function(int companyId,String action);
+class SandboxConnectionFailure implements Exception {
+  SandboxConnectionFailure(this.status,Object? details):
+    code=details is Map?details['code']?.toString():null;
+  final int status;
+  final String? code;
+  String get userMessage=>switch((status,code)){
+    (401,_)=>'Your session expired. Sign in again and refresh the sandbox connection.',
+    (403,_)=>'Your current session cannot manage this company. Sign in as an authorized administrator.',
+    (404,_)=>'The sandbox service is not available. Contact InfitBooks support.',
+    (503,'SANDBOX_SCHEMA_UNAVAILABLE')=>'The sandbox database setup is incomplete. Contact InfitBooks support.',
+    (503,'SANDBOX_SERVER_CONFIG')=>'The sandbox service configuration is incomplete. Contact InfitBooks support.',
+    (500,_)||(503,_)=>'The sandbox service is temporarily unavailable. Refresh or contact InfitBooks support.',
+    _=>'Unable to verify sandbox connection. Retry.',
+  };
+}
 Future<Map<String,dynamic>> callSandboxConnection(int companyId,String action) async {
-  final r=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':action});
-  if(r.status!=200||r.data is! Map)throw StateError('Connection request failed');
-  return Map<String,dynamic>.from(r.data as Map);
+  try{
+    final r=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':action});
+    if(r.status!=200)throw SandboxConnectionFailure(r.status,r.data);
+    if(r.data is! Map)throw StateError('Connection request failed');
+    return Map<String,dynamic>.from(r.data as Map);
+  }on FunctionException catch(e){throw SandboxConnectionFailure(e.status,e.details);}
 }
 
 /// One controller per active company. Both tabs read the same status.
@@ -165,7 +183,7 @@ class WafeqSandboxController extends ChangeNotifier {
       final result=await call(companyId,'status');
       if(result['environment']!=null&&result['environment']!='sandbox')throw StateError('Unexpected provider environment');
       if(!_disposed){status=result;readSample(result['sample']);readContract(result['contract']);readErpTest(result['erp_test']);}
-    }catch(_){if(!_disposed){status=null;message='Unable to verify sandbox connection. Retry.';}}
+    }catch(e){if(!_disposed){status=null;message=e is SandboxConnectionFailure?e.userMessage:'Unable to verify sandbox connection. Retry.';}}
     finally{if(!_disposed){busy=false;_changed();}}
   }
   Future<void> probe() async{
@@ -305,6 +323,7 @@ class WafeqSandboxConnection extends StatelessWidget {
         'authorized'=>'Your sandbox business authorization is recorded.',
         'pending'||'exchanging'=>'Complete authorization in the browser, then refresh.',
         'retry'=>'Previous attempt expired or failed. You can start again.',
+        null=>'Refresh to check the sandbox connection.',
         _=>controller.configured?'Authorize a fictional sandbox taxpayer.':'Refresh to check setup. An administrator must configure the provider before authorization.',
       }),
       const SizedBox(height:16),
@@ -321,7 +340,7 @@ class WafeqSandboxConnection extends StatelessWidget {
         if(controller.status?['provider_setup']['api_key_ready']==false)
           const Text('Sandbox API setup is incomplete. Provider tests are not ready.'),
       ],
-      if(!controller.configured)
+      if(controller.status!=null&&!controller.configured)
         const Padding(padding:EdgeInsets.only(top:10),child:Text('Contact InfitBooks support to enable the Wafeq sandbox connection.')),
 
       if(state=='authorized')...[
@@ -619,3 +638,4 @@ class _WafeqGuidedErpTestState extends State<WafeqGuidedErpTest>{
     ]);
   }
 }
+

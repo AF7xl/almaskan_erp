@@ -6,6 +6,7 @@ import { guideErpInvoice } from "./erp_invoice_preview.mjs";
 import { syntheticErpDraft } from "./synthetic_erp_draft.mjs";
 import { readContractTotal, nextContractStage } from "./contract_reconciliation.mjs";
 import { readSubmissionReceipt, matchRecoveredDocument } from "./submission_recovery.mjs";
+import { SandboxBackendFailure, backendFetch, backendJson, diagnostic } from "./backend_diagnostics.mjs";
 // Sandbox-only OAuth authorization. No financial API or token persistence.
 const AUTH="https://einvoicing.wafeq.com/sandbox/oauth/authorize";
 const TOKEN="https://einvoicing.wafeq.com/sandbox/oauth/token";
@@ -30,10 +31,10 @@ const now=()=>new Date().toISOString();
 type Row={company_id:number;attempt_id:string;initiator:string;state_hash:string|null;pkce_verifier:string|null;external_id:string;status:string;expires_at:string;taxpayer_id:string|null;grant_id:string|null;tin:string|null;approved_scopes:string[];requested_scopes?:string[];upgrade_attempt_id:string|null;upgrade_initiator:string|null;upgrade_state_hash:string|null;upgrade_verifier:string|null;upgrade_expires_at:string|null;upgrade_status:string|null};
 function params(filters:Record<string,string>){return new URLSearchParams(filters).toString();}
 async function rest(table:string,filters:Record<string,string>,method="GET",body?:unknown){
-  const response=await fetch(base+"/rest/v1/"+table+"?"+params(filters),{method,redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json",Prefer:"return=representation"},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  if(!response.ok)throw new Error("database request failed");
-  const data=await response.json();
-  if(!Array.isArray(data))throw new Error("invalid database response");
+  const stage="rest_"+table;
+  const response=await backendFetch(stage,base+"/rest/v1/"+table+"?"+params(filters),{method,redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json",Prefer:"return=representation"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const data=await backendJson(stage,response);
+  if(!Array.isArray(data))throw new SandboxBackendFailure(stage,"invalid_response",response.status);
   return data;
 }
 async function activeAccess(user:string,company:number){
@@ -56,10 +57,11 @@ async function requestAccess(req:Request,company:number){
 async function caller(req:Request){
   const auth=req.headers.get("Authorization")??"";
   if(!/^Bearer [^ ]+$/.test(auth))return null;
-  const response=await fetch(base+"/auth/v1/user",{redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:auth}});
-  if(!response.ok)return null;
-  const user=await response.json();
-  return typeof user.id==="string"&&/^[0-9a-f-]{36}$/.test(user.id)?user.id:null;
+  if(!base||!service)throw new SandboxBackendFailure("server_config","missing_config");
+  const response=await backendFetch("auth_user",base+"/auth/v1/user",{redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:auth}});
+  if(response.status===401||response.status===403){await response.body?.cancel();return null;}
+  const user=await backendJson("auth_user",response);
+  return typeof user?.id==="string"&&/^[0-9a-f-]{36}$/.test(user.id)?user.id:null;
 }
 async function getRow(company:number):Promise<Row|undefined>{
   return (await rest(TABLE,{select:"*",company_id:"eq."+company,limit:"1"}))[0];
@@ -867,5 +869,10 @@ Deno.serve(async(req:Request)=>{
     const url=new URL(AUTH);
     url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:data.action==="start_customer"?WRITE_SCOPE:SCOPE,state,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"InfitBooks Sandbox",external_id:external}).toString();
     return json({authorization_url:url.toString()});
-  }catch{return req.method==="GET"?page("Sandbox authorization unavailable. Return to ERP.",503):json({error:"Sandbox authorization unavailable. Try again later."},503);}
+  }catch(error){
+    const info=diagnostic(error);
+    console.error("WAFEQ_SANDBOX_FAILURE",JSON.stringify(info));
+    return req.method==="GET"?page("Sandbox authorization unavailable. Return to ERP.",503):json({error:"Sandbox authorization unavailable. Try again later.",code:info.public_code},503);
+  }
 });
+

@@ -23,6 +23,7 @@ Current customer-copy scope: issued, uncredited, nonremoved, standard-rated perc
 - Server secrets only: WAFEQ_SANDBOX_CLIENT_ID, WAFEQ_SANDBOX_CLIENT_SECRET, WAFEQ_SANDBOX_API_KEY (a pk_test_ key). Never put credentials in Dart, Git, chat or logs.
 - Use separate test taxpayers. The customer clicks Connect; the platform operator configures the provider once.
 - Apply the new migration using the reviewed local/staging migration workflow, then run the updated Edge Functions. Do not deploy to production before acceptance. For the local preview, restart the local stack/runtime after setting test-only credentials; do not reset or delete existing data.
+- The local preview launcher now applies pending migrations only after verifying the loopback API URL. If the sandbox status request fails, check the local Edge Runtime logs for `WAFEQ_SANDBOX_FAILURE`; the diagnostic contains only an internal stage, category, HTTP status and recognized error code, not tokens, company data, or raw error messages.
 - Confirm the actual validation, submission, receipt recovery and status from Wafeq sandbox. The unit tests use mock API responses; they do not certify a real ASP transmission.
 
 ## Live and commercial release

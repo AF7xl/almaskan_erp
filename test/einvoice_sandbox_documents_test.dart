@@ -9,6 +9,24 @@ Future<void> click(WidgetTester tester,String text) async{
   await tester.pumpAndSettle();
 }
 void main(){
+  test('sandbox status distinguishes backend failure from missing credentials',()async{
+    var unavailable=true;
+    final controller=WafeqSandboxController(companyId:1,call:(id,action)async{
+      expect(action,'status');
+      if(unavailable)throw SandboxConnectionFailure(503,{'code':'SANDBOX_SCHEMA_UNAVAILABLE','error':'private diagnostic'});
+      return {'environment':'sandbox','configured':false,'state':'not_connected','provider_setup':{'api_key_ready':false}};
+    });
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    expect(controller.label,'Status unavailable');
+    expect(controller.canConnect,isFalse);
+    expect(controller.message,'The sandbox database setup is incomplete. Contact InfitBooks support.');
+    unavailable=false;
+    await controller.refresh();
+    expect(controller.label,'Setup required');
+    expect(controller.message,isNull);
+    expect(controller.canConnect,isFalse);
+  });
   testWidgets('customer completes provider-connected sandbox invoice workflow without live operations',(tester)async{
     await tester.binding.setSurfaceSize(const Size(1000,900));
     addTearDown(()=>tester.binding.setSurfaceSize(null));

@@ -22,6 +22,10 @@ $config = $configJson | ConvertFrom-Json
 if ($config.API_URL -notin @('http://127.0.0.1:54321','http://localhost:54321')) {
     throw 'Refused nonlocal database.'
 }
+# A running stack can outlive its checked-out application. Apply only pending
+# migrations to the verified local stack; never reset or push to a linked project.
+npx --yes supabase@2.118.0 migration up --local
+if ($LASTEXITCODE -ne 0) { throw 'Local migrations failed. Do not reset your database.' }
 $publicKey = $config.ANON_KEY
 if (-not $publicKey) { $publicKey = $config.PUBLISHABLE_KEY }
 if (-not $publicKey) { throw 'Local public key missing.' }
@@ -47,3 +51,4 @@ if ($View -eq 'admin') {
     flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3003 @common --dart-define=ERP_DOCUMENT_DESIGNS=true
 }
 if ($LASTEXITCODE -ne 0) { throw 'Local preview failed.' }
+

@@ -34,7 +34,7 @@ jobs:
       - name: M18 server file inspection contract tests
         run: python3 -m unittest discover -s scripts -p test_m18_file_inspection.py
       - name: Sandbox API session security tests
-        run: node --test supabase/functions/wafeq-sandbox-connect/session_access_test.mjs
+        run: node --test supabase/functions/wafeq-sandbox-connect/session_access_test.mjs supabase/functions/wafeq-sandbox-connect/backend_diagnostics.test.mjs
       - name: Install pinned Flutter SDK
         run: |
           git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
@@ -98,3 +98,4 @@ jobs:
           if (-not (Test-Path 'build/windows/x64/runner/Release/almaskan_erp.exe')) {
             throw 'Expected Windows release executable not found'
           }
+
