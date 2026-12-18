@@ -83,6 +83,18 @@ function upgradeState(row:Row|undefined){
   if(row.upgrade_status==="failed"||!row.upgrade_expires_at||Date.parse(row.upgrade_expires_at)<=Date.now())return "retry";
   return row.upgrade_status;
 }
+// Only disclose timing and ownership. The original URL stays with the initiating client.
+function approvalWindow(expires:string,own:boolean){
+  return {authorization_expires_at:expires,server_time:now(),own_attempt:own};
+}
+function pendingWindow(row:Row|undefined,user:string){
+  if(!row)return {};
+  if(["pending","exchanging"].includes(stateOf(row)))return approvalWindow(row.expires_at,row.initiator===user);
+  if(row.status==="authorized"&&row.upgrade_expires_at&&["pending","exchanging"].includes(upgradeState(row))){
+    return approvalWindow(row.upgrade_expires_at,row.upgrade_initiator===user);
+  }
+  return {};
+}
 const clearUpgrade={upgrade_attempt_id:null,upgrade_initiator:null,upgrade_state_hash:null,upgrade_verifier:null,upgrade_expires_at:null,upgrade_status:null};
 function grantedScopes(token:Record<string,unknown>){
   if(typeof token.scope!=="string")return [];
@@ -115,14 +127,15 @@ async function startUpgrade(row:Row|undefined,user:string){
   if(row.approved_scopes.includes("invoices:write"))return json({error:"Invoice permissions already approved"},409);
   if(["pending","exchanging"].includes(upgradeState(row)))return json({error:"Approval already in progress"},409);
   const state=b64(bytes(32)),verifier=b64(bytes(64)),attempt=crypto.randomUUID();
+  const expires=new Date(Date.now()+600000).toISOString();
   // Compare the previous attempt ID, including null, to prevent racing starts.
   const changed=await rest(TABLE,{attempt_id:"eq."+row.attempt_id,status:"eq.authorized",grant_id:"eq."+row.grant_id,upgrade_attempt_id:row.upgrade_attempt_id?"eq."+row.upgrade_attempt_id:"is.null"},"PATCH",{
-    upgrade_attempt_id:attempt,upgrade_initiator:user,upgrade_state_hash:hex(await digest(state)),upgrade_verifier:verifier,upgrade_expires_at:new Date(Date.now()+600000).toISOString(),upgrade_status:"pending",updated_at:now()
+    upgrade_attempt_id:attempt,upgrade_initiator:user,upgrade_state_hash:hex(await digest(state)),upgrade_verifier:verifier,upgrade_expires_at:expires,upgrade_status:"pending",updated_at:now()
   });
   if(changed.length!==1)return json({error:"Another approval attempt started"},409);
   const url=new URL(AUTH);
   url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:WRITE_SCOPE,state,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"InfitBooks Sandbox",external_id:row.external_id,tin_hint:row.tin}).toString();
-  return json({authorization_url:url.toString()});
+  return json({authorization_url:url.toString(),...approvalWindow(expires,true)});
 }
 const SAMPLES="erp_wafeq_sandbox_samples";
 type Sample={company_id:number;connection_attempt_id:string;taxpayer_id:string;grant_id:string;invoice_number:string;idempotency_key:string;payload:string;status:string;document_id:string|null;submission_status:string|null;delivery_status:string|null;tdd_status:string|null;sandbox_tax_response:string|null;provider_document_status:string|null;http_status:number|null;validated_at:string;updated_at:string};
@@ -860,7 +873,7 @@ Deno.serve(async(req:Request)=>{
     if(data.action==="prepare_reviewed_erp_draft")return json(await prepareReviewedDraft(user,company,data.invoice_id,data.options??{}));
     if(data.action==="production_gate")return json({mode:"sandbox_only",send_enabled:false,requirements:["live_asp_subscription","live_company_onboarding","verified_seller_and_buyer_identity","tax_and_credit_note_review","live_submission_and_tracking_acceptance"]});
     const existing=await getRow(company);
-    if(data.action==="status")return json({environment:"sandbox",configured,provider_setup:{callback_ready:callbackConfig!==null,callback_kind:callbackConfig?.kind??"unavailable",hosted_callback_ready:callbackConfig?.kind==="hosted",oauth_credentials_ready:/^ocl_[A-Za-z0-9_-]+$/.test(clientId)&&!!clientSecret,api_key_ready:sandboxKey()!==null},state:stateOf(existing),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company)),erp_test:publicErpTest(existing,await getErpTest(company)),erp_test_webhook:await latestSandboxEvent(existing,await getErpTest(company))}: {})});
+    if(data.action==="status")return json({environment:"sandbox",configured,provider_setup:{callback_ready:callbackConfig!==null,callback_kind:callbackConfig?.kind??"unavailable",hosted_callback_ready:callbackConfig?.kind==="hosted",oauth_credentials_ready:/^ocl_[A-Za-z0-9_-]+$/.test(clientId)&&!!clientSecret,api_key_ready:sandboxKey()!==null},state:stateOf(existing),...pendingWindow(existing,user),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company)),erp_test:publicErpTest(existing,await getErpTest(company)),erp_test_webhook:await latestSandboxEvent(existing,await getErpTest(company))}: {})});
     if(["prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","recover_erp_test"].includes(data.action))return json(await erpTestOperation(existing,user,company,data.action));
     if(data.action==="upgrade")return await startUpgrade(existing,user);
     if(data.action==="validate_sample")return json(await validateSample(existing,user,company));
@@ -882,7 +895,7 @@ Deno.serve(async(req:Request)=>{
     }
     const url=new URL(AUTH);
     url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:data.action==="start_customer"?WRITE_SCOPE:SCOPE,state,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:"InfitBooks Sandbox",external_id:external}).toString();
-    return json({authorization_url:url.toString()});
+    return json({authorization_url:url.toString(),...approvalWindow(record.expires_at,true)});
   }catch(error){
     const info=diagnostic(error);
     console.error("WAFEQ_SANDBOX_FAILURE",JSON.stringify(info));

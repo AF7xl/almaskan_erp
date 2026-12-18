@@ -69,8 +69,10 @@ void main(){
     expect(find.byKey(const ValueKey('einvoice-outgoing-tab')),findsNothing);
     expect(sandbox,isEmpty);expect(live,isEmpty);expect(realInvoiceReads,0);
 
+    expect(documents,['sandbox_invoice_list']);
     await click(tester,find.text('Load issued invoices'));
-    expect(realInvoiceReads,1);expect(documents,['sandbox_invoice_list']);
+    expect(realInvoiceReads,1);
+    expect(documents,['sandbox_invoice_list','sandbox_invoice_list']);
     expect(find.textContaining('connection or invoice permission is required'),findsOneWidget);
     await click(tester,find.byKey(const ValueKey('einvoice-connection-tab')));
     expect(sandbox,['status']);

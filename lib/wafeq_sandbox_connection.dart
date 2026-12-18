@@ -31,7 +31,71 @@ Future<Map<String,dynamic>> callSandboxConnection(int companyId,String action) a
 /// One controller per active company. Both tabs read the same status.
 /// "Connected" refers to the recorded sandbox authorization, not a live API probe.
 class WafeqSandboxController extends ChangeNotifier {
-  WafeqSandboxController({required this.companyId,required this.call});
+  WafeqSandboxController({
+    required this.companyId,
+    required this.call,
+    this.openBrowser,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+  final DateTime Function() _clock;
+  final Future<bool> Function(Uri)? openBrowser;
+  // Never persist the OAuth URL or include it in status, messages or logs.
+  Uri? _approvalUrl;
+  DateTime? _expires, _localDeadline;
+  bool _polling = false;
+  bool get awaitingApproval => state == 'pending' || state == 'exchanging' || upgradePending;
+  bool get exchanging => state == 'exchanging' || status?['upgrade_state'] == 'exchanging';
+  int? get secondsLeft {
+    final deadline = _localDeadline;
+    if (deadline == null) return null;
+    final ms = deadline.difference(_clock()).inMilliseconds;
+    return ms <= 0 ? 0 : (ms + 999) ~/ 1000;
+  }
+  bool get canReopen => awaitingApproval && !exchanging && _approvalUrl != null && secondsLeft != 0;
+
+  void _updateWindow(Map<String, dynamic> data, {Uri? started}) {
+    final expires = DateTime.tryParse(data['authorization_expires_at']?.toString() ?? '')?.toUtc();
+    final server = DateTime.tryParse(data['server_time']?.toString() ?? '')?.toUtc();
+    if (!awaitingApproval || exchanging || data['own_attempt'] == false ||
+        expires == null || expires != _expires) {
+      _approvalUrl = null;
+    }
+    _expires = awaitingApproval ? expires : null;
+    _localDeadline = awaitingApproval && expires != null && server != null
+        ? _clock().add(expires.difference(server))
+        : null;
+    if (started != null && secondsLeft != 0) {
+      _approvalUrl = started;
+      _localDeadline ??= _clock().add(const Duration(minutes: 10));
+    }
+  }
+
+  Future<void> _openApproval() async {
+    final url = _approvalUrl;
+    if (url == null || !canReopen || _disposed) return;
+    message = null;
+    var opened = false;
+    try {
+      opened = await (openBrowser?.call(url) ?? launchUrl(url, mode: LaunchMode.externalApplication));
+    } catch (_) {
+      // A blocked browser can be reopened by a direct click.
+    }
+    if (!_disposed && _approvalUrl == url && !opened) {
+      message = 'Allow pop-ups for InfitBooks, then select Reopen Wafeq.';
+    }
+  }
+
+  Future<void> reopen() async {
+    if (busy || _disposed || !canReopen) return;
+    busy = true;
+    _changed();
+    try {
+      await _openApproval();
+    } finally {
+      busy = false;
+      _changed();
+    }
+  }
   final int companyId;
   final SandboxConnectionCall call;
   Map<String,dynamic>? status;
@@ -154,7 +218,7 @@ class WafeqSandboxController extends ChangeNotifier {
     _=>'Validation unavailable',
   };
   bool get apiVerified=>apiStatus=='verified'&&!busy;
-  bool get canProbe=>!busy&&configured&&state=='authorized';
+  bool get canProbe=>!busy&&configured&&state=='authorized'&&!upgradePending;
   String get apiLabel=>switch(apiStatus){
     'verified'=>'Read API verified',
     'setup_required'=>'Sandbox API key setup required',
@@ -176,16 +240,53 @@ class WafeqSandboxController extends ChangeNotifier {
   };
   Color get statusColor=>connected?const Color(0xFF167548):busy?const Color(0xFF706B76):const Color(0xFF996000);
   void _changed(){if(!_disposed)notifyListeners();}
-  Future<void> refresh() async{
-    if(busy||_disposed)return;
-    busy=true;message=null;apiStatus=null;checkedAt=null;validation=null;sample=null;sampleMessage=null;fixtureResult=null;contract=null;contractMessage=null;erpTest=null;erpTestMessage=null;_changed();
-    try{
-      final result=await call(companyId,'status');
-      if(result['environment']!=null&&result['environment']!='sandbox')throw StateError('Unexpected provider environment');
-      if(!_disposed){status=result;readSample(result['sample']);readContract(result['contract']);readErpTest(result['erp_test']);}
-    }catch(e){if(!_disposed){status=null;message=e is SandboxConnectionFailure?e.userMessage:'Unable to verify sandbox connection. Retry.';}}
-    finally{if(!_disposed){busy=false;_changed();}}
+  Future<void> refresh({bool automatic = false}) async {
+    if (busy || _disposed || _polling || (automatic && !awaitingApproval)) return;
+    _polling = true;
+    if (!automatic) {
+      busy = true;
+      message = null;
+      apiStatus = null;
+      checkedAt = null;
+      validation = null;
+      sample = null;
+      sampleMessage = null;
+      fixtureResult = null;
+      contract = null;
+      contractMessage = null;
+      erpTest = null;
+      erpTestMessage = null;
+      _changed();
+    }
+    try {
+      final result = await call(companyId, 'status').timeout(const Duration(seconds: 20));
+      if (_disposed) return;
+      if (result['environment'] != null && result['environment'] != 'sandbox') {
+        throw StateError('Unexpected provider environment');
+      }
+      status = result;
+      _updateWindow(result);
+      if (!canReopen || message == _pollError) message = null;
+      readSample(result['sample']);
+      readContract(result['contract']);
+      readErpTest(result['erp_test']);
+    } catch (e) {
+      if (_disposed) return;
+      if (awaitingApproval && !(e is SandboxConnectionFailure && (e.status == 401 || e.status == 403))) {
+        message = _pollError;
+      } else {
+        status = null;
+        _updateWindow({});
+        message = e is SandboxConnectionFailure ? e.userMessage : 'Unable to verify sandbox connection. Retry.';
+      }
+    } finally {
+      _polling = false;
+      if (!automatic) busy = false;
+      _changed();
+    }
   }
+
+  static const _pollError = 'Approval status unavailable. Check your connection and select Refresh connection.';
   Future<void> probe() async{
     if(!canProbe||_disposed)return;
     busy=true;message=null;apiStatus=null;checkedAt=null;_changed();
@@ -201,20 +302,36 @@ class WafeqSandboxController extends ChangeNotifier {
     }catch(_){if(!_disposed){apiStatus='unavailable';message='Unable to test API access. Retry.';}}
     finally{if(!_disposed){busy=false;_changed();}}
   }
-  Future<void> approveInvoicePermission() async{
-    if(!canUpgrade||_disposed)return;
-    busy=true;message=null;validation=null;_changed();
-    try{
-      final result=await call(companyId,'upgrade');
-      final uri=Uri.tryParse(result['authorization_url']?.toString()??'');
-      if(uri==null||uri.scheme!='https'||uri.host!='einvoicing.wafeq.com'||uri.port!=443||uri.userInfo.isNotEmpty||uri.path!='/sandbox/oauth/authorize')throw StateError('Invalid authorization URL');
-      if(_disposed)return;
-      status={...?status,'upgrade_state':'pending'};
+  Future<void> approveInvoicePermission() => _startApproval(upgrade: true);
+  Future<void> connect() => _startApproval(upgrade: false);
+
+  Future<void> _startApproval({required bool upgrade}) async {
+    if (_disposed || (upgrade ? !canUpgrade : !canConnect)) return;
+    busy = true;
+    message = null;
+    validation = null;
+    _changed();
+    try {
+      final result = await call(companyId, upgrade ? 'upgrade' : 'start_customer');
+      if (_disposed) return;
+      final uri = Uri.tryParse(result['authorization_url']?.toString() ?? '');
+      if (uri == null || uri.scheme != 'https' || uri.host != 'einvoicing.wafeq.com' ||
+          uri.port != 443 || uri.userInfo.isNotEmpty || uri.path != '/sandbox/oauth/authorize' ||
+          uri.hasFragment || (result['environment'] != null && result['environment'] != 'sandbox')) {
+        throw StateError('Invalid authorization URL');
+      }
+      status = {...?status, if (upgrade) 'upgrade_state': 'pending' else 'state': 'pending', 'own_attempt': true};
+      _updateWindow(result, started: uri);
       _changed();
-      if(!await launchUrl(uri,mode:LaunchMode.externalApplication))throw StateError('Unable to open browser');
-      if(!_disposed)message='Approve invoice permissions for the same sandbox taxpayer, then refresh connection.';
-    }catch(_){if(!_disposed)message='Could not open permission approval. Refresh connection and retry after the attempt expires.';}
-    finally{if(!_disposed){busy=false;_changed();}}
+      await _openApproval();
+    } catch (_) {
+      if (_disposed) return;
+      if (!upgrade) status = null;
+      message = 'Could not start approval. Select Refresh connection to check for an existing request.';
+    } finally {
+      busy = false;
+      _changed();
+    }
   }
   Future<void> validateSample() async{
     if(!canValidate||_disposed)return;
@@ -272,23 +389,83 @@ class WafeqSandboxController extends ChangeNotifier {
     }}
     finally{if(!_disposed){busy=false;_changed();}}
   }
-  Future<void> connect() async{
-    if(!canConnect||_disposed)return;
-    busy=true;message=null;_changed();
-    try{
-      final result=await call(companyId,'start_customer');
-      final uri=Uri.tryParse(result['authorization_url']?.toString()??'');
-      if(uri==null||uri.scheme!='https'||uri.host!='einvoicing.wafeq.com'||uri.port!=443||uri.userInfo.isNotEmpty||uri.path!='/sandbox/oauth/authorize')throw StateError('Invalid authorization URL');
-      if(_disposed)return;
-      status={'configured':true,'state':'pending'};
-      _changed();
-      if(!await launchUrl(uri,mode:LaunchMode.externalApplication))throw StateError('Unable to open browser');
-      if(!_disposed)message='Complete approval using a fictional sandbox taxpayer. Then return here and refresh.';
-    }catch(_){if(!_disposed){status=null;message='Could not open authorization. Refresh connection; an unfinished attempt expires after ten minutes.';}}
-    finally{if(!_disposed){busy=false;_changed();}}
-  }
   @override
-  void dispose(){_disposed=true;super.dispose();}
+  void dispose(){_approvalUrl=null;_disposed=true;super.dispose();}
+}
+
+class _ApprovalGuide extends StatefulWidget {
+  const _ApprovalGuide(this.controller);
+  final WafeqSandboxController controller;
+
+  @override
+  State<_ApprovalGuide> createState() => _ApprovalGuideState();
+}
+
+class _ApprovalGuideState extends State<_ApprovalGuide> {
+  late final Timer _timer;
+  bool _atDeadline = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Only check while the connection panel is visible. Rebuild just this countdown.
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final c = widget.controller;
+      if (!c.awaitingApproval) return;
+      final expired = c.secondsLeft == 0;
+      if ((expired && !_atDeadline) || timer.tick % 5 == 0) {
+        unawaited(c.refresh(automatic: true));
+      }
+      _atDeadline = expired;
+      setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final remaining = c.secondsLeft;
+    final retry = c.upgradePending ? 'Approve invoice permissions' : 'Connect Wafeq';
+    final time = remaining == null ? null
+        : '${(remaining ~/ 60).toString().padLeft(2, '0')}:${(remaining % 60).toString().padLeft(2, '0')}';
+    final waiting = remaining != 0 && !c.exchanging;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(12)),
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(c.exchanging ? 'Finishing approval…' : remaining == 0 ? 'Checking whether approval finished…'
+            : time == null ? 'Approval expires 10 minutes after you start' : '$time left to approve',
+            style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 6),
+        if (waiting) ...[
+          if (c.status?['own_attempt'] == false)
+            const Text('Another administrator started this request. Ask them to finish approval in Wafeq.')
+          else ...[
+            Text(c.upgradePending
+                ? 'Approve invoice permissions in Wafeq for the same test taxpayer.'
+                : 'Select a fictional test taxpayer in the Wafeq tab and approve access.'),
+            Text(c.canReopen ? 'Closed the tab? Select Reopen Wafeq to continue.'
+                : 'Closed the tab? Restore it from your browser history. On Windows, press Ctrl+Shift+T.'),
+          ],
+          Text('If time runs out, select $retry to start again.'),
+        ],
+        const Text('InfitBooks checks automatically while this page is open.'),
+        if (c.canReopen) ...[
+          const SizedBox(height: 10),
+          FilledButton.icon(onPressed: c.busy ? null : c.reopen,
+              icon: const Icon(Icons.open_in_new), label: const Text('Reopen Wafeq')),
+        ],
+      ]),
+    );
+  }
 }
 
 class WafeqConnectionBadge extends StatelessWidget {
@@ -319,10 +496,10 @@ class WafeqSandboxConnection extends StatelessWidget {
         WafeqConnectionBadge(controller:controller),
       ]),
       const SizedBox(height:16),
-      Text(switch(state){
-        'authorized'=>'Your sandbox business authorization is recorded.',
-        'pending'||'exchanging'=>'Complete authorization in the browser, then refresh.',
-        'retry'=>'Previous attempt expired or failed. You can start again.',
+      if(controller.awaitingApproval)_ApprovalGuide(controller)
+      else Text(switch(state){
+        'authorized'=>controller.status?['upgrade_state']=='retry'?'Invoice approval ended. Select Approve invoice permissions to try again.':'Your sandbox business authorization is recorded.',
+        'retry'=>'Approval expired or was unsuccessful. Select Connect Wafeq to try again.',
         null=>'Refresh to check the sandbox connection.',
         _=>controller.configured?'Authorize a fictional sandbox taxpayer.':'Refresh to check setup. An administrator must configure the provider before authorization.',
       }),
@@ -362,9 +539,9 @@ class WafeqSandboxConnection extends StatelessWidget {
       ],
       const SizedBox(height:20),
       Wrap(spacing:12,runSpacing:8,children:[
-        if(state=='authorized')FilledButton.icon(onPressed:controller.canProbe?controller.probe:null,icon:const Icon(Icons.verified_outlined),label:const Text('Test API access')),
+        if(state=='authorized'&&!controller.upgradePending)FilledButton.icon(onPressed:controller.canProbe?controller.probe:null,icon:const Icon(Icons.verified_outlined),label:const Text('Test API access')),
         if(controller.canUpgrade)OutlinedButton.icon(onPressed:controller.approveInvoicePermission,icon:const Icon(Icons.lock_open_outlined),label:const Text('Approve invoice permissions')),
-        if(state!='authorized')FilledButton.icon(onPressed:controller.canConnect?controller.connect:null,icon:const Icon(Icons.link),label:const Text('Connect Wafeq')),
+        if(state!='authorized'&&!controller.awaitingApproval)FilledButton.icon(onPressed:controller.canConnect?controller.connect:null,icon:const Icon(Icons.link),label:const Text('Connect Wafeq')),
         OutlinedButton.icon(onPressed:controller.busy?null:controller.refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh connection')),
       ]),
       if(controller.busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
