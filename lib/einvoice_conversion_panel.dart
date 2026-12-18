@@ -226,7 +226,9 @@ class _EInvoiceConversionPanelState extends State<EInvoiceConversionPanel>{
     for(final pair in [('seller_details','company_snapshot','legal_name'),('buyer_details','customer_snapshot','name')]){
       final party=data[pair.$1],saved=expected[pair.$2];
       if(party is! Map||saved is! Map||party['name']!=saved[pair.$3]||
-          (party['trn']??'')!=(saved['trn']??''))return false;
+          (party['trn']??'')!=(saved['trn']??'')){
+        return false;
+      }
     }
     return data['buyer_details']['address']==expected['customer_snapshot']['address'];
   }

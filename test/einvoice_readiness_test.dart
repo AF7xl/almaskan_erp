@@ -34,7 +34,7 @@ void main(){
         previews++;
         return {
           'status':'prepared_locally','send_enabled':false,'guide_version':1,'history_mode':'linked',
-          'invoice_number':'TEST-01','net_fils':10000,'vat_fils':500,'total_fils':10500,
+          'invoice_number':'TEST-01','net_fils':10000,'vat_fils':500,'total_fils':previews==1?10500:10600,
           'seller_details':{'name':'Synthetic Seller','trn':'123456789012345'},
           'buyer_details':{'name':'Synthetic Buyer','trn':'199000000200003','address':'Test address'},
           'blockers':['seller_tin_review','buyer_structured_address','production_identity_review'],
@@ -56,6 +56,8 @@ void main(){
     await tester.tap(find.text('Check again'));
     await tester.pumpAndSettle();
     expect(previews,2);
+    expect(find.text('Invoice details changed'),findsOneWidget);
+    expect(find.text('Save draft'),findsNothing);
     expect(tester.takeException(),isNull);
   });
 
