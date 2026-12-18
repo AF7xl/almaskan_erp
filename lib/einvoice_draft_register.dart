@@ -64,7 +64,12 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
       Text('Invoice: ${text(row['invoice_number'])}'),
       Text('Customer: ${text(row['buyer_name'])}'),
       Text('Prepared  ${checkedTime(row['prepared_at'])}'),
-      Text('Stage: ${text(row['stage'])}'),
+      Text(switch(row['stage']){
+        'advance'=>'Advance payment',
+        'progress'=>'Progress payment',
+        'final'=>'Final payment',
+        _=>'Check the billing stage',
+      }),
       if(row['local_review_at']!=null)Text('Reviewed  ${checkedTime(row['local_review_at'])}'),
       const Divider(),
       Text('Taxable: ${amount(row['net_fils'])}'),
@@ -75,7 +80,16 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
       const SizedBox(height:8),
       const SizedBox(height:8),
       if(row['requirements'] is List && (row['requirements'] as List).isNotEmpty)
-        const Text('Check the company, previous invoices and tax amounts before sending.'),
+        for(final code in (row['requirements'] as List).toSet())
+          Text(switch(code){
+            'production_identity_review'=>'Confirm your company and the buyer’s details.',
+            'due_date_review'=>'Check the payment due date.',
+            'scope_and_tax_review'=>'Confirm whether e-invoicing applies and check the VAT rate.',
+            'prior_credit_einvoice_review'=>'Check earlier credit notes and cancellations.',
+            'prior_einvoice_confirmation'=>'Confirm which earlier invoices were sent electronically.',
+            'contract_history_review'=>'Compare the contract with earlier invoices.',
+            _=>'Review the saved invoice before sending.',
+          }),
       const Text('Saving this draft does not send the invoice.'),
       if(row['source_state']=='version_matches'&&row['id'] is String)...[
         const SizedBox(height:12),
@@ -116,7 +130,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
         if(visible.isEmpty)Text(rows.isEmpty?'No saved local drafts.':'No drafts match your search.')
         else for(final r in visible)Card(child:ListTile(
           title:Text('${text(r['invoice_number'])} • ${amount(r['total_fils'])}'),
-          subtitle:Text('${text(r['buyer_name'])}\n${text(r['prepared_at'])} • ${sourceLabel(r['source_state'])}${r['local_review_at']!=null?' • Local review recorded':''}'),
+          subtitle:Text('${text(r['buyer_name'])}\n${checkedTime(r['prepared_at'])} • ${sourceLabel(r['source_state'])}${r['local_review_at']!=null?' • Local review recorded':''}'),
           trailing:const Icon(Icons.chevron_right),
           onTap:()=>details(r),
         )),

@@ -13,7 +13,7 @@ void main(){
     Future<Map<String,dynamic>> call(int id,String action) async{
       actions.add('$id:$action');
       return {'send_enabled':false,'draft_rows':[
-        {'company_id':1,'send_enabled':false,'invoice_number':'LOCAL-ONE','buyer_name':'Synthetic Buyer','source_state':'version_matches','total_fils':10500,'id':'draft-one'},
+        {'company_id':1,'send_enabled':false,'invoice_number':'LOCAL-ONE','buyer_name':'Synthetic Buyer','source_state':'version_matches','total_fils':10500,'id':'draft-one','stage':'progress','requirements':['due_date_review']},
         {'company_id':2,'send_enabled':false,'invoice_number':'LOCAL-TWO','source_state':'credited','total_fils':10500,'id':'draft-two'},
         {'company_id':1,'send_enabled':true,'invoice_number':'UNSAFE-ROW'},
       ]};
@@ -26,6 +26,9 @@ void main(){
     await tester.tap(find.textContaining('LOCAL-ONE'));await tester.pumpAndSettle();
     expect(find.textContaining('draft-one'),findsNothing);
     expect(find.text('Invoice: LOCAL-ONE'),findsOneWidget);
+    expect(find.text('Progress payment'),findsOneWidget);
+    expect(find.text('Check the payment due date.'),findsOneWidget);
+    expect(find.textContaining('due_date_review'),findsNothing);
     expect(find.text('Saved invoice matches the draft. Business, tax and billing checks are still required.'),findsOneWidget);
     expect(find.text('Submit'),findsNothing);
     await tester.tap(find.text('Close'));await tester.pumpAndSettle();

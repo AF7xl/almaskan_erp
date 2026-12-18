@@ -185,7 +185,7 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
     final credit=row['document_kind']=='credit_note';
     final hasCredit=documents?.any((item)=>item['parent_sandbox_id']==row['id'])==true;
     final canPrepareCredit=!credit&&!hasCredit&&status=='accepted'&&row['scenario']=='delivery'&&row['tracking_state']=='verified'&&row['xml_status']=='matched'&&row['amount_status']=='total_matched'&&const ['forwarded','delivered_confirmed'].contains(row['delivery_status']);
-    final strictValidation=row['validation_contract_version']==2&&row['revision'] is int&&row['scenario']!='directory_unavailable';
+    final strictValidation=row['validation_current']==true&&row['validation_contract_version']==2&&row['revision'] is int&&row['scenario']!='directory_unavailable';
     final summary = practiceSummary(row, currentValidation:strictValidation);
     final accepted = status == 'accepted';
     final canCompare = accepted && !credit && row['scenario']=='delivery' &&

@@ -71,7 +71,10 @@ test("live key, revoked permission, changed source and expired validation fail c
   const h=harness();h.setKey("pk_live_wrong");assert.equal((await h.run("prepare",prepare)).operation_status,"setup_required");assert.equal(h.calls.length,0);
   h.setKey("pk_test_demo");h.setAllowed(false);assert.equal((await h.run("prepare",prepare)).operation_status,"access_denied");
   h.setAllowed(true);await h.run("prepare",prepare);await h.run("validate",ref);
-  h.advance(16*60000);assert.equal((await h.run("submit",send(h))).operation_status,"validation_expired");
+  assert.equal((await h.run("list")).documents[0].validation_current,true);
+  h.advance(16*60000);
+  assert.equal((await h.run("list")).documents[0].validation_current,false);
+  assert.equal((await h.run("submit",send(h))).operation_status,"validation_expired");
   await h.run("validate",ref);h.src.version=2;assert.equal((await h.run("submit",send(h))).operation_status,"source_changed");
   assert.equal(h.calls.filter(x=>x[0].endsWith("/invoices")).length,0);
 });
@@ -264,6 +267,7 @@ test("conflicts, provider errors and outages are specific, sanitized, and never 
 
 test("replacement adapter uses a separate store and the same confirmation and tracking rules",async()=>{
   const events=[], records=[];
+  let override={};
   const adapter={
     environment:"sandbox",id:"demo",table:"erp_demo_sandbox_documents",configured:true,
     authorized:r=>r.grant_id==="demo-grant",
@@ -275,7 +279,7 @@ test("replacement adapter uses a separate store and the same confirmation and tr
     bind:()=>({
       validate:async()=>({valid:true,outcome:"validated",errors:[],warnings:[],observedRoute:"delivery"}),
       submit:async()=>{events.push("send");return {status:"queued",document_id:"demo-ref"};},
-      track:async()=>{events.push("lookup");return {tracking:{reason:null,delivery_status:"forwarded"},amounts:{status:"total_matched",observed_total_fils:315000},tax:"simulated_reported"};},
+      track:async()=>{events.push("lookup");return {tracking:{reason:null,delivery_status:"forwarded"},amounts:{status:"total_matched",observed_total_fils:315000},tax:"simulated_reported",...override};},
     })
   };
   const workflow=createCustomerSandboxWorkflow({provider:adapter,allowed:async()=>true,
@@ -298,6 +302,18 @@ test("replacement adapter uses a separate store and the same confirmation and tr
   await run("submit",confirmed);
   assert.equal((await run("track",ref)).document.delivery_status,"forwarded");
   assert.deepEqual(events,["send","lookup"]);
+  for(const [reason,change] of [
+    ["amount_conflict",{amounts:{status:"total_matched",observed_total_fils:315001}}],
+    ["invalid_response",{tax:undefined}],
+    ["missing_delivery",{tracking:{reason:null,delivery_status:"unknown"}}],
+  ]){
+    override=change;
+    const result=await run("track",ref);
+    assert.equal(result.document.tracking_state,"unavailable");
+    assert.equal(result.document.tracking_reason,reason);
+    assert.equal(result.document.status,"accepted");
+  }
+  assert.equal(events.filter(e=>e==="send").length,1);
   assert.throws(()=>createCustomerSandboxWorkflow({provider:{...adapter,environment:"live"}}));
   assert.throws(()=>createCustomerSandboxWorkflow({provider:{...adapter,table:"erp_wafeq_sandbox_documents"}}));
   assert.equal((await run("list",{provider_id:"wafeq"})).operation_status,"invalid_request");

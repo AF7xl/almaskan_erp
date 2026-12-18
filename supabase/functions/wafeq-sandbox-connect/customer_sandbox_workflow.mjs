@@ -4,6 +4,8 @@ const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const eq=v=>"eq."+v;
 const day=ms=>new Date(ms+14400000).toISOString().slice(0,10);
 const activeStates=["draft","invalid","validated"];
+const deliveryStates=new Set(["queued","sending","retrying","sent","received_by_ap","forwarded","delivered_confirmed","rejected","failed","attention_required","not_applicable"]);
+const taxStates=new Set(["not_reported","simulated_reported","simulated_reporting","simulated_rejected","simulated_unresolved","simulated_withdrawn","unexpected","unavailable"]);
 const fields=["id","company_id","source_invoice_id","source_version","source_invoice_number","source_kind","invoice_number","scenario","document_kind","parent_sandbox_id","revision","net_fils","vat_fils","total_fils","status","validation_errors","validation_warnings","validated_at","validation_contract_version","validation_route","document_id","submission_status","delivery_status","provider_document_status","amount_status","observed_total_fils","tracking_state","tracking_reason","tracking_checked_at","tax_observation","xml_status","xml_checked_at","xml_result","created_at","updated_at"];
 const visible=s=>Object.fromEntries(fields.map(k=>[k,s[k]??null]));
 
@@ -14,6 +16,7 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
       !/^[a-z0-9_]+$/.test(provider.id)||provider.table!=="erp_"+provider.id+"_sandbox_documents"){
     throw Error("Invalid sandbox provider store");
   }
+  const validReceipt=r=>r&&provider.validReference(r.document_id)&&["queued","delivered","reporting_only","failed"].includes(r.status);
   const {table:TABLE,buildSandboxCopy,buildStandalonePractice,buildSandboxCredit,sandboxRoute}=provider;
   return async (user,company,action,data)=>{
     if(["provider","provider_id","environment","endpoint","table"].some(k=>Object.hasOwn(data,k)))return {environment:"sandbox",send_enabled:false,operation_status:"invalid_request"};
@@ -31,6 +34,7 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
       const rows=await rest(TABLE,{company_id:eq(company),order:"created_at.desc,id.desc",limit:"101"});
       if(!await allowed(user,company))return response("access_denied");
       return response("listed",{documents:rows.filter(s=>s.company_id===company).slice(0,100).map(s=>({...visible(s),
+        validation_current:s.status==="validated"&&s.validation_contract_version===2&&s.validation_route===s.scenario&&validationFresh(s,clock()),
         connection_matches:connectionOK(row)&&s.connection_attempt_id===row.attempt_id&&s.grant_id===row.grant_id&&s.taxpayer_id===row.taxpayer_id})),truncated:rows.length>100,
         connection_ready:connectionOK(row)&&provider.configured===true});
     }
@@ -110,6 +114,11 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
       catch{return output("validation_unavailable",saved);}
       if(!await stillAllowed())return response("permission_required");
       if(!await sourceMatches())return output("source_changed",saved);
+      if(typeof check?.valid!=="boolean"||!Array.isArray(check.errors)||!Array.isArray(check.warnings)||
+          check.valid!==(check.outcome==="validated")||
+          (check.valid&&(check.errors.length||check.warnings.length||check.observedRoute!==route.route||route.route==="directory_unavailable"))){
+        return output("validation_unavailable",saved);
+      }
       // A failed revalidation cannot leave an earlier successful validation usable.
       const changed=await change(saved,{status:check.valid?"validated":"invalid",validated_at:check.valid?now():null,validation_contract_version:check.valid?2:0,validation_route:check.observedRoute,validation_errors:check.errors,validation_warnings:check.warnings});
       return changed?output(check.outcome,changed):response("refresh_required");
@@ -128,7 +137,7 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
       try{
         if(!validationFresh(saved,clock())||!await sourceMatches()||!await stillAllowed())return uncertain();
         const receipt=await service.submit(saved);
-        if(!receipt||!provider.validReference(receipt.document_id))return uncertain();
+        if(!validReceipt(receipt))return uncertain();
         const changed=await change(saved,{status:"accepted",document_id:receipt.document_id,submission_status:receipt.status});
         const expected=route.route==="reporting_only"?receipt.status==="reporting_only":["queued","delivered"].includes(receipt.status);
         return changed?output(expected?"accepted":"submission_needs_review",changed):response("submission_unconfirmed");
@@ -137,7 +146,7 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
     if(action==="sandbox_invoice_recover"){
       if(!["submitting","uncertain"].includes(saved.status)||saved.document_id)return output("not_eligible",saved);
       const receipt=await service.recover(saved);
-      if(!receipt||!provider.validReference(receipt.document_id))return output("receipt_unconfirmed",saved);
+      if(!validReceipt(receipt))return output("receipt_unconfirmed",saved);
       if(!await stillAllowed())return response("permission_required");
       const changed=await change(saved,{status:"accepted",document_id:receipt.document_id,submission_status:receipt.status});
       return changed?output("receipt_recovered",changed):response("refresh_required");
@@ -149,9 +158,15 @@ export function createCustomerSandboxWorkflow({rest,loadSource,allowed,getConnec
         const changed=await change(saved,{tracking_state:"unavailable",tracking_reason:reason,tracking_checked_at:now()});
         return changed?output("tracking_unavailable",changed):response("refresh_required");
       };
-      const result=await service.track(saved);
+      let result;
+      try{result=await service.track(saved);}catch{return unavailable("network");}
+      if(!result)return unavailable("invalid_response");
       if(result.failure)return unavailable(result.failure);
       const {amounts,tracking,tax}=result;
+      if(!amounts||!tracking||!taxStates.has(tax))return unavailable("invalid_response");
+      if(amounts.status==="total_matched"&&(!Number.isSafeInteger(amounts.observed_total_fils)||
+          amounts.observed_total_fils!==saved.total_fils))return unavailable("amount_conflict");
+      if(tracking.reason===null&&!deliveryStates.has(tracking.delivery_status))return unavailable("missing_delivery");
       const routeConflict=tracking.reason===null&&((route.route==="reporting_only")!==(tracking.delivery_status==="not_applicable"));
       const review=amounts.status==="mismatch"?"amount_mismatch":
         ["unexpected","simulated_rejected","simulated_withdrawn","simulated_unresolved"].includes(tax)?"report_problem":

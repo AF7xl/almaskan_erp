@@ -23,6 +23,29 @@ Future<void> openLiveOutgoing(WidgetTester tester) async {
   await openTab(tester,'einvoice-outgoing-tab');
 }
 void main(){
+  testWidgets('customer starts with a short practice workflow on a phone', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:EInvoicingWorkspace(companyId:1,
+        loader:(_)async=>throw StateError('No accounting access on startup'),
+        sandboxDocumentCall:(company,action,fields)async{
+          expect(company,1);
+          expect(action,'sandbox_invoice_list');
+          return {'environment':'sandbox','send_enabled':false,'connection_ready':false,
+            'operation_status':'listed','documents':[]};
+        },
+      ),
+    ))));
+    await tester.pumpAndSettle();
+    for(final label in ['Practice','Status','Connection','Set up connection']){
+      expect(find.text(label),findsOneWidget);
+    }
+    for(final label in ['Advanced tests','Test overview','API','XML','OAuth']){
+      expect(find.textContaining(label),findsNothing);
+    }
+    expect(tester.takeException(),isNull);
+  });
   test('basic checks pass without granting transmission readiness',(){
     final r=EInvoiceReadiness(example());
     expect(r.gaps,isEmpty);

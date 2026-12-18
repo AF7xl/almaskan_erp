@@ -79,7 +79,7 @@ void main(){
           expect(fields,{'invoice_id':'invoice-one','confirmed':true});
           saved={'id':'test-document','company_id':1,'source_invoice_number':'INV-001','invoice_number':'SBX-001','total_fils':105000,'status':'draft','connection_matches':true};
         }else if(action=='sandbox_invoice_validate'){
-          expect(fields,{'sandbox_id':'test-document'});saved={...saved!,'status':'validated','validation_contract_version':2,'revision':2,'scenario':'delivery'};
+          expect(fields,{'sandbox_id':'test-document'});saved={...saved!,'status':'validated','validation_current':true,'validation_contract_version':2,'revision':2,'scenario':'delivery'};
         }else if(action=='sandbox_invoice_submit'){
           expect(fields,{'sandbox_id':'test-document','confirmed':true,'validation_revision':2});saved={...saved!,'status':'accepted','document_id':'inv_test','submission_status':'queued'};
         }else if(action=='sandbox_invoice_track'){
