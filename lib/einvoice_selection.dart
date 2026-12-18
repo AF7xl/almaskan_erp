@@ -66,43 +66,85 @@ String _amount(Object? value){
   return amount==null?'Unavailable':'AED ${docMoney(amount)}';
 }
 
-/// A shared, read-only review for a selection and the invoice register.
-/// Never mark a local check as provider validation or authorization to send.
-Future<void> showEInvoicePreparation(BuildContext context,List<EInvoiceReadiness> rows) async{
+/// Shared by the invoice card and the outgoing register. This is draft-only.
+Future<void> showEInvoicePreparation(BuildContext context,List<EInvoiceReadiness> rows,
+    {EInvoicePreviewCall preview=loadEInvoicePreview}) async {
   if(rows.isEmpty||!context.mounted)return;
   await showDialog<void>(context:context,builder:(context)=>AlertDialog(
-    title:Text(rows.length==1?'Review e-invoice':'Review ${rows.length} selected invoices'),
-    content:SizedBox(width:600,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:const Color(0xFFFFF5DD),borderRadius:BorderRadius.circular(8)),
-        child:const Text('This review does not send the invoice. You will confirm before sending.',style:TextStyle(color:Color(0xFF805000),fontWeight:FontWeight.w700))),
-      const SizedBox(height:16),
-      for(final row in rows)...[
-        Text(row.number,style:Theme.of(context).textTheme.titleMedium),
-        Text(row.buyerName),
-        const SizedBox(height:8),
-        Wrap(spacing:16,runSpacing:8,children:[
-          Text('Taxable: ${_amount(row.invoice['net_fils'])}'),
-          Text('VAT: ${_amount(row.invoice['vat_fils'])}'),
-          Text('Total: ${_amount(row.invoice['total_fils'])}',style:const TextStyle(fontWeight:FontWeight.bold)),
-        ]),
-        const SizedBox(height:8),
-        Text(eInvoiceSelectionBlock(row)??'Basic checks passed — scope review required',style:TextStyle(fontWeight:FontWeight.bold,color:eInvoiceSelectionBlock(row)==null?const Color(0xFF3455A4):const Color(0xFF996000))),
-        for(final gap in row.gaps)Text('• $gap'),
-        const SizedBox(height:8),
-        if(!row.taxInvoice)...[
-          const Text('Before sending',style:TextStyle(fontWeight:FontWeight.bold)),
-          for(final review in row.reviews)Text('• $review'),
+    insetPadding:const EdgeInsets.symmetric(horizontal:16,vertical:24),
+    title:Text(rows.length==1?'Prepare e-invoice':'Prepare ${rows.length} e-invoices'),
+    content:SizedBox(width:520,child:SingleChildScrollView(child:Column(
+      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const Text('You can save a draft here. Nothing will be sent.'),
+        for(final row in rows)...[
+          const Divider(height:24),
+          _invoiceReview(context,row,preview),
         ],
-        if(eInvoiceSelectionBlock(row)==null&&row.invoice['company_id'] is int&&EInvoiceReadiness.field(row.invoice,'id').isNotEmpty)...[
-          const SizedBox(height:12),
-          EInvoiceConversionPanel(key:ValueKey(EInvoiceReadiness.field(row.invoice,'id')),companyId:row.invoice['company_id'] as int,invoiceId:EInvoiceReadiness.field(row.invoice,'id'),simple:true,draftCall:loadReviewedEInvoiceDraft),
-        ],
-        const Divider(height:28),
       ],
-      const Text('Check the buyer, seller and VAT details before sending.'),
-    ]))),
-    actions:[FilledButton(onPressed:()=>Navigator.pop(context),child:const Text('Done'))],
+    ))),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
   ));
+}
+
+Widget _invoiceReview(BuildContext context,EInvoiceReadiness row,EInvoicePreviewCall preview){
+  final sellerNumber=EInvoiceReadiness.field(row.seller,'trn');
+  final buyerNumber=EInvoiceReadiness.field(row.buyer,'trn');
+  final sameNumber=sellerNumber.isNotEmpty&&sellerNumber==buyerNumber;
+  final block=eInvoiceSelectionBlock(row);
+  final company=row.invoice['company_id'];
+  final id=EInvoiceReadiness.field(row.invoice,'id');
+  final eligible=block==null&&company is int&&company>0;
+  final summary=Theme.of(context).textTheme.titleMedium;
+  return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Wrap(alignment:WrapAlignment.spaceBetween,spacing:12,runSpacing:4,children:[
+      Text(row.number,style:summary),
+      Text('Total: ${_amount(row.invoice['total_fils'])}',style:summary?.copyWith(fontWeight:FontWeight.bold)),
+    ]),
+    Text(row.buyerName),
+    Wrap(spacing:14,runSpacing:4,children:[
+      Text('Before VAT  ${_amount(row.invoice['net_fils'])}'),
+      Text('VAT  ${_amount(row.invoice['vat_fils'])}'),
+    ]),
+    const SizedBox(height:12),
+    if(sameNumber&&row.taxInvoice)
+      const EInvoiceReviewNotice(
+        title:'The seller and customer have the same TRN',
+        message:'Compare both tax registration numbers with the original documents. If the numbers are correct, ask your accountant to review this invoice.',
+      ),
+    if(!eligible)...[
+      if(row.gaps.isEmpty||block!='Missing / invalid data')
+        Text(switch(block){
+          'Invoice scope review'=>'Only eligible tax invoices can be prepared here.',
+          'Cancelled / credited'=>'This invoice has already been cancelled or credited.',
+          'Removed from register'=>'This invoice was removed.',
+          'Not issued'=>'Issue the invoice first.',
+          _=>'Reopen this invoice from the company register.',
+        }),
+      for(final gap in row.gaps)Text('• $gap'),
+    ],
+    ExpansionTile(
+      tilePadding:EdgeInsets.zero,
+      title:const Text('View business details'),
+      expandedCrossAxisAlignment:CrossAxisAlignment.stretch,
+      childrenPadding:const EdgeInsets.only(bottom:12),
+      children:[
+        for(final party in [
+          ('Seller',row.seller,'legal_name',sellerNumber),
+          ('Customer',row.buyer,'name',buyerNumber),
+        ])...[
+          Text('${party.$1} · ${EInvoiceReadiness.field(party.$2,party.$3)}',style:const TextStyle(fontWeight:FontWeight.bold)),
+          Text(party.$4.isEmpty?'TRN missing':'TRN  ${party.$4}'),
+          Text(EInvoiceReadiness.field(party.$2,'address')),
+          const SizedBox(height:6),
+        ],
+        const Text('These details come from the issued invoice. Editing a profile leaves the original invoice unchanged.'),
+      ],
+    ),
+    if(eligible&&!sameNumber)
+      EInvoiceConversionPanel(key:ValueKey((company,id)),companyId:company,invoiceId:id,
+        simple:true,call:preview,draftCall:loadReviewedEInvoiceDraft,
+        expectedInvoice:row.invoice),
+  ]);
 }
 
 /// Direct entry from the saved invoice card. Refresh the selected document

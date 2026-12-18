@@ -26,12 +26,13 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.textContaining('We could not prepare this invoice.'),findsOneWidget);
     expect(find.textContaining('secret backend response'),findsNothing);
-    await tester.tap(find.text('Recheck saved invoice'));
+    await tester.tap(find.text('Check again'));
     await tester.pumpAndSettle();
     expect(calls,2);
-    expect(find.text('Financial conversion passed — local preview'),findsOneWidget);
-    expect(find.text('Recheck saved invoice'),findsOneWidget);
-    expect(find.textContaining('Sending disabled'),findsOneWidget);
+    expect(find.text('Invoice check incomplete'),findsOneWidget);
+    expect(find.text('Save draft'),findsNothing);
+    expect(find.text('Check again'),findsOneWidget);
+    expect(find.textContaining('Sending disabled'),findsNothing);
   });
   test('payment terms use the saved invoice calendar date across month and year boundaries',(){
     expect(eInvoiceDueDate('2026-12-12',0),'2026-12-12');
@@ -150,13 +151,16 @@ void main(){
     await tester.ensureVisible(term);await tester.tap(term);await tester.pumpAndSettle();
     final confirmation=find.byKey(const ValueKey('single-review-confirmation'));
     await tester.ensureVisible(confirmation);await tester.tap(confirmation);await tester.pumpAndSettle();
-    final button=find.text('Confirm & prepare e-invoice');
+    final button=find.text('Save draft');
     await tester.ensureVisible(button);await tester.tap(button);await tester.pumpAndSettle();
     expect(actions,['preview','save']);
-    expect(find.text('Invoice review saved. Open the Live Draft Register for separate submission checks.'),findsOneWidget);
-    expect(find.text('Invoice checks passed. Approval for live sending is still required.'),findsOneWidget);
+    expect(find.text('Draft saved'),findsOneWidget);
+    expect(find.text('Open Live → Draft Register to review it before sending.'),findsOneWidget);
     expect(find.text('View structured invoice data'),findsNothing);
-    expect(find.textContaining('Sending disabled'),findsOneWidget);
+    expect(find.textContaining('Sending disabled'),findsNothing);
+    expect(find.text('Save draft'),findsNothing);
+    expect(find.textContaining('Financial conversion'),findsNothing);
+    expect(find.textContaining('production taxpayer'),findsNothing);
     final other=find.byKey(const ValueKey('payment-term-7'));
     await tester.ensureVisible(other);await tester.tap(other);await tester.pumpAndSettle();
     expect(tester.widget<CheckboxListTile>(confirmation).value,false);

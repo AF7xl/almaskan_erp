@@ -23,6 +23,43 @@ Future<void> openLiveOutgoing(WidgetTester tester) async {
   await openTab(tester,'einvoice-outgoing-tab');
 }
 void main(){
+  testWidgets('separate business checks use plain actions, hide payment controls and never save', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final row=example();
+    row['customer_snapshot']={...row['customer_snapshot'] as Map,'trn':'199000000200003'};
+    var previews=0;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(context)=>
+      TextButton(onPressed:()=>showEInvoicePreparation(context,[EInvoiceReadiness(row)],preview:(company,id)async{
+        previews++;
+        return {
+          'status':'prepared_locally','send_enabled':false,'guide_version':1,'history_mode':'linked',
+          'invoice_number':'TEST-01','net_fils':10000,'vat_fils':500,'total_fils':10500,
+          'seller_details':{'name':'Synthetic Seller','trn':'123456789012345'},
+          'buyer_details':{'name':'Synthetic Buyer','trn':'199000000200003','address':'Test address'},
+          'blockers':['seller_tin_review','buyer_structured_address','production_identity_review'],
+        };
+      }),child:const Text('Open review')),
+    ))));
+    await tester.tap(find.text('Open review'));
+    await tester.pumpAndSettle();
+    expect(previews,1);
+    expect(find.text('Check these details first'),findsOneWidget);
+    expect(find.textContaining('company settings'),findsOneWidget);
+    expect(find.textContaining('customer profile'),findsOneWidget);
+    expect(find.text('Billing stage'),findsNothing);
+    expect(find.text('Save draft'),findsNothing);
+    expect(find.textContaining('TIN'),findsNothing);
+    expect(find.textContaining('structured address'),findsNothing);
+    expect(find.textContaining('Sending disabled'),findsNothing);
+    await tester.ensureVisible(find.text('Check again'));
+    await tester.tap(find.text('Check again'));
+    await tester.pumpAndSettle();
+    expect(previews,2);
+    expect(tester.takeException(),isNull);
+  });
+
+
   testWidgets('customer starts with a short practice workflow on a phone', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390,844));
     addTearDown(()=>tester.binding.setSurfaceSize(null));
@@ -412,11 +449,20 @@ void main(){
     await tester.ensureVisible(find.text('Review selected invoices'));
     await tester.tap(find.text('Review selected invoices'));
     await tester.pumpAndSettle();
-    expect(find.text('Review e-invoice'),findsOneWidget);
-    expect(find.textContaining('This review does not send the invoice.'),findsOneWidget);
+    expect(find.text('Prepare e-invoice'),findsOneWidget);
+    expect(find.text('The seller and customer have the same TRN'),findsOneWidget);
+    expect(find.text('Save draft'),findsNothing);
+    expect(find.text('Billing stage'),findsNothing);
+    expect(find.textContaining('123456789012345'),findsNothing);
+    await tester.ensureVisible(find.text('View business details'));
+    await tester.tap(find.text('View business details'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('123456789012345'),findsNWidgets(2));
+    expect(find.textContaining('Current structured address'),findsNothing);
+    expect(find.textContaining('Nothing will be sent.'),findsOneWidget);
     expect(find.text('Total: AED 105.00'),findsOneWidget);
     expect(actions,isEmpty);
-    await tester.tap(find.text('Done'));
+    await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Refresh checks'));
     await tester.tap(find.text('Refresh checks'));
