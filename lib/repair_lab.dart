@@ -5,7 +5,8 @@ import 'incident_monitor.dart';
 /// SPECIFICATION: a list can be empty; the user should see 'No practice items'.
 /// This standalone exercise intentionally contains a real empty-list defect.
 /// Do not import this file from the ERP or deploy this lab.
-String firstPracticeItem(List<String> items) => items.first;
+String firstPracticeItem(List<String> items) =>
+    items.isEmpty ? 'No practice items' : items.first;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
