@@ -1,5 +1,6 @@
 import unittest
-from m24_configure_seer import configure, DESIRED, PROJECT_ID
+from unittest.mock import patch, MagicMock
+from m24_configure_seer import configure, DESIRED, PROJECT_ID, request, NoRedirect
 
 
 def project(**settings):
@@ -7,6 +8,19 @@ def project(**settings):
 
 
 class SeerSetup(unittest.TestCase):
+    def test_direct_regional_endpoint_and_no_redirect(self):
+        with patch("m24_configure_seer.urllib.request.build_opener") as build:
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = '{"ok": true}'
+            build.return_value.open.return_value = response
+            self.assertEqual(request("synthetic-token", "GET"), {"ok": True})
+            req = build.return_value.open.call_args.args[0]
+            self.assertEqual(req.full_url, "https://de.sentry.io/api/0/projects/infitbooks/infitbooks/")
+            self.assertEqual(req.get_method(), "GET")
+            handler = build.call_args.args[0]
+            self.assertIsInstance(handler, NoRedirect)
+            self.assertIsNone(handler.redirect_request(req, None, 302, "", {}, "https://example.invalid/"))
+
     def test_default_read_only(self):
         calls = []
         def call(method, payload=None):
