@@ -1,8 +1,18 @@
 # InfitBooks v1 — release handover
 
 Do not merge the isolated Seer repair exercise into the ERP development or
-release branch. AI-generated patches and automatic deploys are not release
-requirements. Keep Sentry detection and guarded recovery enabled where approved.
+release branch. Automated maintenance is a v1 release requirement: detection,
+safe recovery, automated diagnosis and a verified proposed-code-fix workflow.
+Follow the risk-based maintenance policy below; production rollout is not
+enabled until it has been tested and approved. Keep Sentry monitoring enabled
+where approved.
+
+## Maintenance acceptance before production
+
+Verify automatic alert routing and Seer investigation, an actual proposed fix
+on the isolated lab branch with unchanged regression tests, backend monitoring,
+synthetic health probes, invariant checks for financial results, and staging
+deployment/rollback. No unrestricted autonomous source changes or deployment.
 
 ## Engineering evidence
 

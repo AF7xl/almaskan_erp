@@ -46,3 +46,30 @@ The separate operator console now has a maintenance page showing fixed-format op
 - Production recovery/rollback drills, backup restore, founder enrollment,
   real Stripe webhook acceptance and live e-invoice/security gates remain.
   No new services purchased. No autonomous production patching.
+
+
+## Founder-approved maintenance policy
+
+Routine, low-risk issues (cosmetic presentation, non-business UI behavior,
+or isolated non-financial technical defects) may be investigated, patched on a
+dedicated branch, and tested without asking the founder for each action.
+The repair must reproduce the issue, add or preserve regression checks, run
+the full relevant CI suite, and be reviewable. Staging updates may be automated
+once isolated staging and its rollback are verified.
+
+A small diff is not automatically low risk. Changes to calculations, VAT,
+e-invoicing, accounting records, payments, subscriptions, authorization, tenant
+isolation, migrations, storage access, security, credentials, dependencies,
+deployment infrastructure, or any ambiguous scope require qualified technical
+review and the founder's explicit approval before production. An uncertain
+incident is escalated, not silently retried or classified as routine.
+
+The initial production release and major production updates require explicit
+founder approval. Until the controlled deployment/rollback workflow is
+accepted, all production updates remain approval-gated. A future narrowly
+defined low-risk release lane may be enabled only after explicit policy and
+rollback acceptance. It must never bypass CI or review requirements. Keep an
+incident and release audit history. Do not enable auto-merge or write to the
+live database from Sentry. Existing AI-assisted fixes and hosted deployment
+are not yet verified; this document defines the required operating policy,
+not a deployed automatic repair service.
