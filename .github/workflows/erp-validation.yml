@@ -63,6 +63,19 @@ jobs:
           command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
           ERP_PDF_DESIGN_FIXTURES="$RUNNER_TEMP/erp-pdf-design" flutter test test/document_design_test.dart
           python3 scripts/check_document_design_pdfs.py "$RUNNER_TEMP/erp-pdf-design"
+      - name: Build and verify fictional staging release (no deployment)
+        env:
+          INFIT_APPROVED_COMMIT: ${{ github.sha }}
+          INFIT_STAGING_REF: ssssssssssssssssssss
+          INFIT_PRODUCTION_REF: pppppppppppppppppppp
+          INFIT_STAGING_PUBLIC_KEY: sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxx
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/infitbooks-staging-contract" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/infitbooks-staging-contract"
+          python3 scripts/m25_build_staging.py
+          python3 scripts/m25_verify_web_release.py build/web staging "$GITHUB_SHA"
+          echo "Fictional staging package verified. Do not deploy or publish this bundle."
       - name: Build web
         run: flutter build web --release
       - name: Compile separate operator web console
