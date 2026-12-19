@@ -1,3 +1,4 @@
+import 'incident_monitor.dart';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'dart:math';
@@ -78,7 +79,9 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
       if(!mounted)return;
       await loadSelection(kind);
       if(mounted)setState(()=>storageReady=true);
-    }catch(_){if(mounted)setState(()=>error='Could not load your designs. Refresh before saving.');}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.designLoad, failure, stack);
+      if(mounted)setState(()=>error='Could not load your designs. Refresh before saving.');}
     finally{if(mounted)setState(()=>loading=false);}
   }
   Future<void> loadSelection(String key) async{
@@ -93,7 +96,9 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
       await loadSelection(key);
       if(mounted)setState(()=>storageReady=letterheadReady);
     }
-    catch(_){if(mounted)setState(()=>error='Could not load saved letterhead. Refresh before editing or saving.');}
+    catch(failure, stack){
+      reportFailure(ErpOperation.designLoad, failure, stack);
+      if(mounted)setState(()=>error='Could not load saved letterhead. Refresh before editing or saving.');}
     finally{if(mounted)setState(()=>loading=false);}
   }
   String newLetterheadPath(){
@@ -130,13 +135,17 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
       final codec=await ui.instantiateImageCodec(bytes);
       try{final frame=await codec.getNextFrame();frame.image.dispose();}finally{codec.dispose();}
       if(mounted)setState((){letterhead=bytes;letterheadPath=null;});
-    }catch(_){if(mounted)setState(()=>error='Unable to open header image.');}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.designLoad, failure, stack);
+      if(mounted)setState(()=>error='Unable to open header image.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> previewPdf() async{
     setState((){busy=true;error=null;});
     try{final bytes=await render();if(!isPdfBytes(bytes))throw StateError('PDF invalid');if(mounted)await showPdfExport(context,'PREVIEW-$kind-${design.preset.name}.pdf',bytes);}
-    catch(_){if(mounted)setState(()=>error='Preview could not be rendered. Try the classic design.');}
+    catch(failure, stack){
+      reportFailure(ErpOperation.designPreview, failure, stack);
+      if(mounted)setState(()=>error='Preview could not be rendered. Try the classic design.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> save() async{
@@ -159,7 +168,9 @@ class _DocumentDesignerPanelState extends State<DocumentDesignerPanel>{
       if(!mounted)return;
       setState(()=>saved[kind]=result);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Design saved. Existing documents are unchanged.')));
-    }catch(_){if(mounted)setState(()=>error='Save not confirmed. Refresh before retrying; another user may have changed this design.');}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.designSave, failure, stack);
+      if(mounted)setState(()=>error='Save not confirmed. Refresh before retrying; another user may have changed this design.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   @override

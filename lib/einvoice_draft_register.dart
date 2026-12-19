@@ -1,19 +1,20 @@
+import 'einvoice_outcome.dart';
+import 'einvoice_provider.dart';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'wafeq_sandbox_connection.dart';
 import 'commercial_document_format.dart';
 import 'einvoice_production_panel.dart';
 
 typedef LocalDraftRecheck=Future<Map<String,dynamic>> Function(int companyId,String draftId);
 Future<Map<String,dynamic>> recheckLocalDraft(int companyId,String draftId) async {
-  final r=await Supabase.instance.client.functions.invoke('wafeq-sandbox-connect',body:{'company_id':companyId,'action':'recheck_local_draft','draft_id':draftId});
+  final r=await invoiceProvider.request(InvoiceMode.sandbox,companyId,'recheck_local_draft',{'draft_id':draftId});
   if(r.status!=200||r.data is! Map)throw StateError('Local recheck failed');
   return Map<String,dynamic>.from(r.data as Map);
 }
 
 typedef LiveDraftCheck=Future<Map<String,dynamic>> Function(int companyId,String draftId);
 Future<Map<String,dynamic>> checkLiveDraft(int companyId,String draftId) async {
-  final r=await Supabase.instance.client.functions.invoke('wafeq-live-connect',body:{'company_id':companyId,'action':'check_draft','draft_id':draftId});
+  final r=await invoiceProvider.request(InvoiceMode.live,companyId,'check_draft',{'draft_id':draftId});
   if(r.status!=200||r.data is! Map){throw StateError('Live readiness unavailable');}
   return Map<String,dynamic>.from(r.data as Map);
 }
@@ -58,27 +59,38 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
     _=>'Source unavailable — blocked',
   };
   void details(Map row)=>showDialog<void>(context:context,builder:(context)=>AlertDialog(
-    title:const Text('Archived local draft'),
+    title:const Text('Saved draft'),
     content:SizedBox(width:520,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      SelectableText('Draft ID: ${text(row['id'])}'),
       Text('Invoice: ${text(row['invoice_number'])}'),
       Text('Customer: ${text(row['buyer_name'])}'),
-      Text('Prepared (UTC): ${text(row['prepared_at'])}'),
-      Text('Source version: ${text(row['source_version'])}'),
-      Text('Stage: ${text(row['stage'])}'),
-      if(row['local_review_at']!=null)Text('Local review recorded (UTC): ${text(row['local_review_at'])}'),
+      Text('Prepared  ${checkedTime(row['prepared_at'])}'),
+      Text(switch(row['stage']){
+        'advance'=>'Advance payment',
+        'progress'=>'Progress payment',
+        'final'=>'Final payment',
+        _=>'Check the billing stage',
+      }),
+      if(row['local_review_at']!=null)Text('Reviewed  ${checkedTime(row['local_review_at'])}'),
       const Divider(),
       Text('Taxable: ${amount(row['net_fils'])}'),
       Text('VAT: ${amount(row['vat_fils'])}'),
       Text('Total: ${amount(row['total_fils'])}'),
       const Divider(),
       Text(sourceLabel(row['source_state'])),
-      const Text('Outstanding review requirements:',style:TextStyle(fontWeight:FontWeight.bold)),
-      for(final code in (row['requirements'] is List?row['requirements'] as List:const []))Text('• ${text(code).replaceAll('_',' ')}'),
       const SizedBox(height:8),
-      ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('Technical details'),children:[SelectableText('Evidence fingerprint: ${text(row['content_sha256'])}')]),
       const SizedBox(height:8),
-      const Text('Saved review only. Approval and sending are not available.'),
+      if(row['requirements'] is List && (row['requirements'] as List).isNotEmpty)
+        for(final code in (row['requirements'] as List).toSet())
+          Text(switch(code){
+            'production_identity_review'=>'Confirm your company and the buyer’s details.',
+            'due_date_review'=>'Check the payment due date.',
+            'scope_and_tax_review'=>'Confirm whether e-invoicing applies and check the VAT rate.',
+            'prior_credit_einvoice_review'=>'Check earlier credit notes and cancellations.',
+            'prior_einvoice_confirmation'=>'Confirm which earlier invoices were sent electronically.',
+            'contract_history_review'=>'Compare the contract with earlier invoices.',
+            _=>'Review the saved invoice before sending.',
+          }),
+      const Text('Saving this draft does not send the invoice.'),
       if(row['source_state']=='version_matches'&&row['id'] is String)...[
         const SizedBox(height:12),
         _LocalDraftPreflight(companyId:widget.companyId,draftId:row['id'] as String,call:widget.recheck),
@@ -118,7 +130,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
         if(visible.isEmpty)Text(rows.isEmpty?'No saved local drafts.':'No drafts match your search.')
         else for(final r in visible)Card(child:ListTile(
           title:Text('${text(r['invoice_number'])} • ${amount(r['total_fils'])}'),
-          subtitle:Text('${text(r['buyer_name'])}\n${text(r['prepared_at'])} • ${sourceLabel(r['source_state'])}${r['local_review_at']!=null?' • Local review recorded':''}'),
+          subtitle:Text('${text(r['buyer_name'])}\n${checkedTime(r['prepared_at'])} • ${sourceLabel(r['source_state'])}${r['local_review_at']!=null?' • Local review recorded':''}'),
           trailing:const Icon(Icons.chevron_right),
           onTap:()=>details(r),
         )),
@@ -146,7 +158,7 @@ class _LocalDraftPreflightState extends State<_LocalDraftPreflight>{
     String result;
     try{
       final r=await widget.call(widget.companyId,widget.draftId);
-      result=r['send_enabled']!=false?'Unverified response — blocked.':r['status']=='local_evidence_matches'?'Saved invoice matches the draft. Business, tax and billing checks are still required.':'Local recheck blocked: ${r['reason']??'unknown reason'}. Rebuild and review.';
+      result=r['send_enabled']!=false?'Unverified response — blocked.':r['status']=='local_evidence_matches'?'Saved invoice matches the draft. Business, tax and billing checks are still required.':'The saved invoice could not be confirmed. Rebuild and review.';
     }catch(_){result='Local recheck unavailable. Retry before continuing.';}
     if(mounted)setState((){message=result;busy=false;});
   }
@@ -175,7 +187,7 @@ class _LiveDraftReadinessState extends State<_LiveDraftReadiness>{
     String result;
     try{
       final r=await widget.call(widget.companyId,widget.draftId);
-      result=r['send_enabled']!=false?'Unverified response. Sending blocked.':r['status']=='identity_checks_matched'&&r['seller_status']=='matched'&&r['buyer_status']=='reachable'?'Registered seller matches and buyer address is reachable. Tax, prior records and production approval still required.':switch(r['reason']){
+      result=r['send_enabled']!=false?'Unverified response. Sending blocked.':r['status']=='identity_checks_matched'&&r['seller_status']=='matched'&&r['buyer_status']=='reachable'?'Registered seller matches and buyer address is reachable. Check the tax and billing history before sending.':switch(r['reason']){
         'live_setup_required'=>'Connect the company in Live setup first.',
         'local_review_required'=>'Confirm the invoice review first.',
         'local_evidence_changed'=>'Invoice details changed or could not be verified. Review again.',

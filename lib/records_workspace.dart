@@ -1,3 +1,4 @@
+import 'incident_monitor.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -100,7 +101,8 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       for(final rows in lists){rows.sort((a,b)=>(a['name'] as String).toLowerCase().compareTo((b['name'] as String).toLowerCase()));}
       setState((){customers=lists[0];projects=lists[1];contacts=lists[2];loading=false;});
       await loadBalances(run);
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.recordLoad, failure, stack);
       if(mounted&&run==generation)setState((){loading=false;error='We couldn’t load your records. Please try again.';});
     }
   }
@@ -114,7 +116,9 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
         customerFinance={for(final c in reportRows(r,'customers'))c['id'].toString():c};
         financialLoading=false;
       });
-    }catch(_){if(mounted&&run==generation)setState((){financialLoading=false;financialFailed=true;});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportLoad, failure, stack);
+      if(mounted&&run==generation)setState((){financialLoading=false;financialFailed=true;});}
   }
   String customerName(Object? id){
     for(final c in customers){if(c['id']==id)return c['name'] as String;}
@@ -481,7 +485,9 @@ class _RecordEditorState extends State<RecordEditor> {
       type=row['customer_type'] as String;
       business.populate(party);
       setState((){profileLoading=false;profileReady=true;});
-    }catch(_){if(mounted)setState((){profileLoading=false;error='Unable to load customer business details. Retry.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.recordLoad, failure, stack);
+      if(mounted)setState((){profileLoading=false;error='Unable to load customer business details. Retry.';});}
   }
   @override
   void dispose(){for(final c in controllers.values){c.dispose();}business.dispose();super.dispose();}
@@ -505,7 +511,8 @@ class _RecordEditorState extends State<RecordEditor> {
         }
       }
       if(mounted)Navigator.pop(context,true);
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.recordSave, failure, stack);
       if(mounted)setState(()=>error='We couldn’t confirm your changes. Try saving again, or close and refresh to check the record.');
     }finally{if(mounted)setState(()=>busy=false);}
   }

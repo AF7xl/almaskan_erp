@@ -1,3 +1,4 @@
+import 'einvoice_outcome.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -168,7 +169,7 @@ class _EInvoiceCreditWorkspaceState extends State<EInvoiceCreditWorkspace>{
         if(data['truncated']==true)const Text('Latest 50 originals and 50 plans only.'),
         const SizedBox(height:12),
         Text('Original invoices',style:Theme.of(context).textTheme.titleMedium),
-        if(visible.isEmpty)Text(originals.isEmpty?'No verified production invoices are available for credit.':'No original invoices match your search.')
+        if(visible.isEmpty)Text(originals.isEmpty?'No verified live invoices are available for credit.':'No original invoices match your search.')
         else for(final r in visible)Card(child:ListTile(title:Text('${r['invoice_number']??'—'}'),subtitle:Text('${r['buyer_name']??'—'} • Available taxable credit: ${money(r['available_net_fils'])}'),trailing:OutlinedButton(onPressed:r['available_net_fils'] is int&&(r['available_net_fils'] as int)>0?()=>preview(r,planning):null,child:const Text('Preview credit')))),
         const Divider(height:30),
         Text('Credit draft history',style:Theme.of(context).textTheme.titleMedium),
@@ -176,11 +177,11 @@ class _EInvoiceCreditWorkspaceState extends State<EInvoiceCreditWorkspace>{
         else for(final p in plans)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('${p['credit_note_number']??'Credit draft'} • Original ${p['original_invoice_number']??'—'} • ${money(p['total_fils'])}',style:const TextStyle(fontWeight:FontWeight.bold)),
           Text('${p['reason']??'—'}\n${creditStatus(p)}'),
-          if(p['delivery_status']!=null)Text('Buyer: ${p['delivery_status']} • FTA: ${p['reporting_status']??'unconfirmed'}'),
+          if(p['delivery_status']!=null)Text('${deliveryLabel(p['delivery_status'])} · FTA report  ${reportingLabel(p['reporting_status'])}'),
           Wrap(spacing:8,children:[
             if(p['xml_verified']==true&&const ['accepted','posted'].contains(p['status'])&&p['delivery_status']=='delivered_confirmed'&&p['reporting_status']=='reported')...[
               OutlinedButton.icon(onPressed:mutating?null:()=>action(p,'pdf'),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('Tax credit PDF')),
-              OutlinedButton.icon(onPressed:mutating?null:()=>action(p,'xml'),icon:const Icon(Icons.download_outlined),label:const Text('Reported XML')),
+              OutlinedButton.icon(onPressed:mutating?null:()=>action(p,'xml'),icon:const Icon(Icons.download_outlined),label:const Text('Download e-credit note')),
             ],
             if(planning&&p['status']=='planned_locally')TextButton(onPressed:mutating?null:()=>action(p,'abandon'),child:const Text('Abandon draft')),
             if(issuing&&const ['planned_locally','number_reserved','validated'].contains(p['status']))OutlinedButton(onPressed:mutating?null:()=>action(p,'prepare'),child:const Text('Review for submission')),

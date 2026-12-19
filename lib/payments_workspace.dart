@@ -1,3 +1,5 @@
+import 'incident_monitor.dart';
+import 'operation_recovery.dart';
 import 'record_actions.dart';
 import 'dart:math';
 import 'dart:convert';
@@ -72,7 +74,8 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     if(!mounted)return;
     setState((){loading=true;ready=false;});
     try{
-      final data=await Future.wait([for(final t in ['erp_customers','erp_projects','erp_invoice_balances','erp_receipt_balances','erp_receipt_batches','erp_receipt_corrections'])_rows(t,widget.companyId)]);
+      final company=widget.companyId,user=client.auth.currentUser?.id;
+      final data=await recoverRead(()=>Future.wait([for(final t in ['erp_customers','erp_projects','erp_invoice_balances','erp_receipt_balances','erp_receipt_batches','erp_receipt_corrections'])_rows(t,company)]),operation:ErpOperation.paymentLoad,stillActive:()=>mounted&&widget.companyId==company&&client.auth.currentUser?.id==user);
       final removed=await loadRemovedRecords(widget.companyId,'erp_invoices');
       final alloc=<PaymentRow>[];
       for(final b in data[4]){
@@ -92,7 +95,9 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
         receipts.sort((a,b)=>b['received_date'].toString().compareTo(a['received_date'].toString()));
         loading=false;ready=true;
       });
-    }catch(_){if(mounted)setState((){loading=false;failed=true;message='Could not load finance records.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.paymentLoad, failure, stack);
+      if(mounted)setState((){loading=false;failed=true;message='Could not load finance records.';});}
   }
   String name(String? id){
     for(final c in customers){if(c['id']==id)return c['name'] as String;}
@@ -122,7 +127,9 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     try{
       final initial=allocations.where((a)=>a['receipt_id']==receipt['id']&&a['batch_id']==receipt['id']&&a['event_kind']=='allocation').toList();
       await saveReceiptVoucher(context,receipt,initial);
-    }catch(_){if(mounted)setState((){failed=true;message='Could not export voucher.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportExport, failure, stack);
+      if(mounted)setState((){failed=true;message='Could not export voucher.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> correctReceipt(PaymentRow r,String kind) async{
@@ -323,8 +330,12 @@ class _ReceiptEditorState extends State<ReceiptEditor>{
         if(exists==null){await client.from(table).insert(payload).select('id').single();}
       }
       if(mounted)Navigator.pop(context,true);
-    }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
-    catch(_){if(mounted)setState(()=>error='We couldn’t confirm your payment was saved. Try again, or close and refresh to check it.');}
+    }on PostgrestException catch(e, stack){
+      reportFailure(ErpOperation.paymentSave, e, stack);
+      if(mounted)setState(()=>error=e.message);}
+    catch(failure, stack){
+      reportFailure(ErpOperation.paymentSave, failure, stack);
+      if(mounted)setState(()=>error='We couldn’t confirm your payment was saved. Try again, or close and refresh to check it.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget field(TextEditingController c,String label,{bool numeric=false,int maxLines=1,Key? key})=>TextField(key:key,controller:c,enabled:!busy,maxLines:maxLines,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState((){}));
@@ -434,7 +445,9 @@ class _StatementPanelState extends State<StatementPanel>{
       }
       final rows=outstandingStatementRows(balances,widget.projects,customerId:selectedCustomer,projectId:selectedProject);
       if(mounted)setState((){statement=rows;statementDate=_date(_today());});
-    }catch(_){if(mounted)setState(()=>error='Could not generate statement.');}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportLoad, failure, stack);
+      if(mounted)setState(()=>error='Could not generate statement.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> pdf() async{
@@ -448,7 +461,9 @@ class _StatementPanelState extends State<StatementPanel>{
       final paths=await client.rpc('erp_current_document_assets',params:{'p_company':widget.companyId});
       if(!mounted)return;
       await saveStatementPdf(context,{...company,'document_assets':paths},c,p,statementDate!,statement!);
-    }catch(_){if(mounted)setState(()=>error='PDF export failed.');}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportExport, failure, stack);
+      if(mounted)setState(()=>error='PDF export failed.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget ledger(List<StatementRow> rows){

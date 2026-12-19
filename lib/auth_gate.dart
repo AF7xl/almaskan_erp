@@ -282,6 +282,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     return LiveWorkspace(
       key: ValueKey('${client.auth.currentUser?.id}:${companies.map((c) => c['id']).join(',')}'),
       displayName: profile['display_name'] as String,
+      tourUserId: client.auth.currentUser?.id,
       companies: companies,
       subscriptionStatus: subscriptionStatus,
       onSignOut: signOut,

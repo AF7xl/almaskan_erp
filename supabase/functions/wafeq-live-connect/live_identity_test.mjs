@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {validLiveKey,expectedTin,readLiveAuthorization,allowedScopedRpc,boundedProviderJson} from "./live_identity.mjs";
 const attempt={expected_tin:"1990000001",external_id:"almaskan-live-demo"};
 const token={access_token:"wat_live_fixture",external_id:attempt.external_id,tin:attempt.expected_tin,taxpayer_id:"txpay_demo",grant_id:"tgr_demo",scope:"invoices:read taxpayer:read"};
@@ -64,4 +65,20 @@ test("M17 provider JSON parser bounds bytes and cancels oversized streaming bodi
  const stream=new ReadableStream({start(controller){controller.enqueue(new Uint8Array(10));controller.enqueue(new Uint8Array(10));},cancel(){cancelled=true;}});
  await assert.rejects(boundedProviderJson(new Response(stream),16));
  assert.equal(cancelled,true);
+});
+
+test("live setup status cannot act as an invoice authorization",()=>{
+ const source=readFileSync(new URL("./index.ts",import.meta.url),"utf8");
+ const start=source.indexOf('if(d.action==="status"){');
+ const end=source.indexOf('if(!configured)return json({error:"Live setup disabled"}',start);
+ assert.ok(start>0&&end>start);
+ const status=source.slice(start,end);
+ assert.match(status,/let submissionReleaseEnabled=false/);
+ assert.match(status,/outgoingConfigured&&Deno.env.get\("WAFEQ_LIVE_SUBMISSION_ENABLED"\)==="true"/);
+ assert.match(status,/erp_live_submission_release_enabled/);
+ assert.match(status,/release.json\(\)===true/);
+ assert.match(status,/if\(!await requestAccess\(req,user,company\)\)/);
+ assert.match(status,/environment:"live"/);
+ assert.doesNotMatch(status,/prepare_submission|confirm_submission|send_enabled:true|client_secret:\s*|api_key:\s*/);
+ assert.match(source,/Response.json\(\{\.\.\.body,send_enabled:false\}/);
 });

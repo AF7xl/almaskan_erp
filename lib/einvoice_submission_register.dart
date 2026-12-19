@@ -1,3 +1,4 @@
+import 'einvoice_outcome.dart';
 import 'package:flutter/material.dart';
 import 'wafeq_live_setup.dart';
 import 'commercial_document_format.dart';
@@ -7,7 +8,9 @@ String submissionLabel(Map row){
   if(status=='reserved'){return 'Reserved — not sent';}
   if(status=='submitting'||status=='uncertain'){return 'Submission unconfirmed';}
   if(status!='accepted'){return 'Status unavailable';}
-  if(const ['failed','rejected','attention_required'].contains(delivery)||const ['rejected','withdrawn'].contains(reporting)||row['submission_status']=='failed'){return 'Needs attention';}
+  if(const ['failed','rejected','attention_required'].contains(delivery)||const ['rejected','withdrawn','unresolved'].contains(reporting)||row['submission_status']=='failed'){return 'Needs attention';}
+  if(delivery=='forwarded'&&reporting=='reported'){return 'Forwarded and reported';}
+  if(delivery=='forwarded'){return 'Forwarded — reporting pending';}
   if(delivery=='delivered_confirmed'&&reporting=='reported'){return 'Delivered and reported';}
   if(delivery=='not_applicable'&&reporting=='reported'){return 'Reported only';}
   if(delivery=='delivered_confirmed'){return 'Delivered — reporting pending';}
@@ -39,26 +42,25 @@ class _EInvoiceSubmissionRegisterState extends State<EInvoiceSubmissionRegister>
   String text(Object? v)=>v?.toString()??'—';
   String amount(Object? v)=>v is int?'AED ${docMoney(v)}':'—';
   bool attention(Map r)=>const ['Needs attention','Submission unconfirmed','Status unavailable'].contains(submissionLabel(r));
-  bool complete(Map r)=>const ['Delivered and reported','Reported only'].contains(submissionLabel(r));
+  bool complete(Map r)=>const ['Delivered and reported','Forwarded and reported','Reported only'].contains(submissionLabel(r));
   void details(Map r)=>showDialog<void>(context:context,builder:(context)=>AlertDialog(
     title:Text(text(r['invoice_number'])),
     content:SizedBox(width:430,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text(text(r['buyer_name'])),Text(amount(r['total_fils'])),const Divider(),
       Text(submissionLabel(r),style:const TextStyle(fontWeight:FontWeight.bold)),
-      Text('Buyer delivery: ${text(r['delivery_status'])}'),
-      Text('FTA reporting: ${text(r['reporting_status'])}'),
-      Text('Last verified (UTC): ${text(r['observed_at'])}'),
+      Text(deliveryLabel(r['delivery_status'])),
+      Text('FTA report · ${reportingLabel(r['reporting_status'])}'),
+      Text('Last check · ${checkedTime(r['observed_at'])}'),
       if(r['failures'] is int&&(r['failures'] as int)>0)const Text('Latest lookup was unsuccessful. Previous verified status retained.'),
       const Divider(),const Text('Checking status does not resend the invoice.'),
-      ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('Technical details'),children:[SelectableText('Provider document: ${text(r['document_id'])}'),SelectableText('Submission ID: ${text(r['id'])}')]),
     ]))),
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))],
   ));
   @override
   Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Text('Production submission status',style:Theme.of(context).textTheme.titleLarge),
+    Text('Live submission status',style:Theme.of(context).textTheme.titleLarge),
     const SizedBox(height:6),
-    const Text('Track real invoice submissions here. Test invoices and drafts are excluded. Sending is not available yet.'),
+    const Text('Check delivery and tax reporting for your live invoices.'),
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
       SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Invoice or customer',prefixIcon:Icon(Icons.search)))),
@@ -69,7 +71,7 @@ class _EInvoiceSubmissionRegisterState extends State<EInvoiceSubmissionRegister>
     FutureBuilder<Map<String,dynamic>>(future:future,builder:(context,state){
       if(state.connectionState!=ConnectionState.done){return const LinearProgressIndicator();}
       final data=state.data;
-      if(state.hasError||data==null||data['company_id']!=widget.companyId||data['environment']!='live'||data['send_enabled']!=false||data['rows'] is! List){return const Text('Production status unavailable. Refresh to try again.');}
+      if(state.hasError||data==null||data['company_id']!=widget.companyId||data['environment']!='live'||data['send_enabled']!=false||data['rows'] is! List){return const Text('Status unavailable. Refresh to try again.');}
       final rows=(data['rows'] as List).whereType<Map>().where((r)=>r['company_id']==widget.companyId).toList();
       final q=search.text.trim().toLowerCase();
       final visible=rows.where((r)=>('${text(r['invoice_number'])} ${text(r['buyer_name'])}').toLowerCase().contains(q)&&(filter=='All'||(filter=='Completed'&&complete(r))||(filter=='Needs attention'&&attention(r))||(filter=='Processing'&&!complete(r)&&!attention(r)))).toList();
@@ -79,9 +81,9 @@ class _EInvoiceSubmissionRegisterState extends State<EInvoiceSubmissionRegister>
           Chip(label:Text('Completed: ${rows.where(complete).length}')),
           Chip(label:Text('Needs attention: ${rows.where(attention).length}')),
         ]),
-        if(data['truncated']==true)const Text('Showing only the latest 50 production records.'),
+        if(data['truncated']==true)const Text('Showing only the latest 50 live invoices.'),
         const SizedBox(height:8),
-        if(visible.isEmpty)Text(rows.isEmpty?'No production submissions yet.':'No records match the filters.')
+        if(visible.isEmpty)Text(rows.isEmpty?'No live submissions yet.':'No records match the filters.')
         else for(final r in visible)Card(child:ListTile(
           title:Text('${text(r['invoice_number'])} • ${amount(r['total_fils'])}'),
           subtitle:Text('${text(r['buyer_name'])}\n${submissionLabel(r)}'),
