@@ -1,7 +1,8 @@
 import unittest
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from m25_build_staging import staging_defines, RESERVED_REFS
+from m25_build_staging import staging_defines, RESERVED_REFS, assert_clean
 from m25_prepare_web_release import prepare
 from m25_verify_web_release import verify
 
@@ -52,6 +53,43 @@ class StagingBuildTests(unittest.TestCase):
     def test_only_exact_revision(self):
         with self.assertRaises(ValueError):
             staging_defines(GOOD, "main")
+
+    def test_only_post_flutter_unstaged_windows_generated_changes_allowed(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=root, stderr=subprocess.DEVNULL).decode().strip()
+            git('init', '-q')
+            git('config', 'user.name', 'Fixture')
+            git('config', 'user.email', 'fixture@example.invalid')
+            generated = root / 'windows/flutter'
+            generated.mkdir(parents=True)
+            plugin = generated / 'generated_plugin_registrant.cc'
+            cmake = generated / 'generated_plugins.cmake'
+            lock = root / 'pubspec.lock'
+            for file in (plugin, cmake, lock):
+                file.write_text('original\n')
+            git('add', '.')
+            git('commit', '-qm', 'fixture')
+            revision = git('rev-parse', 'HEAD')
+            assert_clean(root, revision)
+            plugin.write_text('generated\n')
+            cmake.write_text('generated\n')
+            with self.assertRaises(ValueError):
+                assert_clean(root, revision)
+            assert_clean(root, revision, after_flutter=True)
+            lock.write_text('unexpected\n')
+            with self.assertRaises(ValueError):
+                assert_clean(root, revision, after_flutter=True)
+            lock.write_text('original\n')
+            git('add', str(plugin.relative_to(root)))
+            with self.assertRaises(ValueError):
+                assert_clean(root, revision, after_flutter=True)
+            git('reset', '-q', 'HEAD', '--', str(plugin.relative_to(root)))
+            assert_clean(root, revision, after_flutter=True)
+            (generated / 'extra.cc').write_text('unexpected\n')
+            with self.assertRaises(ValueError):
+                assert_clean(root, revision, after_flutter=True)
 
     def test_package_integrity_and_restore_fixture(self):
         # Local fictional bytes only; no hosting or database involved.
