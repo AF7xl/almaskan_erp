@@ -73,3 +73,31 @@ incident and release audit history. Do not enable auto-merge or write to the
 live database from Sentry. Existing AI-assisted fixes and hosted deployment
 are not yet verified; this document defines the required operating policy,
 not a deployed automatic repair service.
+
+
+## Repair handoff acceptance
+
+GitHub application validation now runs on pull requests into main and the
+e-invoicing development branch. The database validation also runs on PRs
+modifying backend, scripts or workflows. Risk routing runs on the checked-out
+merge candidate, compares against the exact base commit and blocks the
+isolated Seer lab files. Only a narrow presentation-only diff can qualify as
+a routine candidate. All other or uncertain diff scopes require review.
+This output is advisory, not a trusted approval signal or an auto-merge rule:
+a PR can modify CI code, a file allowlist cannot establish semantic safety,
+and branch protection/deployment controls must be configured independently.
+No production secrets are used and no deployment is performed.
+
+In Sentry, restrict GitHub access to the InfitBooks repository. Enable native
+Seer new-issue scanning and a conservative Autofix automation level if the
+account plan permits it; confirm cost limits before enabling paid features.
+Do not enable automatic production merging. See
+https://docs.sentry.io/api/projects/update-a-project/ and
+https://docs.sentry.io/api/seer/start-seer-issue-fix/.
+Select the known repairExercise issue, generate the proposed code change and
+verify the PR targets only lab/seer-repair-exercise; both unchanged lab tests
+must pass. If Seer cannot select the lab branch, inspect the proposed diff
+instead and do not create a PR against main. The root cause analysis has been
+observed, but code generation, automatic scanning and a Seer-authored PR are
+not yet verified. A private repository is recommended before real incident
+automation; do not publish customer data or raw incident contents.

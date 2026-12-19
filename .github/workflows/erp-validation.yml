@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feature/einvoicing-mode-workspaces]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,10 +16,18 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Route repair risk (advisory; no automatic production approval)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -o pipefail
+          python3 scripts/m24_repair_review.py --base "$BASE_SHA" --head "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: M25 hosting package contract tests
         run: python3 -m unittest discover -s scripts -p 'test_m25_*.py'
       - name: M24 sanitized maintenance triage tests
-        run: python3 -m unittest discover -s scripts -p test_m24_ci_triage.py
+        run: python3 -m unittest discover -s scripts -p 'test_m24_*.py'
       - name: M22 subscription payment evidence contracts
         run: python3 -m unittest discover -s scripts -p test_m22_stripe_evidence.py
       - name: M22 Stripe sandbox SDK and reconciliation tests (no provider credentials)

@@ -39,6 +39,12 @@ on:
       - 'scripts/m26_registration_http_test.py'
       - 'scripts/m26_rehearse_customer_local.py'
       - '.github/workflows/erp-database-validation.yml'
+  pull_request:
+    branches: [main, feature/einvoicing-mode-workspaces]
+    paths:
+      - 'supabase/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
   workflow_dispatch:
 concurrency:
   group: erp-db-${{ github.ref }}
