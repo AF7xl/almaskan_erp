@@ -20,8 +20,10 @@ The feature/einvoicing-mode-workspaces candidate at d275e6a3ae48546be6f6c3ce221f
 passed ERP validation and Windows release in GitHub Actions run 50459425951.
 This includes Flutter tests, browser image import, PDF checks, release web,
 operator and standalone demo builds. These are synthetic checks, not hosted
-acceptance or proof of tax compliance. The new staging packaging script needs
-its own CI acceptance.
+acceptance or proof of tax compliance. The synthetic staging packaging CI step builds on a fresh detached checkout
+with fictional references and a fictional publishable key; it does not run,
+publish, or deploy the bundle. The archive manifest checks bytes and target;
+it is not a signature. Hosted acceptance and real rollback remain pending.
 
 ## One staging build, then one end-to-end acceptance
 
