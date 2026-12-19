@@ -37,6 +37,7 @@ enum ErpOperation {
   liveRequest,
   connectivityTest,
   recoveryExercise,
+  repairExercise,
 }
 
 IncidentMonitor? _monitor;
