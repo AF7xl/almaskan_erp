@@ -5,7 +5,7 @@ import json
 import urllib.error
 import urllib.request
 
-PROJECT_URL = "https://sentry.io/api/0/projects/infitbooks/infitbooks/"
+PROJECT_URL = "https://de.sentry.io/api/0/projects/infitbooks/infitbooks/"
 PROJECT_ID = "4512626756288592"
 DESIRED = {"seerScannerAutomation": True, "autofixAutomationTuning": "low"}
 LEVELS = {"off", "super_low", "low", "medium", "high", "always"}
@@ -17,6 +17,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def request(token, method, payload=None):
+    # This project uses the German data region. Contact the official regional
+    # API directly, rather than relying on forwarding credentials on redirects.
     body = None if payload is None else json.dumps(payload).encode()
     req = urllib.request.Request(PROJECT_URL, data=body, method=method, headers={
         "Authorization": "Bearer " + token, "Accept": "application/json",
