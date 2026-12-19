@@ -13,6 +13,10 @@ REF = r"[a-z0-9]{20}"
 KEY = r"sb_publishable_[A-Za-z0-9_-]{20,}"
 DSN = r"https://[a-fA-F0-9]{32}@o[0-9]+\.ingest(?:\.[a-z]{2})?\.sentry\.io/[0-9]+"
 COMMIT = r"[0-9a-f]{40}"
+WEB_IRRELEVANT_GENERATED = {
+    b" M windows/flutter/generated_plugin_registrant.cc",
+    b" M windows/flutter/generated_plugins.cmake",
+}
 
 
 def staging_defines(env, commit):
@@ -52,8 +56,18 @@ def git(root, *args):
     return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
 
 
-def assert_clean(root, commit):
-    if git(root, "rev-parse", "HEAD") != commit or git(root, "status", "--porcelain"):
+def assert_clean(root, commit, *, after_flutter=False):
+    # Initial checkout must be clean. Flutter pub get regenerates these two
+    # tracked Windows-only files even on Linux. They are not web inputs.
+    # Permit only exact unstaged modifications once our build has started;
+    # still reject staged changes, additions, deletions, renames and all
+    # other paths, including pubspec.lock and Dart source.
+    status = subprocess.check_output(
+        ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd=root
+    )
+    records = set(status.split(b"\0")) - {b""}
+    allowed = WEB_IRRELEVANT_GENERATED if after_flutter else set()
+    if git(root, "rev-parse", "HEAD") != commit or records - allowed:
         raise ValueError("Use a clean checkout of the approved revision")
 
 
@@ -71,10 +85,10 @@ def build(root, env):
     if output.exists() or output.is_symlink() or output.parent.is_symlink():
         raise ValueError("Use a fresh checkout without an existing build/web directory")
     subprocess.run([flutter, "pub", "get", "--enforce-lockfile"], cwd=root, check=True)
-    assert_clean(root, commit)
+    assert_clean(root, commit, after_flutter=True)
     subprocess.run([flutter, "build", "web", "--release", "--target", "lib/main.dart", *defines],
                    cwd=root, check=True)
-    assert_clean(root, commit)
+    assert_clean(root, commit, after_flutter=True)
     prepare(output, "staging", commit)
     verify(output, "staging", commit)
     return output, commit
