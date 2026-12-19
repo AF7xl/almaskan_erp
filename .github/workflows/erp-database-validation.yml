@@ -47,8 +47,8 @@ on:
       - '.github/workflows/**'
   workflow_dispatch:
 concurrency:
-  group: erp-db-${{ github.ref }}
-  cancel-in-progress: true
+  group: erp-db-disposable-${{ github.repository }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:

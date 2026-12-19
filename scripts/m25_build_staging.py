@@ -8,7 +8,8 @@ from pathlib import Path
 from m25_prepare_web_release import prepare
 from m25_verify_web_release import verify
 
-RESERVED_REFS = {"njzotqunubczpvhzmysb", "idznjpgcwxkzabgxqfhy"}
+EXISTING_STAGING = "njzotqunubczpvhzmysb"
+RESERVED_REFS = {EXISTING_STAGING, "idznjpgcwxkzabgxqfhy"}
 REF = r"[a-z0-9]{20}"
 KEY = r"sb_publishable_[A-Za-z0-9_-]{20,}"
 DSN = r"https://[a-fA-F0-9]{32}@o[0-9]+\.ingest(?:\.[a-z]{2})?\.sentry\.io/[0-9]+"
@@ -26,8 +27,13 @@ def staging_defines(env, commit):
     production = env.get("INFIT_PRODUCTION_REF", "")
     key = env.get("INFIT_STAGING_PUBLIC_KEY", "")
     dsn = env.get("INFIT_STAGING_SENTRY_DSN", "")
-    if (not re.fullmatch(REF, staging) or not re.fullmatch(REF, production)
-            or staging == production or {staging, production} & RESERVED_REFS):
+    approval = env.get("INFIT_EXISTING_STAGING_APPROVED", "")
+    reused = approval == "true" and staging == EXISTING_STAGING
+    if (approval not in {"", "true"} or (approval == "true" and not reused)
+            or not re.fullmatch(REF, staging)
+            or (not re.fullmatch(REF, production) and not (reused and not production))
+            or staging == production or production in RESERVED_REFS
+            or (staging in RESERVED_REFS and not reused)):
         raise ValueError("Staging and planned production must be distinct commercial project references")
     if not re.fullmatch(KEY, key):
         raise ValueError("A staging publishable key is required; secret and service-role keys are refused")
@@ -39,7 +45,8 @@ def staging_defines(env, commit):
         "ERP_BACKEND_PUBLIC_KEY": key,
         "ERP_PROJECT_REF": staging,
         "ERP_OTHER_HOSTED_REF": production,
-        "ERP_COMMERCIAL_REGISTRATION": "true",
+        "ERP_COMMERCIAL_REGISTRATION": "false" if reused else "true",
+        "ERP_EXISTING_STAGING_APPROVED": "true" if reused else "false",
         "ERP_OPERATOR_CONSOLE": "false",
         "ERP_LOCAL_DIAGNOSTICS": "false",
         "ERP_SENTRY_TEST": "false",

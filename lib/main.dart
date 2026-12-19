@@ -85,10 +85,15 @@ Future<void> startErp() async {
       url:url.isNotEmpty?url:legacyUrl,key:key.isNotEmpty?key:legacyKey,
       projectRef:const String.fromEnvironment('ERP_PROJECT_REF'),
       otherHostedRef:const String.fromEnvironment('ERP_OTHER_HOSTED_REF'),
+      existingStagingApproved:const bool.fromEnvironment('ERP_EXISTING_STAGING_APPROVED'),
     );
     if(const bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION') &&
         !{ErpEnvironment.local,ErpEnvironment.staging,ErpEnvironment.production}.contains(config.environment)){
       throw const FormatException('Registration requires an isolated commercial or local target');
+    }
+    if(const bool.fromEnvironment('ERP_EXISTING_STAGING_APPROVED') &&
+        const bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION')){
+      throw const FormatException('Existing staging requires private tester access');
     }
     if(const bool.fromEnvironment('ERP_OPERATOR_CONSOLE') &&
         config.environment==ErpEnvironment.demo) {

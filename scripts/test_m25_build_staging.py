@@ -2,7 +2,7 @@ import unittest
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from m25_build_staging import staging_defines, RESERVED_REFS, assert_clean
+from m25_build_staging import staging_defines, RESERVED_REFS, EXISTING_STAGING, assert_clean
 from m25_prepare_web_release import prepare
 from m25_verify_web_release import verify
 
@@ -53,6 +53,24 @@ class StagingBuildTests(unittest.TestCase):
     def test_only_exact_revision(self):
         with self.assertRaises(ValueError):
             staging_defines(GOOD, "main")
+
+    def test_explicit_existing_staging_without_provisioning_production(self):
+        env = {**GOOD, 'INFIT_STAGING_REF': EXISTING_STAGING,
+               'INFIT_PRODUCTION_REF': '', 'INFIT_EXISTING_STAGING_APPROVED': 'true'}
+        defs = staging_defines(env, COMMIT)
+        self.assertIn('--dart-define=ERP_COMMERCIAL_REGISTRATION=false', defs)
+        self.assertIn('--dart-define=ERP_EXISTING_STAGING_APPROVED=true', defs)
+        self.assertIn('--dart-define=ERP_OTHER_HOSTED_REF=', defs)
+        self.assertIn('--dart-define=ERP_ENV=staging', defs)
+        for change in [
+            {'INFIT_EXISTING_STAGING_APPROVED': ''},
+            {'INFIT_EXISTING_STAGING_APPROVED': 'yes'},
+            {'INFIT_STAGING_REF': GOOD['INFIT_STAGING_REF']},
+            {'INFIT_PRODUCTION_REF': EXISTING_STAGING},
+            {'INFIT_STAGING_REF': next(r for r in RESERVED_REFS if r != EXISTING_STAGING)},
+        ]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                staging_defines({**env, **change}, COMMIT)
 
     def test_only_post_flutter_unstaged_windows_generated_changes_allowed(self):
         with TemporaryDirectory() as directory:
