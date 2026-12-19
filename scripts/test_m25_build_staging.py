@@ -1,5 +1,9 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from m25_build_staging import staging_defines, RESERVED_REFS
+from m25_prepare_web_release import prepare
+from m25_verify_web_release import verify
 
 COMMIT = "a" * 40
 GOOD = {
@@ -48,6 +52,32 @@ class StagingBuildTests(unittest.TestCase):
     def test_only_exact_revision(self):
         with self.assertRaises(ValueError):
             staging_defines(GOOD, "main")
+
+    def test_package_integrity_and_restore_fixture(self):
+        # Local fictional bytes only; no hosting or database involved.
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('index.html', 'main.dart.js', 'flutter_bootstrap.js'):
+                (root / name).write_bytes(b'fictional fixture')
+            original = prepare(root, 'staging', COMMIT)
+            self.assertEqual(verify(root, 'staging', COMMIT), original)
+            with self.assertRaises(ValueError):
+                verify(root, 'production', COMMIT)
+            with self.assertRaises(ValueError):
+                verify(root, 'staging', 'b' * 40)
+            script = root / 'main.dart.js'
+            saved = script.read_bytes()
+            script.write_bytes(b'changed fixture')
+            with self.assertRaises(ValueError):
+                verify(root, 'staging', COMMIT)
+            script.write_bytes(saved)
+            self.assertEqual(verify(root, 'staging', COMMIT), original)
+            extra = root / 'unreviewed.js'
+            extra.write_bytes(b'new file')
+            with self.assertRaises(ValueError):
+                verify(root, 'staging', COMMIT)
+            extra.unlink()
+            self.assertEqual(verify(root, 'staging', COMMIT), original)
 
 
 if __name__ == "__main__":
