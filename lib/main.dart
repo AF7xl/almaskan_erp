@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
+import 'incident_monitor.dart';
 import 'package:flutter/material.dart';
 import 'workspace.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -7,15 +10,61 @@ import 'runtime_diagnostics.dart';
 import 'erp_environment.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  const diagnostics = bool.fromEnvironment('ERP_LOCAL_DIAGNOSTICS');
-  const demo = bool.fromEnvironment('ERP_DEMO');
-  if (diagnostics && !demo) {
-    installRuntimeDiagnostics();
-    await runWithStartupDiagnostics(startErp);
-  } else {
-    await startErp();
+  const demo=bool.fromEnvironment('ERP_DEMO');
+  const target=String.fromEnvironment('ERP_ENV');
+  const environment=target==''?(bool.fromEnvironment('ERP_TEST')?'local':'internal'):target;
+  final enabled=configureMonitoring(
+    dsn:const String.fromEnvironment('SENTRY_DSN'),
+    environment:environment,
+    demo:demo||target=='demo',
+  );
+  if(!enabled){
+    await _launch(false);
+    return;
   }
+  // Keep binding initialization and runApp in the same zone, including on web.
+  await runZonedGuarded<Future<void>>(() => _launch(true), (error,stack){
+    reportFailure(ErpOperation.asynchronous,error,stack);
+  });
+}
+
+Future<void> _launch(bool monitored) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const local=bool.fromEnvironment('ERP_LOCAL_DIAGNOSTICS')&&
+      !bool.fromEnvironment('ERP_DEMO')&&String.fromEnvironment('ERP_ENV')!='demo';
+  if(local) installRuntimeDiagnostics();
+  if(!monitored){
+    if(local){
+      await runWithStartupDiagnostics(startErp);
+    }else{
+      await startErp();
+    }
+    return;
+  }
+  final previousFramework=FlutterError.onError;
+  FlutterError.onError=(details){
+    reportFailure(ErpOperation.framework,details.exception,details.stack);
+    previousFramework?.call(details);
+  };
+  final previousPlatform=PlatformDispatcher.instance.onError;
+  PlatformDispatcher.instance.onError=(error,stack){
+    reportFailure(ErpOperation.platform,error,stack);
+    return previousPlatform?.call(error,stack)??false;
+  };
+  ErrorWidget.builder=(_)=>const Material(child:Center(
+    child:Text('This section couldn’t load. Reopen it or contact support.'),
+  ));
+  if(const bool.fromEnvironment('ERP_SENTRY_TEST')&&const String.fromEnvironment('ERP_ENV')=='local'){
+    reportFailure(ErpOperation.connectivityTest,StateError('test'),StackTrace.current);
+  }
+  await runWithStartupDiagnostics(() async{
+    try{
+      await startErp();
+    }catch(error,stack){
+      reportFailure(ErpOperation.startup,error,stack);
+      rethrow;
+    }
+  });
 }
 
 Future<void> startErp() async {
@@ -45,7 +94,8 @@ Future<void> startErp() async {
         config.environment==ErpEnvironment.demo) {
       throw const FormatException('Operator and demo cannot be combined');
     }
-  } catch (_) {
+  } catch (error,stack) {
+    reportFailure(ErpOperation.configuration,error,stack);
     runApp(const MaterialApp(home:Scaffold(body:Center(
       child:Text('We couldn’t open your workspace. Please contact support.'),
     ))));

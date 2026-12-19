@@ -1,3 +1,4 @@
+import 'incident_monitor.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
@@ -117,7 +118,9 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     try{
       final r=await widget.loader(widget.companyId,start,end);
       if(mounted&&run==generation)setState((){data=r;loading=false;});
-    }catch(_){if(mounted&&run==generation)setState((){loading=false;error='Could not load the financial report. Refresh to retry.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportLoad, failure, stack);
+      if(mounted&&run==generation)setState((){loading=false;error='Could not load the financial report. Refresh to retry.';});}
   }
   Future<void> selectRange(String preset) async{
     final now=_today();
@@ -149,7 +152,9 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     if(data==null||exporting)return;
     setState(()=>exporting=true);
     try{await saveFinancialWorkbook(context,data!,widget.companyName);}
-    catch(_){if(mounted)setState(()=>error='Excel export failed.');}
+    catch(failure, stack){
+      reportFailure(ErpOperation.reportExport, failure, stack);
+      if(mounted)setState(()=>error='Excel export failed.');}
     finally{if(mounted)setState(()=>exporting=false);}
   }
   Widget rangeSelector()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[

@@ -1,3 +1,4 @@
+import 'incident_monitor.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum InvoiceMode { sandbox, live }
@@ -55,15 +56,24 @@ class EdgeInvoiceProvider implements EInvoiceProvider {
     }
     final target = mode == InvoiceMode.live ? liveFunction : sandboxFunction;
     final body = {...fields, 'company_id':company, 'action':action};
-    final response = await (transport?.call(target, body) ??
-        Supabase.instance.client.functions.invoke(target, body:body));
-    final data = response.data;
-    if (data is Map && ((data['environment'] != null && data['environment'] != mode.name) ||
-        (data['company_id'] != null && data['company_id'] != company) ||
-        (data['provider_id'] != null && data['provider_id'] != id) ||
-        (mode == InvoiceMode.sandbox && data['send_enabled'] == true))) {
-      throw StateError('Unexpected e-invoice response');
+    final operation=mode==InvoiceMode.live?ErpOperation.liveRequest:ErpOperation.sandboxRequest;
+    try {
+      final response = await (transport?.call(target, body) ??
+          Supabase.instance.client.functions.invoke(target, body:body));
+      final data = response.data;
+      if (data is Map && ((data['environment'] != null && data['environment'] != mode.name) ||
+          (data['company_id'] != null && data['company_id'] != company) ||
+          (data['provider_id'] != null && data['provider_id'] != id) ||
+          (mode == InvoiceMode.sandbox && data['send_enabled'] == true))) {
+        throw StateError('Unexpected e-invoice response');
+      }
+      if(response.status>=500){
+        reportFailure(operation,StateError('Service unavailable'),StackTrace.current);
+      }
+      return response;
+    } catch (failure,stack) {
+      reportFailure(operation,failure,stack);
+      rethrow;
     }
-    return response;
   }
 }

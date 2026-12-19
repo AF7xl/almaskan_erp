@@ -16,6 +16,7 @@ dependencies:
   web: 1.1.1
   url_launcher: 6.3.2
   http: 1.6.0
+  sentry: 9.30.2
 dev_dependencies:
   archive: 3.6.1
   xml: 6.5.0

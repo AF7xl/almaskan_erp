@@ -1,3 +1,4 @@
+import 'incident_monitor.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -110,7 +111,9 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
       final archived=await loadRemovedRecords(widget.companyId,'erp_invoices');
       if(!mounted)return;
       setState((){removed=archived;rows=data[0];quotes=data[1];credits=data[2];balances={for(final r in data[3])r['id']:r};loading=false;ready=true;});
-    }catch(_){if(mounted)setState((){loading=false;failed=true;message='Could not load invoice records.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.invoiceLoad, failure, stack);
+      if(mounted)setState((){loading=false;failed=true;message='Could not load invoice records.';});}
   }
   Future<void> edit({InvoiceRow? row}) async{
     if(busy)return;
@@ -138,14 +141,18 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
       }
       if(!mounted)return;
       if(await openInvoiceEditor(context,companyId:widget.companyId,projectId:widget.projectId,kind:widget.kind,quote:quote,draft:row,projectLabel:widget.projectLabel,customerLabel:widget.customerLabel)&&mounted)await load();
-    }catch(_){if(mounted)setState((){failed=true;message='Could not open invoice editor.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.invoiceEditor, failure, stack);
+      if(mounted)setState((){failed=true;message='Could not open invoice editor.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> pdf(InvoiceRow row) async{
     if(busy)return;
     setState(()=>busy=true);
     try{await saveInvoicePdf(context,row);}
-    catch(_){if(mounted)setState((){failed=true;message='PDF export failed.';});}
+    catch(failure, stack){
+      reportFailure(ErpOperation.invoiceExport, failure, stack);
+      if(mounted)setState((){failed=true;message='PDF export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> correctInvoice(InvoiceRow row) async{
@@ -160,7 +167,9 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     if(busy)return;
     setState(()=>busy=true);
     try{await saveInvoiceCreditPdf(context,row);}
-    catch(_){if(mounted)setState((){failed=true;message='Credit PDF export failed.';});}
+    catch(failure, stack){
+      reportFailure(ErpOperation.invoiceExport, failure, stack);
+      if(mounted)setState((){failed=true;message='Credit PDF export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> deleteDraft(InvoiceRow row) async{
@@ -398,12 +407,17 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
         await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote['id'],'kind':widget.kind},expectedVersion:retryVersion,expectedNet:preview,expectedVat:previewVat!);
       }
       if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
-    }on CommercialSaveRejected catch(e){
-      if(e.draftVersion!=null)retryVersion=e.draftVersion;
+    }on CommercialSaveRejected catch(e,stack){
+      if(e.draftVersion!=null){
+        reportFailure(ErpOperation.documentIssue,e,stack);
+        retryVersion=e.draftVersion;
+      }
       if(mounted)setState(()=>error=e.message);
-    }on PostgrestException catch(e){
+    }on PostgrestException catch(e, stack){
+      reportFailure(ErpOperation.invoiceSave, e, stack);
       if(mounted)setState(()=>error='Save rejected: ${e.message}. Check the values and try again.');
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.invoiceSave, failure, stack);
       if(mounted){
         await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Refresh the document register before trying again. If a draft was saved, reopen it to complete the save. If already finalized, use the existing document.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
         if(mounted)Navigator.pop(context,true);
@@ -567,7 +581,9 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
     if(widget.draftSaver==null){
       setState(()=>busy=true);
       try{liveContext=await currentDocumentContext(widget.companyId,widget.projectId);}
-      catch(_){if(mounted)setState(()=>error='Could not load current document details for preview.');return;}
+      catch(failure, stack){
+        reportFailure(ErpOperation.invoiceEditor, failure, stack);
+        if(mounted)setState(()=>error='Could not load current document details for preview.');return;}
       finally{if(mounted)setState(()=>busy=false);}
       if(!mounted)return;
     }
@@ -731,12 +747,17 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
       if(widget.draftSaver!=null){await widget.draftSaver!(id,values);}
       else{await saveCommercialDocument(table:'erp_invoices',companyId:widget.companyId,projectId:widget.projectId,id:id,values:values,identity:{'quote_id':widget.quote?['id'],'kind':widget.kind},expectedVersion:retryVersion,expectedNet:n,expectedVat:v);}
       if(mounted){actionFeedback(context,'Document saved successfully.');Navigator.pop(context,true);}
-    }on CommercialSaveRejected catch(e){
-      if(e.draftVersion!=null)retryVersion=e.draftVersion;
+    }on CommercialSaveRejected catch(e,stack){
+      if(e.draftVersion!=null){
+        reportFailure(ErpOperation.documentIssue,e,stack);
+        retryVersion=e.draftVersion;
+      }
       if(mounted)setState(()=>error=e.message);
-    }on PostgrestException catch(e){
+    }on PostgrestException catch(e, stack){
+      reportFailure(ErpOperation.invoiceSave, e, stack);
       if(mounted)setState(()=>error='Save rejected: ${e.message}. Check the values and try again.');
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.invoiceSave, failure, stack);
       if(mounted){
         await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Return to the register and check for the saved invoice or incomplete save before entering it again.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
         if(mounted)Navigator.pop(context,true);
@@ -850,7 +871,9 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
     if(widget.draftSaver==null){
       setState(()=>busy=true);
       try{contextData=await currentDocumentContext(widget.companyId,widget.projectId);}
-      catch(_){if(mounted)setState(()=>error='Could not load company details.');return;}
+      catch(failure, stack){
+        reportFailure(ErpOperation.invoiceEditor, failure, stack);
+        if(mounted)setState(()=>error='Could not load company details.');return;}
       finally{if(mounted)setState(()=>busy=false);}
       if(!mounted)return;
     }

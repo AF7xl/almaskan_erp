@@ -1,3 +1,4 @@
+import 'incident_monitor.dart';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -362,7 +363,8 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       await load();
     }on FormatException catch(e){
       if(mounted)setState((){failed=true;message=e.message;});
-    }catch(_){
+    }catch(failure,stack){
+      reportFailure(ErpOperation.fileUpload,failure,stack);
       if(mounted){setState((){failed=true;message='Upload could not be confirmed. Refresh before trying again.';});await load();}
     }finally{if(mounted)setState(()=>busy=false);}
   }

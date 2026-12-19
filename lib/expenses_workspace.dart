@@ -1,3 +1,4 @@
+import 'incident_monitor.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -67,7 +68,9 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
         expenses=data[0];projects=data[1];splits=data[2];loading=false;failed=false;ready=true;
         expenses.sort((a,b)=>b['expense_date'].toString().compareTo(a['expense_date'].toString()));
       });
-    }catch(_){if(mounted&&generation==loadGeneration)setState((){loading=false;failed=true;message='Could not load expenses.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.expenseLoad, failure, stack);
+      if(mounted&&generation==loadGeneration)setState((){loading=false;failed=true;message='Could not load expenses.';});}
   }
   List<ExpenseRow> get visible=>widget.projectId==null?expenses.where((r)=>r['kind']==kind&&(showCancelled||r['is_void']!=true)).toList():splits.where((r)=>r['project_id']==widget.projectId).toList();
   int sum(String key)=>visible.fold(0,(s,r)=>s+_f(r[key]));
@@ -108,7 +111,9 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     try{
       await saveLiveExpenses(context,expenses.where((r)=>r['is_void']!=true).toList(),splits,widget.companyId,start,end,projectId:widget.projectId);
 
-    }catch(_){if(mounted)setState((){failed=true;message='Excel export failed.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportExport, failure, stack);
+      if(mounted)setState((){failed=true;message='Excel export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> cancelExpense(ExpenseRow row) async{
@@ -355,8 +360,12 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
         }
       }
       if(mounted){actionFeedback(context,'Expense saved successfully.');Navigator.pop(context,true);}
-    }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
-    catch(_){if(mounted)setState(()=>error='We couldn’t confirm your expense was saved. Try again or refresh the list.');}
+    }on PostgrestException catch(e, stack){
+      reportFailure(ErpOperation.expenseSave, e, stack);
+      if(mounted)setState(()=>error=e.message);}
+    catch(failure, stack){
+      reportFailure(ErpOperation.expenseSave, failure, stack);
+      if(mounted)setState(()=>error='We couldn’t confirm your expense was saved. Try again or refresh the list.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget field(TextEditingController c,String label,{bool numeric=false,int maxLines=1,Key? key})=>TextField(key:key,controller:c,enabled:!busy,maxLines:maxLines,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState((){}));

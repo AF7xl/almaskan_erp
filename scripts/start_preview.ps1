@@ -39,6 +39,22 @@ if ($exists -eq '0') {
 docker exec supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1 -c "update erp_private.registration_gate set enabled=true; notify pgrst, 'reload schema';"
 if ($LASTEXITCODE -ne 0) { throw 'Local registration gate could not be prepared.' }
 $common = @('--dart-define=ERP_ENV=local','--dart-define=ERP_BACKEND_URL=http://127.0.0.1:54321',"--dart-define=ERP_BACKEND_PUBLIC_KEY=$publicKey",'--dart-define=ERP_COMMERCIAL_REGISTRATION=true')
+# Optional local error monitoring. Never pass a Sentry auth token into Flutter.
+if ($env:SENTRY_DSN) {
+    if ($env:SENTRY_DSN -cnotmatch '^https://[a-fA-F0-9]{32}@o[0-9]+\.ingest(?:\.[a-z]{2})?\.sentry\.io/[0-9]+$') {
+        throw 'Use the public HTTPS client DSN from your Sentry cloud project.'
+    }
+    $common += "--dart-define=SENTRY_DSN=$env:SENTRY_DSN"
+    if ($env:ERP_SENTRY_TEST -eq 'true') {
+        $common += '--dart-define=ERP_SENTRY_TEST=true'
+    }
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $revision = git rev-parse --short=12 HEAD 2>$null
+        if ($revision -match '^[a-f0-9]{12}$') {
+            $common += "--dart-define=ERP_RELEASE=infitbooks@$revision"
+        }
+    }
+}
 if ($View -eq 'admin') {
     $configJson | python scripts/m26_rehearse_customer_local.py --operator
     if ($LASTEXITCODE -ne 0) { throw 'Local operator not provisioned.' }

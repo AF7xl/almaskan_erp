@@ -1,3 +1,4 @@
+import 'incident_monitor.dart';
 import 'record_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -87,7 +88,8 @@ class _CompanySettingsState extends State<CompanySettings> {
       for(final entry in fields.entries){entry.value.text=expectedBase[entry.key] as String;}
       setState((){loading=false;ready=true;failed=false;});
       await loadSequences();
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.settingsLoad, failure, stack);
       if(mounted) setState((){loading=false;failed=true;message='Could not load settings. Retry.';});
     }
   }
@@ -107,7 +109,9 @@ class _CompanySettingsState extends State<CompanySettings> {
         numbers[key]!.text=row['next_number'].toString();
       }
       setState(()=>sequenceLoading=false);
-    }catch(_){if(mounted&&run==sequenceGeneration)setState((){sequenceLoading=false;sequenceError='Could not load numbering. Retry.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.settingsLoad, failure, stack);
+      if(mounted&&run==sequenceGeneration)setState((){sequenceLoading=false;sequenceError='Could not load numbering. Retry.';});}
   }
   Future<void> saveProfile({bool defaultsOnly=false}) async {
     if(busy || !ready || !(form.currentState?.validate()??false)) return;
@@ -125,7 +129,8 @@ class _CompanySettingsState extends State<CompanySettings> {
       widget.onSaved(result);
       setState((){failed=false;message=defaultsOnly?'Document defaults saved.':'Company details saved.';if(defaultsOnly)servicesRefresh++;});
       actionFeedback(context,defaultsOnly?'Document defaults saved successfully.':'Company details saved successfully.');
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.settingsSave, failure, stack);
       if(mounted)setState((){failed=true;message='We couldn’t confirm your changes. Refresh your company details, check the information and try again.';});
     }finally{if(mounted)setState(()=>busy=false);}
   }
@@ -152,7 +157,8 @@ class _CompanySettingsState extends State<CompanySettings> {
         failed=false;message='${numberKinds[kind]} numbering saved.';
       });
       actionFeedback(context,'${numberKinds[kind]} numbering saved successfully.');
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.settingsSave, failure, stack);
       if(mounted)setState((){failed=true;message='Could not save numbering. Reload settings; a number may already have been issued.';});
     }finally{if(mounted)setState(()=>busy=false);}
   }
