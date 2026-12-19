@@ -36,6 +36,11 @@ Revoke the temporary token after use. See official documentation:
 https://docs.sentry.io/api/projects/update-a-project/
 and https://docs.sentry.io/api/projects/retrieve-a-project/.
 
+Owner's read-only API result: `seerScannerAutomation: true`,
+`autofixAutomationTuning: medium`. Existing stronger tuning was retained; no
+write was needed. Confirm usage limits and revoke the temporary token. The
+settings readback is not evidence of automatic issue execution.
+
 INFIT_SEER_SETTINGS_VERIFIED confirms settings only, not automatic PR
 creation or a real incident repair. Observe a genuine eligible new incident;
 verify its proposed patch, CI, scope, and reviewer. No automatic merge.
