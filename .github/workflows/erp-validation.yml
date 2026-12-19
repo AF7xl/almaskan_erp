@@ -73,7 +73,11 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/infitbooks-staging-contract" "$GITHUB_SHA"
           cd "$RUNNER_TEMP/infitbooks-staging-contract"
-          python3 scripts/m25_build_staging.py
+          if ! python3 scripts/m25_build_staging.py; then
+            # This throwaway checkout has fictional values only; identify generated paths.
+            git status --short --untracked-files=all
+            exit 1
+          fi
           python3 scripts/m25_verify_web_release.py build/web staging "$GITHUB_SHA"
           echo "Fictional staging package verified. Do not deploy or publish this bundle."
       - name: Build web
