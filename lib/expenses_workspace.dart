@@ -1,4 +1,5 @@
 import 'incident_monitor.dart';
+import 'operation_recovery.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -62,7 +63,8 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     final fromDate=start,toDate=end;
     setState((){loading=true;ready=false;message=null;});
     try{
-      final data=await Future.wait([rows('erp_expenses',fromDate:fromDate,toDate:toDate),rows('erp_projects'),rows('erp_project_material_costs',fromDate:fromDate,toDate:toDate)]);
+      final company=widget.companyId,user=client.auth.currentUser?.id;
+      final data=await recoverRead(()=>Future.wait([rows('erp_expenses',fromDate:fromDate,toDate:toDate),rows('erp_projects'),rows('erp_project_material_costs',fromDate:fromDate,toDate:toDate)]),operation:ErpOperation.expenseLoad,stillActive:()=>mounted&&generation==loadGeneration&&company==widget.companyId&&user==client.auth.currentUser?.id);
       if(!mounted||generation!=loadGeneration)return;
       setState((){
         expenses=data[0];projects=data[1];splits=data[2];loading=false;failed=false;ready=true;

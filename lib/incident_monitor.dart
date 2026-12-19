@@ -36,6 +36,7 @@ enum ErpOperation {
   sandboxRequest,
   liveRequest,
   connectivityTest,
+  recoveryExercise,
 }
 
 IncidentMonitor? _monitor;
@@ -170,7 +171,8 @@ class IncidentMonitor {
       _recent[key] = now;
       final event = SentryEvent(
         level:
-            operation == ErpOperation.connectivityTest
+            (operation == ErpOperation.connectivityTest ||
+             operation == ErpOperation.recoveryExercise)
                 ? SentryLevel.info
                 : SentryLevel.error,
         tags: {

@@ -1,4 +1,5 @@
 import 'incident_monitor.dart';
+import 'operation_recovery.dart';
 import 'record_actions.dart';
 import 'dart:math';
 import 'dart:convert';
@@ -73,7 +74,8 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     if(!mounted)return;
     setState((){loading=true;ready=false;});
     try{
-      final data=await Future.wait([for(final t in ['erp_customers','erp_projects','erp_invoice_balances','erp_receipt_balances','erp_receipt_batches','erp_receipt_corrections'])_rows(t,widget.companyId)]);
+      final company=widget.companyId,user=client.auth.currentUser?.id;
+      final data=await recoverRead(()=>Future.wait([for(final t in ['erp_customers','erp_projects','erp_invoice_balances','erp_receipt_balances','erp_receipt_batches','erp_receipt_corrections'])_rows(t,company)]),operation:ErpOperation.paymentLoad,stillActive:()=>mounted&&widget.companyId==company&&client.auth.currentUser?.id==user);
       final removed=await loadRemovedRecords(widget.companyId,'erp_invoices');
       final alloc=<PaymentRow>[];
       for(final b in data[4]){

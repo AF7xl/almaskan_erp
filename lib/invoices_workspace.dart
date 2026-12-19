@@ -1,4 +1,5 @@
 import 'incident_monitor.dart';
+import 'operation_recovery.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -107,7 +108,9 @@ class _InvoicesWorkspaceState extends State<InvoicesWorkspace>{
     if(!mounted)return;
     setState((){loading=true;ready=false;});
     try{
-      final data=await Future.wait([_projectRows('erp_invoices',widget.companyId,widget.projectId),_projectRows('erp_quotes',widget.companyId,widget.projectId),_projectRows('erp_invoice_credits',widget.companyId,widget.projectId),_projectBalances(widget.companyId,widget.projectId)]);
+      final company=widget.companyId,project=widget.projectId;
+      final user=Supabase.instance.client.auth.currentUser?.id;
+      final data=await recoverRead(()=>Future.wait([_projectRows('erp_invoices',company,project),_projectRows('erp_quotes',company,project),_projectRows('erp_invoice_credits',company,project),_projectBalances(company,project)]),operation:ErpOperation.invoiceLoad,stillActive:()=>mounted&&widget.companyId==company&&widget.projectId==project&&Supabase.instance.client.auth.currentUser?.id==user);
       final archived=await loadRemovedRecords(widget.companyId,'erp_invoices');
       if(!mounted)return;
       setState((){removed=archived;rows=data[0];quotes=data[1];credits=data[2];balances={for(final r in data[3])r['id']:r};loading=false;ready=true;});
@@ -335,6 +338,7 @@ class InvoiceEditor extends StatefulWidget{
 }
 class _InvoiceEditorState extends State<InvoiceEditor>{
   late final id=widget.draft?['id'] as String? ?? _id();
+  bool saveUncertain=false;
   late int? retryVersion=widget.draft?['version'] as int?;
   late final subject=TextEditingController(text:widget.draft?['subject']?.toString()??widget.quote['subject'].toString());
   late final notes=TextEditingController(text:widget.draft?['notes']?.toString()??'');
@@ -415,13 +419,10 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
       if(mounted)setState(()=>error=e.message);
     }on PostgrestException catch(e, stack){
       reportFailure(ErpOperation.invoiceSave, e, stack);
-      if(mounted)setState(()=>error='Save rejected: ${e.message}. Check the values and try again.');
+      if(mounted)setState((){saveUncertain=true;error='Could not save the document. Check the original document in the register before retrying.';});
     }catch(failure, stack){
       reportFailure(ErpOperation.invoiceSave, failure, stack);
-      if(mounted){
-        await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Refresh the document register before trying again. If a draft was saved, reopen it to complete the save. If already finalized, use the existing document.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
-        if(mounted)Navigator.pop(context,true);
-      }
+      if(mounted)setState((){saveUncertain=true;error='Save not confirmed. Your entries are still here. Check the original document in the register before trying again.';});
     }
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -437,7 +438,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
   }
   Future<void> cancel() async{
     if(busy||closing)return;
-    if(!dirty){Navigator.pop(context,retryVersion!=null);return;}
+    if(!dirty){Navigator.pop(context,saveUncertain||retryVersion!=null);return;}
     setState(()=>closing=true);
     final discard=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Discard unsaved changes?'),
@@ -446,7 +447,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
     ));
     if(!mounted)return;
     setState(()=>closing=false);
-    if(discard==true)Navigator.pop(context,retryVersion!=null);
+    if(discard==true)Navigator.pop(context,saveUncertain||retryVersion!=null);
   }
   Widget info(String label,String value)=>Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
     Text(label,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,color:ErpStyle.muted)),
@@ -658,6 +659,7 @@ class SimpleInvoiceEditor extends StatefulWidget{
 }
 class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   late final id=widget.draft?['id'] as String? ?? _id();
+  bool saveUncertain=false;
   late int? retryVersion=widget.draft?['version'] as int?;
   bool get tax=>widget.kind=='tax_invoice';
   bool get linked=>widget.quote!=null;
@@ -755,22 +757,19 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
       if(mounted)setState(()=>error=e.message);
     }on PostgrestException catch(e, stack){
       reportFailure(ErpOperation.invoiceSave, e, stack);
-      if(mounted)setState(()=>error='Save rejected: ${e.message}. Check the values and try again.');
+      if(mounted)setState((){saveUncertain=true;error='Could not save the document. Check the original document in the register before retrying.';});
     }catch(failure, stack){
       reportFailure(ErpOperation.invoiceSave, failure, stack);
-      if(mounted){
-        await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Return to the register and check for the saved invoice or incomplete save before entering it again.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
-        if(mounted)Navigator.pop(context,true);
-      }
+      if(mounted)setState((){saveUncertain=true;error='Save not confirmed. Your entries are still here. Check the original document in the register before trying again.';});
     }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> cancel() async{
     if(busy||closing)return;
-    if(!dirty){Navigator.pop(context,retryVersion!=null);return;}
+    if(!dirty){Navigator.pop(context,saveUncertain||retryVersion!=null);return;}
     setState(()=>closing=true);
     final ok=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(title:const Text('Discard unsaved changes?'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Keep editing')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Discard'))]));
     if(!mounted)return;
-    setState(()=>closing=false);if(ok==true)Navigator.pop(context,retryVersion!=null);
+    setState(()=>closing=false);if(ok==true)Navigator.pop(context,saveUncertain||retryVersion!=null);
   }
   Widget field(TextEditingController c,String label,{bool numeric=false,Key? key})=>TextField(key:key,controller:c,enabled:!busy,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState(()=>error=null));
   Widget info(String label,String value)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(label,style:Theme.of(context).textTheme.bodySmall),const SizedBox(height:6),Text(value,style:const TextStyle(fontWeight:FontWeight.w700))]);

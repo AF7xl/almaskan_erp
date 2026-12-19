@@ -1,4 +1,5 @@
 import 'incident_monitor.dart';
+import 'operation_recovery.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
@@ -116,7 +117,8 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     final run=++generation;
     setState((){loading=true;error=null;data=null;});
     try{
-      final r=await widget.loader(widget.companyId,start,end);
+      final company=widget.companyId,from=start,to=end;
+      final r=await recoverRead(()=>widget.loader(company,from,to),operation:ErpOperation.reportLoad,stillActive:()=>mounted&&run==generation&&widget.companyId==company);
       if(mounted&&run==generation)setState((){data=r;loading=false;});
     }catch(failure, stack){
       reportFailure(ErpOperation.reportLoad, failure, stack);

@@ -1,4 +1,5 @@
 import 'incident_monitor.dart';
+import 'operation_recovery.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -54,7 +55,8 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
     try{
       final out=<QuoteRow>[];
       for(var offset=0;;offset+=200){
-        final page=await client.from('erp_quotes').select().eq('company_id',widget.companyId).eq('project_id',widget.projectId).eq('kind',widget.kind).order('created_at',ascending:false).order('id').range(offset,offset+199);
+        final company=widget.companyId,project=widget.projectId,kind=widget.kind,user=client.auth.currentUser?.id;
+        final page=await recoverRead(()async=>await client.from('erp_quotes').select().eq('company_id',company).eq('project_id',project).eq('kind',kind).order('created_at',ascending:false).order('id').range(offset,offset+199),operation:ErpOperation.quoteLoad,stillActive:()=>mounted&&widget.companyId==company&&widget.projectId==project&&widget.kind==kind&&client.auth.currentUser?.id==user);
         out.addAll(page);if(page.length<200)break;
       }
       final orders=<String,String>{};
@@ -330,6 +332,7 @@ class QuoteEditor extends StatefulWidget{
 }
 class _QuoteEditorState extends State<QuoteEditor>{
   late final String id=widget.source!=null&&!widget.revise?widget.source!['id'] as String:_quoteId();
+  bool saveUncertain=false;
   late int? retryVersion=widget.source!=null&&!widget.revise?widget.source!['version'] as int:null;
   late final fields={for(final key in ['subject','attention','introduction','notes','terms'])key:TextEditingController(text:widget.source?[key]?.toString()??(key=='terms'?widget.defaultTerms:key=='subject'?widget.defaultSubject:key=='notes'?widget.defaultNotes:''))};
   late final lines=widget.source==null?<_Line>[_Line()]:[for(final item in widget.source!['lines'] as List)_Line(item as Map)];
@@ -373,19 +376,16 @@ class _QuoteEditorState extends State<QuoteEditor>{
       if(mounted)setState(()=>error=e.message);
     }on PostgrestException catch(e, stack){
       reportFailure(ErpOperation.quoteSave, e, stack);
-      if(mounted)setState(()=>error='Save rejected: ${e.message}. Check the values and try again.');
+      if(mounted)setState((){saveUncertain=true;error='Could not save the document. Check the original document in the register before retrying.';});
     }catch(failure, stack){
       reportFailure(ErpOperation.quoteSave, failure, stack);
-      if(mounted){
-        await showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Save not confirmed'),content:const Text('Refresh the document register before trying again. If a draft was saved, reopen it to complete the save. If already finalized, use the existing document.'),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Return to register'))]));
-        if(mounted)Navigator.pop(context,true);
-      }
+      if(mounted)setState((){saveUncertain=true;error='Save not confirmed. Your entries are still here. Check the original document in the register before trying again.';});
     }
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> cancel() async{
     if(busy||closing)return;
-    if(!dirty){Navigator.pop(context,retryVersion!=null);return;}
+    if(!dirty){Navigator.pop(context,saveUncertain||retryVersion!=null);return;}
     setState(()=>closing=true);
     final discard=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
       title:const Text('Discard unsaved changes?'),
@@ -394,7 +394,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
     ));
     if(!mounted)return;
     setState(()=>closing=false);
-    if(discard==true)Navigator.pop(context,retryVersion!=null);
+    if(discard==true)Navigator.pop(context,saveUncertain||retryVersion!=null);
   }
   Future<void> pickService(_Line line) async{
     final service=await showDialog<ServiceRow>(context:context,builder:(_)=>ServicePicker(services:widget.services));
