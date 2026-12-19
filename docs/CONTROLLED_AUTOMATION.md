@@ -23,6 +23,10 @@ python scripts/m24_configure_seer.py
 python scripts/m24_configure_seer.py --apply
 ```
 
+The script uses the official German-region API domain (`de.sentry.io`) for
+this EU-hosted project, denies redirects, and verifies project identity. If
+the organization changes region, review the endpoint before running it.
+
 The first command is read-only. The second requires a typed confirmation,
 secure local token prompt, verifies the exact project, updates only the two
 documented settings at a conservative low level, and independently reads back.
@@ -39,8 +43,9 @@ Do not publish raw incidents or customer data to the public repository.
 
 ## Production approval rehearsal (no deployment)
 
-Create the GitHub environment **infitbooks-production** in
-AF7xl/almaskan_erp Settings → Environments. Configure:
+The GitHub environment **infitbooks-production** was created and its settings
+verified in AF7xl/almaskan_erp Settings → Environments on Dec 19. Recheck
+before release. Required configuration:
 
 - Required reviewer: AF7xl only (founder).
 - Selected deployment branches and tags: branch **main** only, no tag rules.
