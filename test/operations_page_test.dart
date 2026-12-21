@@ -63,14 +63,15 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('admin-nav-companies')));
     await tester.pumpAndSettle();
     expect(find.text('14 matching companies'),findsOneWidget);
-    await tester.scrollUntilVisible(find.byTooltip('Next page'),300,scrollable:find.descendant(of:find.byKey(const ValueKey('admin-page-companies')),matching:find.byType(Scrollable)).first);
-    await tester.tap(find.byTooltip('Next page'));
+    await tester.ensureVisible(find.widgetWithIcon(IconButton,Icons.chevron_right));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithIcon(IconButton,Icons.chevron_right));
     await tester.pumpAndSettle();
     expect(find.text('Trial company 13'),findsOneWidget);
     await tester.ensureVisible(find.byType(TextField));
     await tester.enterText(find.byType(TextField),'Synthetic');
     await tester.pumpAndSettle();
-    expect(find.text('1 matching companies'),findsOneWidget);
+    expect(find.text('1 matching company'),findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip,'Trial'));
     await tester.pumpAndSettle();
     expect(find.text('No matching companies.'),findsOneWidget);

@@ -382,16 +382,18 @@ class _OperationsPageState extends State<OperationsPage> {
         ]),
       ])),
       const SizedBox(height:12),
-      Text('${list.length} matching companies${limited?' (loaded first ${companies.length} of ${count('total_companies')})':''}',
-        style:const TextStyle(color:InfitBrand.muted,fontSize:12)),
+      Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:8,children:[
+        Text('${list.length} matching ${list.length==1?'company':'companies'}${limited?' (loaded first ${companies.length} of ${count('total_companies')})':''}',
+          style:const TextStyle(color:InfitBrand.muted,fontSize:12)),
+        if(list.isNotEmpty)Row(mainAxisSize:MainAxisSize.min,children:[
+          Text('${current*pageSize+1}–${current*pageSize+shown.length} of ${list.length}'),
+          IconButton(tooltip:'Previous page',onPressed:current==0?null:()=>setState(()=>page=current-1),icon:const Icon(Icons.chevron_left)),
+          IconButton(tooltip:'Next page',onPressed:current+1>=pages?null:()=>setState(()=>page=current+1),icon:const Icon(Icons.chevron_right)),
+        ]),
+      ]),
       const SizedBox(height:10),
       if(shown.isEmpty)panel(const Padding(padding:EdgeInsets.all(12),child:Center(child:Text('No matching companies.'))))
       else companyTable(shown),
-      if(list.isNotEmpty)Wrap(alignment:WrapAlignment.end,crossAxisAlignment:WrapCrossAlignment.center,spacing:8,children:[
-        Text('${current*pageSize+1}–${current*pageSize+shown.length} of ${list.length}'),
-        IconButton(tooltip:'Previous page',onPressed:current==0?null:()=>setState(()=>page=current-1),icon:const Icon(Icons.chevron_left)),
-        IconButton(tooltip:'Next page',onPressed:current+1>=pages?null:()=>setState(()=>page=current+1),icon:const Icon(Icons.chevron_right)),
-      ]),
     ]);
   }
 
