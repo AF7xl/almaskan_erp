@@ -293,6 +293,12 @@ class _OperationsPageState extends State<OperationsPage> {
     const SizedBox(height:20),
     tiles([
       metric('Standard monthly price',money(widget.overview['monthly_price_fils']),Icons.sell_outlined,InfitBrand.green),
+      if(widget.overview['complete_monthly_price_fils']!=null)
+        metric('Complete monthly price',money(widget.overview['complete_monthly_price_fils']),Icons.receipt_long_outlined,InfitBrand.green),
+      if(summary.containsKey('active_standard'))
+        metric('Standard subscribers','${count('active_standard')}',Icons.people_outline,InfitBrand.green),
+      if(summary.containsKey('active_complete'))
+        metric('Complete subscribers','${count('active_complete')}',Icons.people_outline,InfitBrand.green),
       metric('Active monthly plan value',money(widget.overview['active_plan_value_fils']),Icons.trending_up,InfitBrand.green),
       metric('Recorded paid periods',money(widget.overview['recorded_paid_periods_fils']),Icons.receipt_long_outlined, const Color(0xFF2563A8)),
       metric('Billing reviews','${count('billing_review')}',Icons.flag_outlined,const Color(0xFF996300),onTap:()=>navigate('subscriptions',status:'billing_review')),

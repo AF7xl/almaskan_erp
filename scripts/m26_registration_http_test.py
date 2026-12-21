@@ -329,3 +329,12 @@ if os.environ.get("M37_STRIPE_COMPLETE_TEST")=="1":
     assert rpc("erp_my_subscription",stripe_token)["amount_fils"]==44900
     assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'c'::int;",{"c":stripe_company})=="1"
     print("M37_STRIPE_COMPLETE_LOCAL_LEDGER_EXACT_AMOUNT_AND_REPLAY_PASS")
+
+if os.environ.get("M38_FOUNDER_TOTALS_TEST")=="1":
+    totals=rpc("erp_saas_operations_overview",strong,{})
+    assert totals["summary"]["active_complete"]==2
+    assert totals["summary"]["active_standard"]==2
+    assert totals["active_plan_value_fils"]==167600
+    assert totals["recorded_paid_periods_fils"]==167600
+    assert snapshot()["income_fils"]==124700 # Stripe settlement is not yet recorded in cash entries.
+    print("M38_FOUNDER_PLAN_TOTALS_AND_CASH_SEPARATION_PASS")
