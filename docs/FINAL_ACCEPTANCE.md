@@ -72,6 +72,10 @@ in these files or in Git.
 
 The durable local Stripe worker and review controls are documented in [M28 billing rehearsal](M28_BILLING_REHEARSAL.md). These are sandbox-only and do not authorize live billing or replace hosted worker implementation.
 
+## M29 backend monitoring
+
+See [M29 backend incident reporting](M29_BACKEND_MONITORING.md). The four Wafeq Edge Functions have opt-in fixed-category telemetry; actual staged delivery, owner email alert, quota protection and automatic Seer repair acceptance remain unverified.
+
 ## Remaining acceptance / implementation gates (all must be explicitly verified)
 
 | Gate | Evidence required |

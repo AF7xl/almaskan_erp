@@ -1,3 +1,5 @@
+import {createConfiguredEdgeReporter,sandboxFailureReason} from "../_shared/edge_incident.mjs";
+const reportEdgeIncident=createConfiguredEdgeReporter();
 import { objectValue, parseTracking } from "./tracking.ts";
 import { resolveSandboxCallback } from "./sandbox_callback.mjs";
 import {createWafeqSandboxProvider} from "./wafeq_sandbox_provider.mjs";
@@ -899,6 +901,7 @@ Deno.serve(async(req:Request)=>{
     return json({authorization_url:url.toString(),...approvalWindow(record.expires_at,true)});
   }catch(error){
     const info=diagnostic(error);
+    reportEdgeIncident("wafeq-sandbox-connect","request",sandboxFailureReason(info));
     console.error("WAFEQ_SANDBOX_FAILURE",JSON.stringify(info));
     return req.method==="GET"?page("Sandbox authorization unavailable. Return to ERP.",503):json({error:"Sandbox authorization unavailable. Try again later.",code:info.public_code},503);
   }

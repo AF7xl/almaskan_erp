@@ -24,6 +24,10 @@ class TriageTests(unittest.TestCase):
                        {"name":"untrusted"},{"conclusion":"success"}]:
             with self.assertRaises(ValueError):
                 summarize(self.run_metadata()|change,[])
+    def test_latest_maintenance_categories(self):
+        steps=[{"name":"M29 private backend incident reporting tests","conclusion":"failure"},{"name":"Verify signed Stripe and durable receipt activate isolated ERP exactly once","conclusion":"failure"}]
+        result=summarize(self.run_metadata(),[{"name":"validate","conclusion":"failure","steps":steps}])
+        self.assertEqual(result["findings"],[{"job":"application","check":"backend_incident_reporting"},{"job":"application","check":"stripe_erp_integration"}])
     def test_missing_details(self):
         self.assertEqual(summarize(self.run_metadata(),[])["findings"],
                          [{"job":"unknown","check":"inspect_workflow"}])
