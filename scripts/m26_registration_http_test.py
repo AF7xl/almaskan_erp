@@ -288,3 +288,28 @@ if os.environ.get("M34_FOUNDER_TEST")=="1":
     assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'c'::integer;",{"c":bank_company})=="1"
     assert call("/rest/v1/erp_company?select=id",bank_token,method="GET")==[{"id":bank_company}]
     print("M34_BANK_PAYMENT_ATTESTATION_AND_NO_DUPLICATE_PASS")
+
+if os.environ.get("M36_COMPLETE_TEST")=="1":
+    assert rpc("erp_my_subscription",bank_token)["live_billing_eligible"] is False
+    complete_owner=owner()
+    complete_token=login(complete_owner)
+    complete_company=int(provision(str(uuid.uuid4()),complete_owner,legal="CI Complete test",short="CI Complete"))
+    complete_request=str(uuid.uuid4())
+    complete_payload={"company":complete_company,"reference":"CI Complete receipt"}
+    denied(lambda:founder("record_complete_bank_payment",complete_payload,complete_request,token=complete_token))
+    assert founder("record_complete_bank_payment",complete_payload,complete_request)=={"recorded":True}
+    assert founder("record_complete_bank_payment",complete_payload,complete_request)=={"recorded":True}
+    denied(lambda:founder("record_bank_payment",complete_payload,complete_request))
+    denied(lambda:founder("record_complete_bank_payment",complete_payload))
+    entitlement=rpc("erp_my_subscription",complete_token)
+    assert entitlement["state"]=="active" and entitlement["plan_code"]=="complete"
+    assert entitlement["company_id"]==complete_company and entitlement["amount_fils"]==44900
+    assert entitlement["live_billing_eligible"] is True
+    assert snapshot()["income_fils"]==124700
+    assert sql("select count(*) from erp_private.saas_complete_periods where request_id=:'r'::uuid and addon_fils=5000;",{"r":complete_request})=="1"
+    rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":complete_company,"p_action":"hold","p_revision":0,"p_reason":"customer_request","p_reference":"CI Complete hold"})
+    held=rpc("erp_my_subscription",complete_token)
+    assert held["state"]=="billing_review" and held["live_billing_eligible"] is False
+    rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":complete_company,"p_action":"release_hold","p_revision":1,"p_reason":"review_resolved","p_reference":"CI Complete restoration"})
+    assert rpc("erp_my_subscription",complete_token)["live_billing_eligible"] is True
+    print("M36_COMPLETE_PAYMENT_ENTITLEMENT_HOLD_AND_REPLAY_PASS")

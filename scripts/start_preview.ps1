@@ -46,6 +46,13 @@ if ($founder -eq '0') {
     Get-Content -Raw scripts/m34_founder_candidate.sql | docker exec -i supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw 'Local founder candidate failed. Do not reset your database.' }
 } elseif ($founder -ne '1') { throw 'Unexpected founder schema status.' }
+# M36 complete subscription candidate, local-only after the M34 guard.
+$complete = (docker exec supabase_db_almaskan_erp_local psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select (to_regclass('erp_private.saas_complete_periods') is not null)::int;" | Out-String).Trim()
+if ($LASTEXITCODE -ne 0) { throw 'Could not check local complete subscription schema.' }
+if ($complete -eq '0') {
+    Get-Content -Raw scripts/m36_complete_candidate.sql | docker exec -i supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE -ne 0) { throw 'Local complete subscription candidate failed.' }
+} elseif ($complete -ne '1') { throw 'Unexpected complete subscription schema status.' }
 $common = @('--dart-define=ERP_ENV=local','--dart-define=ERP_BACKEND_URL=http://127.0.0.1:54321',"--dart-define=ERP_BACKEND_PUBLIC_KEY=$publicKey",'--dart-define=ERP_COMMERCIAL_REGISTRATION=true','--dart-define=ERP_FOUNDER_PREVIEW=true')
 # Optional local error monitoring. Never pass a Sentry auth token into Flutter.
 if ($env:SENTRY_DSN) {

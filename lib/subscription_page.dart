@@ -12,6 +12,7 @@ class SubscriptionPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = status['state'];
+    final complete = state=='active' && status['plan_code']=='complete' && status['amount_fils']==44900;
     final title = switch (state) {
       'trial' => 'Trial active',
       'complimentary' => 'Free access active',
@@ -39,9 +40,9 @@ class SubscriptionPage extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(title, style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 12),
-                Text(state=='complimentary'?'No subscription charge':'${ProposedPricing.standardLabel} / month', style: const TextStyle(fontSize: 24,
+                Text(state=='complimentary'?'No subscription charge':complete?'AED 449 / month':'${ProposedPricing.standardLabel} / month', style: const TextStyle(fontSize: 24,
                   fontWeight: FontWeight.bold)),
-                const Text('Per company. ASP services are separate.'),
+                Text(complete?'Complete plan. Live e-invoicing requires separate provider activation.':'Per company. ASP services are separate.'),
                 if (label != null) ...[
                   const SizedBox(height: 16),
                   Text('Access through $label (UAE time)'),

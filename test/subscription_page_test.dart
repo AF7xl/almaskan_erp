@@ -3,6 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/subscription_page.dart';
 
 void main() {
+  testWidgets('Complete plan is shown only with verified active price', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: SubscriptionPage(
+      status: const {'state':'active','plan_code':'complete','amount_fils':44900,'currency':'AED'},
+      onRefresh: () async {},
+    )));
+    expect(find.text('AED 449 / month'), findsOneWidget);
+    expect(find.textContaining('requires separate provider activation'), findsOneWidget);
+  });
   testWidgets('Expired subscription shows renewal guidance and preserves records',
       (tester) async {
     var checks=0;

@@ -70,6 +70,8 @@ class _FounderPageState extends State<FounderPage> {
   Future<void> companyAction(Map company,String action) async{
     String reference='';
     int days=30;
+    final isBank=action=='record_bank_payment'||action=='record_complete_bank_payment';
+    final price=action=='record_complete_bank_payment'?'449':'399';
     final data=await showDialog<Map<String,dynamic>>(context:context,builder:(context)=>StatefulBuilder(
       builder:(context,update)=>AlertDialog(
         title:Text(switch(action){'grant_free'=>'Give free access','end_free'=>'End free access',_=>'Record bank payment'}),
@@ -87,16 +89,16 @@ class _FounderPageState extends State<FounderPage> {
               DropdownMenuItem(value:0,child:Text('Until I end free access')),
             ],onChanged:(v){if(v!=null)update(()=>days=v);}),
           ]else Text(action=='end_free'?'End complimentary access. Any valid paid subscription or original trial remains in place. Customer records are retained.':
-            'Only use this after independently confirming AED 399 received directly in your bank. A new monthly subscription begins today. Stripe payments must not be recorded here. Any free permission remains after the paid period unless ended. No money is moved.'),
+            'Only use this after independently confirming AED $price received directly in your bank. A new monthly subscription begins today. Stripe payments must not be recorded here. Any free permission remains after the paid period unless ended. No money is moved.'),
           const SizedBox(height:12),
           TextField(maxLength:150,onChanged:(v)=>update(()=>reference=v),decoration:InputDecoration(
-            labelText:action=='record_bank_payment'?'Unique bank receipt reference':'Reason or reference',
+            labelText:isBank?'Unique bank receipt reference':'Reason or reference',
             helperText:'No account numbers, passwords or card details.')),
         ]))),
         actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),
           FilledButton(onPressed:reference.trim().isEmpty?null:()=>Navigator.pop(context,<String,dynamic>{
             'company':company['id'],'revision':company['access_revision'],'days':days,'reference':reference.trim(),
-          }),child:Text(action=='record_bank_payment'?'Confirm received AED 399':'Confirm'))],
+          }),child:Text(isBank?'Confirm received AED $price':'Confirm'))],
       )));
     if(data!=null&&mounted)await submit(action,data);
   }
@@ -161,6 +163,8 @@ class _FounderPageState extends State<FounderPage> {
       for(final company in companies)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(company['legal_name']?.toString()??'Company',style:Theme.of(context).textTheme.titleLarge),
         Text('#${company['id']} · ${stateLabel(company['state'])}'),
+        if(company['state']=='active')Text(company['plan_code']=='complete'?'Complete · AED 449/month':'Standard · AED 399/month'),
+        if(company['live_billing_eligible']==true)const Text('Paid e-invoicing plan. Live service requires provider activation.'),
         if(company['access_ends_before']!=null) Text('Access ends before ${company['access_ends_before']} (UAE)'),
         if(company['has_grant']==true)const Text('Complimentary permission exists. Other access rules still apply.'),
         const SizedBox(height:12),
@@ -171,6 +175,8 @@ class _FounderPageState extends State<FounderPage> {
             OutlinedButton(onPressed:busy?null:()=>companyAction(company,'end_free'),child:const Text('End free access')),
           if(!{'active','billing_review','scheduled'}.contains(company['state']))
             OutlinedButton.icon(onPressed:busy?null:()=>companyAction(company,'record_bank_payment'),icon:const Icon(Icons.account_balance_outlined),label:const Text('Record bank payment')),
+          if(!{'active','billing_review','scheduled'}.contains(company['state']))
+            OutlinedButton.icon(onPressed:busy?null:()=>companyAction(company,'record_complete_bank_payment'),icon:const Icon(Icons.receipt_long_outlined),label:const Text('Record Complete payment (AED 449)')),
         ]),
       ]))),
     ]);
