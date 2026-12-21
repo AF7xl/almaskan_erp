@@ -234,9 +234,11 @@ class _FounderPageState extends State<FounderPage> {
     actions:[IconButton(tooltip:'Refresh',onPressed:busy?null:reload,icon:const Icon(Icons.refresh))]),
     body:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1120),child:FutureBuilder<Map<String,dynamic>>(future:feed,builder:(context,s){
       if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
-      if(s.hasError||!s.hasData)return Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      if(s.hasError||!s.hasData){
+        return Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
         const Text('Could not load this section. No records have been assumed.'),TextButton(onPressed:reload,child:const Text('Try again')),
       ]));
+      }
       final data=s.data!;
       return ListView(padding:const EdgeInsets.all(20),children:[
         if(notice!=null)Card(child:Padding(padding:const EdgeInsets.all(12),child:Text(notice!))),
