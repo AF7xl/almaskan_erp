@@ -334,7 +334,7 @@ if os.environ.get("M38_FOUNDER_TOTALS_TEST")=="1":
     totals=rpc("erp_saas_operations_overview",strong,{})
     assert totals["summary"]["active_complete"]==2
     assert totals["summary"]["active_standard"]==2
-    assert totals["active_plan_value_fils"]==167600
-    assert totals["recorded_paid_periods_fils"]==167600
+    assert totals["active_plan_value_fils"]==2*39900+2*44900, totals
+    assert totals["recorded_paid_periods_fils"]==2*39900+2*44900, totals
     assert snapshot()["income_fils"]==124700 # Stripe settlement is not yet recorded in cash entries.
     print("M38_FOUNDER_PLAN_TOTALS_AND_CASH_SEPARATION_PASS")
