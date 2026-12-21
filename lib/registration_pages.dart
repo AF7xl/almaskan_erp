@@ -101,47 +101,93 @@ class RegistrationQueuePage extends StatefulWidget{
   @override
   State<RegistrationQueuePage> createState()=>_RegistrationQueuePageState();
 }
+
 class _RegistrationQueuePageState extends State<RegistrationQueuePage>{
   late Future<List<Map<String,dynamic>>> feed;
   bool busy=false;
+  String query='';
+  String? notice;
   @override
   void initState(){super.initState();feed=widget.load();}
+
   Future<void> decide(Map<String,dynamic> row,String decision)async{
     if(busy)return;
     String reference='';
-    final result=await showDialog<String>(context:context,builder:(context)=>AlertDialog(
+    final result=await showDialog<String>(context:context,builder:(context)=>StatefulBuilder(
+      builder:(context,update)=>AlertDialog(
       title:Text(decision=='approved'?'Approve company':'Reject request'),
-      content:Column(mainAxisSize:MainAxisSize.min,children:[
-        Text(row['legal_name'].toString()),
-        const Text('Verify the company and owner independently. Approval creates an unsubscribed company only.'),
-        TextField(maxLength:150,onChanged:(v)=>reference=v,decoration:const InputDecoration(labelText:'Review reference')),
-      ]),
+      content:SingleChildScrollView(child:SizedBox(width:440,child:Column(mainAxisSize:MainAxisSize.min,
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(row['legal_name'].toString(),style:Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height:8),
+          Text('${row['owner_name']} · ${row['email']}'),
+          const SizedBox(height:12),
+          Text(decision=='approved'?'Verify the company and owner independently. Approval creates an unsubscribed company only. Activate its trial separately.':
+            'Verify the application independently before rejecting. The applicant will not receive company access.'),
+          const SizedBox(height:14),
+          TextField(maxLength:150,onChanged:(v)=>update(()=>reference=v),
+            decoration:const InputDecoration(labelText:'Review reference',helperText:'Do not enter passwords or sensitive details.'),),
+      ]))),
       actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),
-        FilledButton(onPressed:(){if(reference.trim().isNotEmpty)Navigator.pop(context,reference.trim());},child:const Text('Confirm'))]));
+        FilledButton(onPressed:reference.trim().isEmpty?null:()=>Navigator.pop(context,reference.trim()),
+          child:const Text('Confirm'))])));
     if(!mounted||result==null)return;
-    setState(()=>busy=true);
-    try{await widget.review(row['request_id'].toString(),decision,result);}
-    catch(_){if(mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('We couldn’t confirm your decision. Refresh the requests before trying again.')));}}
+    setState((){busy=true;notice=null;});
+    try{
+      await widget.review(row['request_id'].toString(),decision,result);
+      if(mounted)setState(()=>notice=decision=='approved'?'Company approved. Return to Subscriptions to activate the trial.':'Request rejected.');
+    }
+    catch(_){if(mounted)setState(()=>notice='We couldn’t confirm your decision. Check the refreshed requests before trying again.');}
     finally{if(mounted)setState((){busy=false;feed=widget.load();});}
   }
+
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(leading:IconButton(onPressed:busy?null:widget.back,icon:const Icon(Icons.arrow_back)),title:const Text('Company access requests'),actions:[
-    IconButton(onPressed:busy?null:()=>setState(()=>feed=widget.load()),icon:const Icon(Icons.refresh))]),
-    body:FutureBuilder<List<Map<String,dynamic>>>(future:feed,builder:(context,s){
-      if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
-      if(s.hasError||!s.hasData)return const Center(child:Text('Request list unavailable.'));
-      final rows=s.data!;
-      return ListView(padding:const EdgeInsets.all(20),children:[
-        const Text('Pending requests (up to 100). Approval and trial activation are separate.'),
-        if(rows.isEmpty)const Text('No pending requests.'),
-        for(final row in rows)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(row['legal_name'].toString(),style:Theme.of(context).textTheme.titleLarge),
-          Text('${row['owner_name']} · ${row['email']}'),
-          Wrap(spacing:8,children:[
-            FilledButton(onPressed:busy?null:()=>decide(row,'approved'),child:const Text('Approve')),
-            OutlinedButton(onPressed:busy?null:()=>decide(row,'rejected'),child:const Text('Reject')),
-          ]),
-        ]))),
-      ]);
-    }));
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(
+    leading:IconButton(tooltip:'Back to admin overview',onPressed:busy?null:widget.back,icon:const Icon(Icons.arrow_back)),
+    title:const Text('Registration requests'),actions:[
+      IconButton(tooltip:'Refresh requests',onPressed:busy?null:()=>setState(()=>feed=widget.load()),icon:const Icon(Icons.refresh))]),
+    body:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1100),
+      child:FutureBuilder<List<Map<String,dynamic>>>(future:feed,builder:(context,s){
+        if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
+        if(s.hasError||!s.hasData)return Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          const Text('Request list unavailable.'),const SizedBox(height:12),
+          OutlinedButton(onPressed:busy?null:()=>setState(()=>feed=widget.load()),child:const Text('Retry')),
+        ]));
+        final rows=s.data!;
+        final visible=rows.where((r)=>'${r['legal_name']} ${r['owner_name']} ${r['email']}'.toLowerCase().contains(query.trim().toLowerCase())).toList();
+        return ListView(padding:const EdgeInsets.all(24),children:[
+          Text('Company applications',style:Theme.of(context).textTheme.headlineMedium),
+          const SizedBox(height:5),const Text('Review each business before providing access. Approval and trial activation are separate.'),
+          const SizedBox(height:16),
+          Card(child:Padding(padding:const EdgeInsets.all(18),child:Row(children:[
+            const CircleAvatar(child:Icon(Icons.person_add_alt_1_outlined)),const SizedBox(width:14),
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('${rows.length}${rows.length==100?'+':''} pending requests',style:Theme.of(context).textTheme.titleLarge),
+              const Text('Up to 100 requests loaded'),
+            ])),
+          ]))),
+          if(notice!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(notice!)),
+          const SizedBox(height:12),
+          TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(
+            prefixIcon:Icon(Icons.search),labelText:'Search company, owner or email')),
+          const SizedBox(height:14),
+          if(busy)const LinearProgressIndicator(),
+          if(visible.isEmpty)Card(child:Padding(padding:const EdgeInsets.all(24),child:Text(
+            rows.isEmpty?'No pending requests.':'No matching requests.'))),
+          for(final row in visible)Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Row(children:[
+              const Icon(Icons.business_outlined),const SizedBox(width:10),
+              Expanded(child:Text(row['legal_name'].toString(),style:Theme.of(context).textTheme.titleLarge)),
+              const Chip(label:Text('Pending')),
+            ]),
+            const SizedBox(height:10),Text('Owner: ${row['owner_name']}'),
+            SelectableText('Email: ${row['email']}'),
+            const SizedBox(height:14),
+            Wrap(spacing:8,runSpacing:8,children:[
+              FilledButton.icon(onPressed:busy?null:()=>decide(row,'approved'),icon:const Icon(Icons.check),label:const Text('Approve')),
+              OutlinedButton(onPressed:busy?null:()=>decide(row,'rejected'),child:const Text('Reject')),
+            ]),
+          ]))),
+        ]);
+      }))));
 }
