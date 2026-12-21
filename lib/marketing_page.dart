@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'infit_brand.dart';
+import 'proposed_pricing.dart';
 
 /// Public product information. No live records, credentials, or payments.
 class MarketingPage extends StatefulWidget {
@@ -219,7 +220,7 @@ class _MarketingPageState extends State<MarketingPage>{
     for(final m in modules)check(m.$1),
     check('E-invoicing preparation and supported provider integration'),
     const SizedBox(height:20),cta('Start free trial',widget.onTrial),
-    const SizedBox(height:13),Text('No payment or card required. Approved trial access only. Planned Standard subscription: AED 399 per company/month, VAT inclusive where applicable. ASP fees separate; billing is not active.',style:p(size:12)),
+    const SizedBox(height:13),Text('No payment or card required. Approved trial access only. Planned Standard subscription: ${ProposedPricing.standardLabel} per company/month, VAT inclusive where applicable. Proposed Complete plan with live e-invoicing: ${ProposedPricing.completeLabel} per company/month, subject to provider agreement and document allowance. ASP fees remain separate until approved; billing is not active.',style:p(size:12)),
   ]),padding:const EdgeInsets.all(26));
   Widget questions()=>Column(children:[
     for(final q in const [
@@ -249,7 +250,7 @@ class _MarketingPageState extends State<MarketingPage>{
           KeyedSubtree(key:solutions,child:section('02 / SOLUTIONS','Stop running your business across disconnected files.','From the first enquiry to the final collection, organize the day-to-day workflow of a growing project business.')),
           const SizedBox(height:24),benefits(),const SizedBox(height:76),
           KeyedSubtree(key:einvoice,child:eSection()),const SizedBox(height:76),
-          KeyedSubtree(key:pricing,child:split(section('03 / PRICING','One straightforward plan.','Start with a free trial and get to know the complete workspace. No complicated plan comparison and no active subscription checkout.'),plan(),gap:48)),
+          KeyedSubtree(key:pricing,child:split(section('03 / PRICING','One straightforward plan.','Start with a free trial and get to know the complete workspace. Live e-invoicing pricing is under commercial review. No active subscription checkout.'),plan(),gap:48)),
           const SizedBox(height:76),
           KeyedSubtree(key:faq,child:section('04 / QUESTIONS','Frequently asked questions.','Understand the product, trial and electronic invoicing before getting started.')),
           const SizedBox(height:16),questions(),const SizedBox(height:36),

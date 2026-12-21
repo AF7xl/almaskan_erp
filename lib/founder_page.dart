@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'operations.dart' show parseFils, dayKey;
 import 'infit_brand.dart';
+import 'pricing_planner.dart';
 
 typedef FounderLoad = Future<Map<String,dynamic>> Function(String month);
 typedef FounderCommand = Future<void> Function(String action, Map<String,dynamic> payload);
@@ -200,6 +201,7 @@ class _FounderPageState extends State<FounderPage> {
       Wrap(spacing:8,runSpacing:8,children:[
         FilledButton.icon(onPressed:busy?null:()=>recordMoney('income'),icon:const Icon(Icons.add),label:const Text('Money in')),
         OutlinedButton.icon(onPressed:busy?null:()=>recordMoney('expense'),icon:const Icon(Icons.remove),label:const Text('Money out')),
+        OutlinedButton.icon(onPressed:busy?null:()=>showDialog<void>(context:context,builder:(_)=>const PricingPlanner()),icon:const Icon(Icons.calculate_outlined),label:const Text('Pricing planner')),
       ]),
       const SizedBox(height:16),Text('Recorded entries',style:Theme.of(context).textTheme.titleLarge),
       const Text('Latest 100 for this month. Totals include all non-reversed entries.'),

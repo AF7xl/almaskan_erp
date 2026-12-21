@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'proposed_pricing.dart';
 
 /// Presentation only. Access decisions come from server-side entitlement.
 class SubscriptionPage extends StatelessWidget {
@@ -38,7 +39,7 @@ class SubscriptionPage extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(title, style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 12),
-                Text(state=='complimentary'?'No subscription charge':'AED 399 / month', style: const TextStyle(fontSize: 24,
+                Text(state=='complimentary'?'No subscription charge':'${ProposedPricing.standardLabel} / month', style: const TextStyle(fontSize: 24,
                   fontWeight: FontWeight.bold)),
                 const Text('Per company. ASP services are separate.'),
                 if (label != null) ...[
