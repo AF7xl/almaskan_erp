@@ -4,7 +4,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+
+# Imports must not dirty a fresh approved checkout before its Git gate.
+sys.dont_write_bytecode = True
 
 from m25_prepare_web_release import prepare
 from m25_verify_web_release import verify
@@ -17,6 +21,7 @@ DSN = r"https://[a-fA-F0-9]{32}@o[0-9]+\.ingest(?:\.[a-z]{2})?\.sentry\.io/[0-9]
 COMMIT = r"[0-9a-f]{40}"
 WEB_IRRELEVANT_GENERATED = {
     b" M windows/flutter/generated_plugin_registrant.cc",
+    b" M windows/flutter/generated_plugin_registrant.h",
     b" M windows/flutter/generated_plugins.cmake",
 }
 
@@ -67,7 +72,7 @@ def git(root, *args):
 
 
 def assert_clean(root, commit, *, after_flutter=False):
-    # Initial checkout must be clean. Flutter pub get regenerates these two
+    # Initial checkout must be clean. Flutter pub get regenerates these
     # tracked Windows-only files even on Linux. They are not web inputs.
     # Permit only exact unstaged modifications once our build has started;
     # still reject staged changes, additions, deletions, renames and all

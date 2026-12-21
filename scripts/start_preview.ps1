@@ -39,7 +39,14 @@ if ($exists -eq '0') {
 } elseif ($exists -ne '1') { throw 'Unexpected local schema status.' }
 docker exec supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1 -c "update erp_private.registration_gate set enabled=true; notify pgrst, 'reload schema';"
 if ($LASTEXITCODE -ne 0) { throw 'Local registration gate could not be prepared.' }
-$common = @('--dart-define=ERP_ENV=local','--dart-define=ERP_BACKEND_URL=http://127.0.0.1:54321',"--dart-define=ERP_BACKEND_PUBLIC_KEY=$publicKey",'--dart-define=ERP_COMMERCIAL_REGISTRATION=true')
+# Founder access and accounts are local-only candidates, NOT hosted migrations.
+$founder = (docker exec supabase_db_almaskan_erp_local psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select (to_regclass('erp_private.founder_cash_entries') is not null)::int;" | Out-String).Trim()
+if ($LASTEXITCODE -ne 0) { throw 'Could not check local founder schema.' }
+if ($founder -eq '0') {
+    Get-Content -Raw scripts/m34_founder_candidate.sql | docker exec -i supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE -ne 0) { throw 'Local founder candidate failed. Do not reset your database.' }
+} elseif ($founder -ne '1') { throw 'Unexpected founder schema status.' }
+$common = @('--dart-define=ERP_ENV=local','--dart-define=ERP_BACKEND_URL=http://127.0.0.1:54321',"--dart-define=ERP_BACKEND_PUBLIC_KEY=$publicKey",'--dart-define=ERP_COMMERCIAL_REGISTRATION=true','--dart-define=ERP_FOUNDER_PREVIEW=true')
 # Optional local error monitoring. Never pass a Sentry auth token into Flutter.
 if ($env:SENTRY_DSN) {
     if ($env:SENTRY_DSN -cnotmatch '^https://[a-fA-F0-9]{32}@o[0-9]+\.ingest(?:\.[a-z]{2})?\.sentry\.io/[0-9]+$') {
@@ -79,4 +86,5 @@ if ($View -eq 'admin') {
     flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3003 @common --dart-define=ERP_DOCUMENT_DESIGNS=true
 }
 if ($LASTEXITCODE -ne 0) { throw 'Local preview failed.' }
+
 

@@ -28,4 +28,25 @@ void main(){
     expect(find.byType(TextField),findsNothing);
     expect(find.text('Submit access request'),findsNothing);
   });
+
+  testWidgets('Operator approval must include explicit evidence',(tester)async{
+    final calls=<String>[];
+    await tester.pumpWidget(MaterialApp(home:RegistrationQueuePage(
+      load:()async=>[{'request_id':'request-1','legal_name':'Synthetic pending company',
+        'owner_name':'Test owner','email':'owner@example.invalid'}],
+      review:(id,decision,reference)async=>calls.add('$id:$decision:$reference'),
+      back:(){},
+    )));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Approve'));
+    await tester.tap(find.text('Approve'));
+    await tester.pumpAndSettle();
+    expect(calls,isEmpty);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Confirm')).onPressed,isNull);
+    await tester.enterText(find.byType(TextField).last,'Synthetic verification');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(calls,['request-1:approved:Synthetic verification']);
+  });
 }

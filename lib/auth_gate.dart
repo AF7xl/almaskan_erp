@@ -10,6 +10,7 @@ import 'invite_password_setup.dart';
 import 'subscription_page.dart';
 import 'project_viewer_page.dart';
 import 'operations_page.dart';
+import 'founder_page.dart';
 import 'registration_pages.dart';
 
 class AuthGate extends StatefulWidget {
@@ -34,6 +35,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   static const commercialRegistration=bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION');
   String? registrationState;
   bool reviewQueue=false;
+  String? founderSection;
+  static const founderPreview=bool.fromEnvironment('ERP_FOUNDER_PREVIEW');
   static const operatorConsole=bool.fromEnvironment('ERP_OPERATOR_CONSOLE');
   bool signingOut = false;
   bool needsMfa=false;
@@ -55,7 +58,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       onError: (Object e) {
         if (!mounted) return;
         request++;
-        setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; registrationState=null; reviewQueue=false; setupUserId = null; loading = false; error = 'Your session has ended. Please try again or sign in.'; });
+        setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; registrationState=null; reviewQueue=false; founderSection=null; setupUserId = null; loading = false; error = 'Your session has ended. Please try again or sign in.'; });
       });
     refresh();
   }
@@ -103,7 +106,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           billing=Map<String,dynamic>.from(result as Map);
         }
         if (!mounted || generation!=request || client.auth.currentUser?.id!=user.id) return;
-        if (billing!=null && !{'trial','active','grace'}.contains(billing['state'])) {
+        if (billing!=null && !{'trial','active','grace','complimentary'}.contains(billing['state'])) {
           setState(() {
             member=null; companies=[]; verifiedUserId=null; setupUserId=null;
             subscriptionStatus=billing; viewerWorkspace=null; operationsOverview=null; needsMfa=false; mfaFactors={};
@@ -166,7 +169,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   Future<void> signOut() async {
     if(signingOut)return;
     request++;
-    setState((){signingOut=true;verifiedUserId=null;setupUserId=null;subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null;member=null;companies=[];needsMfa=false;mfaFactors={};error=null;loading=true;});
+    setState((){signingOut=true;founderSection=null;reviewQueue=false;verifiedUserId=null;setupUserId=null;subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null;member=null;companies=[];needsMfa=false;mfaFactors={};error=null;loading=true;});
     try {
       await client.auth.signOut();
       if(!mounted)return;
@@ -195,6 +198,34 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       await refresh();
     });}
     if (operatorConsole && operationsOverview!=null && error==null) {
+      if(founderPreview && founderSection!=null){
+        final identity=verifiedUserId;
+        void guard(){
+          if(identity==null||identity!=client.auth.currentUser?.id||identity!=verifiedUserId||signingOut||operationsOverview==null)throw StateError('Operator session changed');
+        }
+        final asOf=DateTime.tryParse(operationsOverview!['as_of']?.toString()??'');
+        if(asOf!=null){
+          return FounderPage(key:ValueKey('$identity:$founderSection'),section:founderSection!,today:asOf,
+            back:(){setState(()=>founderSection=null);refresh();},
+            load:(month)async{
+              guard();
+              final result=await client.rpc('erp_founder_snapshot',params:{'p_month':month});
+              guard();
+              return Map<String,dynamic>.from(result as Map);
+            },
+            command:(action,payload)async{
+              guard();
+              final random=Random.secure();
+              final bytes=List<int>.generate(16,(_)=>random.nextInt(256));
+              bytes[6]=(bytes[6]&15)|64;
+              bytes[8]=(bytes[8]&63)|128;
+              final hex=bytes.map((b)=>b.toRadixString(16).padLeft(2,'0')).join();
+              final id='${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
+              await client.rpc('erp_founder_command',params:{'p_request':id,'p_action':action,'p_payload':payload});
+              guard();
+            });
+        }
+      }
       if(commercialRegistration && reviewQueue){
         final identity=verifiedUserId;
         void guard(){
@@ -213,6 +244,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           });
       }
       return OperationsPage(overview:operationsOverview!,onRefresh:()=>refresh(),
+        onFounder:founderPreview? (section)=>setState(()=>founderSection=section):null,
         onRegistration:commercialRegistration?()=>setState(()=>reviewQueue=true):null,
         onSignOut:signOut,onCommand:(company,action,revision,reason,reference) async {
           final identity=client.auth.currentUser?.id;
@@ -359,3 +391,4 @@ class _LoginPageState extends State<LoginPage> {
     return wide?Row(children:[Expanded(child:brandPanel()),Expanded(child:formArea)]):formArea;
   }));
 }
+

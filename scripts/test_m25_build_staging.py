@@ -97,15 +97,17 @@ class StagingBuildTests(unittest.TestCase):
             generated = root / 'windows/flutter'
             generated.mkdir(parents=True)
             plugin = generated / 'generated_plugin_registrant.cc'
+            header = generated / 'generated_plugin_registrant.h'
             cmake = generated / 'generated_plugins.cmake'
             lock = root / 'pubspec.lock'
-            for file in (plugin, cmake, lock):
+            for file in (plugin, header, cmake, lock):
                 file.write_text('original\n')
             git('add', '.')
             git('commit', '-qm', 'fixture')
             revision = git('rev-parse', 'HEAD')
             assert_clean(root, revision)
             plugin.write_text('generated\n')
+            header.write_text('generated\n')
             cmake.write_text('generated\n')
             with self.assertRaises(ValueError):
                 assert_clean(root, revision)
