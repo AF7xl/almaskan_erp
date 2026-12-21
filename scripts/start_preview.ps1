@@ -1,6 +1,7 @@
 # Local preview launcher. No hosted database, cloud deployment or real payments.
-param([Parameter(Mandatory=$true)][ValidateSet('website','admin','erp')][string]$View)
+param([Parameter(Mandatory=$true)][ValidateSet('website','admin','erp')][string]$View, [switch]$ExistingApplicant)
 $ErrorActionPreference = 'Stop'
+if ($ExistingApplicant -and $View -ne 'erp') { throw '-ExistingApplicant is only for the ERP view.' }
 if (-not (Test-Path 'lib/main.dart') -or -not (Test-Path 'supabase/config.toml')) {
     throw 'Run from the almaskan_erp repository root.'
 }
@@ -61,8 +62,19 @@ if ($View -eq 'admin') {
     Remove-Variable configJson,config
     flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3002 @common --dart-define=ERP_OPERATOR_CONSOLE=true
 } else {
-    $configJson | python scripts/m26_rehearse_customer_local.py
-    if ($LASTEXITCODE -ne 0) { throw 'Local customer not provisioned.' }
+    if (-not $ExistingApplicant) {
+        $configJson | python scripts/m26_rehearse_customer_local.py
+        if ($LASTEXITCODE -ne 0) { throw 'Local customer not provisioned.' }
+    } else {
+        # Install payment rehearsal schema only on the dedicated local DB.
+        $bridge = (docker exec supabase_db_almaskan_erp_local psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select (to_regclass('erp_private.stripe_test_bindings') is not null)::int;" | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Could not verify local payment rehearsal schema.' }
+        if ($bridge -eq '0') {
+            Get-Content -Raw scripts/m22_stripe_to_erp_local.sql | docker exec -i supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1
+            if ($LASTEXITCODE -ne 0) { throw 'Local payment rehearsal schema failed.' }
+        } elseif ($bridge -ne '1') { throw 'Unexpected local payment rehearsal schema.' }
+        Write-Host 'Use the pending applicant credentials from the admin terminal. No new company created.'
+    }
     Remove-Variable configJson,config
     flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3003 @common --dart-define=ERP_DOCUMENT_DESIGNS=true
 }

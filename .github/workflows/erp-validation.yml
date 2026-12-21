@@ -28,6 +28,8 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_m25_*.py'
       - name: M24 sanitized maintenance triage tests
         run: python3 -m unittest discover -s scripts -p 'test_m24_*.py'
+      - name: M27 ASP billing reconciliation (synthetic only)
+        run: python3 -m unittest discover -s scripts -p 'test_m27_*.py'
       - name: M22 subscription payment evidence contracts
         run: python3 -m unittest discover -s scripts -p test_m22_stripe_evidence.py
       - name: M22 Stripe sandbox SDK and reconciliation tests (no provider credentials)

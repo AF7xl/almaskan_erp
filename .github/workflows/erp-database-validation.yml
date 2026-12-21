@@ -38,6 +38,7 @@ on:
       - 'scripts/m26_registration_candidate.sql'
       - 'scripts/m26_registration_http_test.py'
       - 'scripts/m26_rehearse_customer_local.py'
+      - 'scripts/m27_local_subscription_rehearsal.py'
       - '.github/workflows/erp-database-validation.yml'
   pull_request:
     branches: [main, feature/einvoicing-mode-workspaces]
@@ -108,7 +109,7 @@ jobs:
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m23_operations_http_test.py
       - name: Stage commercial registration candidate in disposable database only
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m26_registration_candidate.sql
-      - name: Verify controlled registration MFA review and separate trial
+      - name: Verify registration, MFA review, trial and same-customer paid rehearsal
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m26_registration_http_test.py
       - name: Verify fresh local full ERP customer rehearsal without credential output
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m26_rehearse_customer_local.py --verify-only

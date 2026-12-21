@@ -42,8 +42,8 @@ def denied(fn,statuses=(400,401,403,404,409)):
         return
     raise AssertionError("Unexpected API access")
 
-def owner(confirmed=True):
-    email="ci-m21-"+uuid.uuid4().hex+"@example.com"
+def owner(confirmed=True, applicant=False):
+    email=("erp-applicant-"+uuid.uuid4().hex[:12] if applicant else "ci-m21-"+uuid.uuid4().hex)+"@example.com"
     password=secrets.token_urlsafe(24)
     result=call("/auth/v1/admin/users",data={"email":email,"password":password,
                                             "email_confirm":confirmed},admin=True)
@@ -86,7 +86,7 @@ def enroll(token):
     result=call("/auth/v1/factors/"+factor["id"]+"/verify",token,{"challenge_id":challenge["id"],"code":code})
     return result["access_token"],factor["id"]
 
-app,other,op=owner(),owner(),owner()
+app,other,op=owner(applicant=True),owner(),owner()
 at,bt,ot=login(app),login(other),login(op)
 sql("insert into erp_private.saas_operators(user_id) values(:'user'::uuid);",{"user":op[0]})
 def rpc(name,token,args=None):
@@ -163,6 +163,37 @@ denied(lambda:add("erp_customers",{"name":"Blocked trial write"}))
 rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":company,"p_action":"release_hold","p_revision":1,"p_reason":"review_resolved","p_reference":"CI restore access"})
 assert get("erp_invoice_balances",invoice["id"])[0]["outstanding_fils"]==550000
 print("M26_NEW_CUSTOMER_QUOTE_INVOICE_PAYMENT_EXPENSE_REPORT_ISOLATION_PASS")
+# Continue the SAME approved customer from trial to paid access. This
+# invokes the trusted local fixture boundary only; the preceding M22 workflow
+# independently exercises signed provider events and canonical evidence.
+# It is not a real Checkout or provider webhook acceptance.
+def pay_fixture(expected):
+    result=subprocess.run([sys.executable,"scripts/m27_local_subscription_rehearsal.py",
+                           "--applicant",app[1],"--confirm-synthetic-payment"],
+                          input=json.dumps(cfg),text=True,capture_output=True,timeout=45)
+    assert result.returncode==0,result.stderr
+    assert result.stdout.startswith("LOCAL_PAID_REHEARSAL_"+expected.upper()+":")
+pay_fixture("posted")
+pay_fixture("duplicate")
+assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'company'::integer;",{"company":str(company)})=="1"
+assert rpc("erp_my_subscription",at)["state"]=="active"
+assert get("erp_invoice_balances",invoice["id"])[0]["outstanding_fils"]==550000
+assert get("erp_invoices",invoice["id"],bt)==[]
+assert get("erp_invoices",invoice["id"],strong)==[]
+# Paid account uses the same records; create a new customer only as this tenant.
+paid_customer=add("erp_customers",{"name":"Synthetic paid-period customer"})
+assert get("erp_customers",paid_customer["id"],bt)==[]
+assert len(get("erp_customers",paid_customer["id"]))==1
+# No subsequent payment replay can bypass a reviewed restriction.
+rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":company,"p_action":"hold","p_revision":2,"p_reason":"customer_request","p_reference":"CI paid-account hold"})
+pay_fixture("duplicate")
+assert rpc("erp_my_subscription",at)["state"]=="billing_review"
+assert get("erp_invoices",invoice["id"])==[]
+rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":company,"p_action":"release_hold","p_revision":3,"p_reason":"review_resolved","p_reference":"CI paid-account recovery"})
+assert rpc("erp_my_subscription",at)["state"]=="active"
+assert get("erp_invoice_balances",invoice["id"])[0]["outstanding_fils"]==550000
+print("M27_SAME_CUSTOMER_TRIAL_TO_PAID_REPLAY_AND_RECOVERY_PASS")
+
 assert rpc("erp_request_registration",bt,details)=={"state":"pending"}
 second=rpc("erp_registration_queue",strong)[0]["request_id"]
 assert rpc("erp_review_registration",strong,{"p_request":second,"p_decision":"rejected","p_reference":"CI rejection"})["state"]=="rejected"
