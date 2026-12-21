@@ -324,7 +324,8 @@ class _OperationsPageState extends State<OperationsPage> {
   ]);
 
   Widget companyTable(List<Map> items)=>LayoutBuilder(builder:(context,c){
-    if(c.maxWidth<900)return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(c.maxWidth<900){
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       for(final company in items) Padding(padding:const EdgeInsets.only(bottom:12),child:panel(
         Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(company['legal_name']?.toString()??'Company',style:Theme.of(context).textTheme.titleMedium),
@@ -335,6 +336,7 @@ class _OperationsPageState extends State<OperationsPage> {
           const SizedBox(height:12),companyActions(company),
         ]),padding:const EdgeInsets.all(15))),
     ]);
+    }
     return panel(SizedBox(width:c.maxWidth,child:DataTable(
       horizontalMargin:12,columnSpacing:14,showBottomBorder:false,
       dataRowMinHeight:64,dataRowMaxHeight:112,

@@ -149,10 +149,12 @@ class _RegistrationQueuePageState extends State<RegistrationQueuePage>{
     body:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1100),
       child:FutureBuilder<List<Map<String,dynamic>>>(future:feed,builder:(context,s){
         if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
-        if(s.hasError||!s.hasData)return Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        if(s.hasError||!s.hasData){
+          return Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
           const Text('Request list unavailable.'),const SizedBox(height:12),
           OutlinedButton(onPressed:busy?null:()=>setState(()=>feed=widget.load()),child:const Text('Retry')),
         ]));
+        }
         final rows=s.data!;
         final visible=rows.where((r)=>'${r['legal_name']} ${r['owner_name']} ${r['email']}'.toLowerCase().contains(query.trim().toLowerCase())).toList();
         return ListView(padding:const EdgeInsets.all(24),children:[
