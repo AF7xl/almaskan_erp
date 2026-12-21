@@ -37,6 +37,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/stripe-sdk"
           "$RUNNER_TEMP/stripe-sdk/bin/pip" install stripe==17.1.0
           "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m22_stripe_sandbox.py
+          "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m28_stripe_event_worker.py
       - name: Wafeq sandbox OAuth unit tests
         run: python3 -m unittest discover -s scripts -p test_wafeq_sandbox_oauth.py
       - name: E-invoice conversion fixture tests

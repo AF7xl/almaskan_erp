@@ -68,6 +68,10 @@ per ERP company or real provider export/reconciliation; those need agreement
 and validated mappings. No real receipt evidence or customer data belongs
 in these files or in Git.
 
+## M28 billing event rehearsal
+
+The durable local Stripe worker and review controls are documented in [M28 billing rehearsal](M28_BILLING_REHEARSAL.md). These are sandbox-only and do not authorize live billing or replace hosted worker implementation.
+
 ## Remaining acceptance / implementation gates (all must be explicitly verified)
 
 | Gate | Evidence required |
