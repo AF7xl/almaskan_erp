@@ -73,7 +73,9 @@ class _PricingPlannerState extends State<PricingPlanner> {
     final asp = parsePlanningAed(values['asp']!);
     final other = parsePlanningAed(values['other']!);
     if (standard == null || live == null || fixed == null || support == null ||
-        asp == null || other == null || standard + live > 100000) return null;
+        asp == null || other == null || standard + live > 100000) {
+      return null;
+    }
     return PriceScenario(standard: standard, live: live, fixedFils: fixed,
       supportFils: support, aspFils: asp, otherFils: other, vatIncluded: vat,
       cardPayments: cards);
