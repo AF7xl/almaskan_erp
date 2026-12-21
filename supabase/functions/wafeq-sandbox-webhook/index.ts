@@ -1,3 +1,5 @@
+import {createConfiguredEdgeReporter} from "../_shared/edge_incident.mjs";
+const reportEdgeIncident=createConfiguredEdgeReporter();
 import {verifyWebhook,parseSandboxEvent} from "./webhook_security.mjs";
 const base=Deno.env.get("SUPABASE_URL")??"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
 const secrets=[Deno.env.get("WAFEQ_SANDBOX_WEBHOOK_SECRET"),Deno.env.get("WAFEQ_SANDBOX_WEBHOOK_PREVIOUS_SECRET")].filter(Boolean);
@@ -22,9 +24,11 @@ Deno.serve(async req=>{
   if(req.method!=="POST")return respond(405);
   // Fail closed before parsing untrusted input; sandbox secret is never a live secret.
   if(!secrets.length||!base.startsWith("https://")||!service)return respond(503);
+  let verified=false;
   try{
     const raw=await boundedBody(req);if(!raw)return respond(413);
     if(!await verifyWebhook(raw,req.headers,secrets))return respond(401);
+    verified=true;
     let payload:unknown;
     try{payload=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));}catch{return respond(400);}
     const event=parseSandboxEvent(payload,req.headers.get("webhook-id"));
@@ -47,6 +51,7 @@ Deno.serve(async req=>{
     // Store minimal immutable evidence. No event updates invoice or tax status.
     await db(table,{on_conflict:"event_id"},{...event.fields,body_sha256:digest,synthetic_source_id:sourceId,grant_id:grantId});
     const durable=await db(table,{select:"body_sha256",event_id:"eq."+event.fields.event_id,limit:"1"});
-    return respond(durable.length!==1?503:durable[0].body_sha256===digest?204:409);
-  }catch{return respond(503);}
+    if(durable.length!==1){reportEdgeIncident("wafeq-sandbox-webhook","webhook","completion_unconfirmed");return respond(503);}
+    return respond(durable[0].body_sha256===digest?204:409);
+  }catch{if(verified)reportEdgeIncident("wafeq-sandbox-webhook","webhook","storage_unavailable");return respond(503);}
 });

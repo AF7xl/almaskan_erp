@@ -1,3 +1,5 @@
+import {createConfiguredEdgeReporter} from "../_shared/edge_incident.mjs";
+const reportEdgeIncident=createConfiguredEdgeReporter();
 import {scopesForMode,validLiveKey,expectedTin,readLiveAuthorization,allowedScopedRpc,boundedProviderJson} from "./live_identity.mjs";
 import {compareRegisteredSeller,readReachability,checkLocalArchive} from "./live_preflight.mjs";
 import {createLiveWorkflow} from "./live_workflow.mjs";
@@ -477,5 +479,5 @@ Deno.serve(async req=>{
     const url=new URL(AUTH);
     url.search=new URLSearchParams({response_type:"code",client_id:clientId,redirect_uri:callback,scope:scopesForMode(mode).join(" "),state:stateToken,code_challenge:b64(await digest(verifier)),code_challenge_method:"S256",grant_label:mode==="outgoing"?"Al Maskan ERP live outgoing invoices":"Al Maskan ERP live read-only",external_id:external,tin_hint:tin}).toString();
     return json({authorization_url:url.toString()});
-  }catch{return req.method==="GET"?page("Live authorization unavailable.",503):json({error:"Live setup unavailable"},503);}
+  }catch{reportEdgeIncident("wafeq-live-connect","request","internal");return req.method==="GET"?page("Live authorization unavailable.",503):json({error:"Live setup unavailable"},503);}
 });

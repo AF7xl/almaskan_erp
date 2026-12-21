@@ -11,6 +11,10 @@ HEADERS="""/*
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   X-Robots-Tag: noindex, nofollow
+/
+  Cache-Control: no-cache, must-revalidate
+/erp-release.json
+  Cache-Control: no-cache, must-revalidate
 /index.html
   Cache-Control: no-cache, must-revalidate
 /flutter_bootstrap.js
@@ -23,7 +27,7 @@ HEADERS="""/*
 # Keep CSP separate until actual Flutter renderer, fonts, Auth and PDF flows
 # have been checked in a hosted browser. No permissive wildcard CSP implied.
 def prepare(root, target, commit):
-    if target not in {"staging","production","operator","demo"}:
+    if target not in {"staging","staging-operator","production","operator","demo"}:
         raise ValueError("Explicit hosting target required")
     if not re.fullmatch(r"[0-9a-f]{40}",commit):
         raise ValueError("Full commit required")

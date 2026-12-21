@@ -14,11 +14,11 @@ def check(base,target,commit,opener=None):
     if (u.scheme!="https" or not u.hostname or u.username or u.password or u.port
         or u.path not in {"","/"} or u.query or u.fragment):
         raise ValueError("HTTPS origin required")
-    if target not in {"staging","production","operator","demo"} or not re.fullmatch(r"[a-f0-9]{40}",commit):
+    if target not in {"staging","staging-operator","production","operator","demo"} or not re.fullmatch(r"[a-f0-9]{40}",commit):
         raise ValueError("Invalid expected release")
     opener=opener or urllib.request.build_opener(NoRedirect())
     def fetch(path,limit):
-        req=urllib.request.Request(base.rstrip("/")+path,headers={"User-Agent":"ERP-release-health/1"})
+        req=urllib.request.Request(base.rstrip("/")+path,headers={"User-Agent":"ERP-release-health/1","Cache-Control":"no-cache"})
         with opener.open(req,timeout=15) as response:
             if response.status!=200:raise ValueError("Unexpected response")
             body=response.read(limit+1)

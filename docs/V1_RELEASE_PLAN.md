@@ -20,34 +20,55 @@ The feature/einvoicing-mode-workspaces candidate at d275e6a3ae48546be6f6c3ce221f
 passed ERP validation and Windows release in GitHub Actions run 50459425951.
 This includes Flutter tests, browser image import, PDF checks, release web,
 operator and standalone demo builds. These are synthetic checks, not hosted
-acceptance or proof of tax compliance. The new staging packaging script needs
-its own CI acceptance.
+acceptance or proof of tax compliance. The synthetic staging packaging CI step builds on a fresh detached checkout
+with fictional references and a fictional publishable key; it does not run,
+publish, or deploy the bundle. The archive manifest checks bytes and target;
+it is not a signature. Hosted acceptance and real rollback remain pending.
 
 ## One staging build, then one end-to-end acceptance
 
-Provision a distinct approved staging and production project (no existing
-internal ERP or website project). Only the staging project's public key is
-used in the client; the production ref must be distinct. Confirm project
-ownership, selected plan and costs before provisioning. A release bundle
-does not deploy or modify a database.
+Owner decision: reuse the existing hosted InfitBooks project (formerly the
+internal ERP project) for private staging only, provided its data is
+confirmed fictional. Keep local Docker for development. Do not provision a
+production project yet; when approved, production must use a new, distinct,
+clean project. Never use the legacy project or the website project as
+production. No new paid resources or hosted deployments without approval.
+
+Before deploying, confirm the target project in the dashboard, take and
+verify a restorable backup (database, Auth, storage and separately protected
+configuration), compare migration history to the approved revision, and
+review/apply outstanding migrations with explicit hosted-change approval.
+Deploy only matching reviewed Edge Functions. Verify live e-invoice and
+payment gates are locked, no live credentials are configured, public
+registration is disabled server-side, and private hosting access is in place.
+A client-side environment flag is not a substitute for backend authorization.
 
 From a clean checkout of the approved feature revision:
 
 ```powershell
 $env:INFIT_APPROVED_COMMIT = git rev-parse HEAD
 $env:INFIT_STAGING_REF = Read-Host 'Approved staging project ref'
-$env:INFIT_PRODUCTION_REF = Read-Host 'Approved separate production project ref'
+$env:INFIT_EXISTING_STAGING_APPROVED = 'true'
+Remove-Item Env:INFIT_PRODUCTION_REF -ErrorAction SilentlyContinue
 $env:INFIT_STAGING_PUBLIC_KEY = Read-Host 'Staging publishable key'
 # Optional: provide the separate staging Sentry public DSN.
 python scripts/m25_build_staging.py
 ```
 
+This explicit opt-in is only for the known existing staging candidate.
+For a normal distinct staging project, remove the opt-in and specify a
+separate production ref. The reused staging build disables commercial
+self-registration; establish and test private operator-controlled test
+accounts before accepting onboarding. Do not relax backend isolation to
+make onboarding work.
+
 The command refuses mismatched revisions, dirty checkouts, existing build/web,
-internal or reused project refs, and non-publishable keys. It binds the Flutter
-target to staging, prepares headers and a hash manifest, and verifies the
-bundle. It does not prove the chosen refs belong to the right project, that
-the key belongs to staging, that server gates are closed or that hosted
-access/authentication works. Do not deploy until those checks are complete.
+unapproved internal or reused project refs, and non-publishable keys. It binds
+the Flutter target to staging, prepares headers and a hash manifest, and
+verifies the bundle. It does not prove project ownership, key ownership,
+server gates or hosted access. A release bundle does not deploy or modify a
+database. Keep secrets, backup contents and account details out of GitHub
+and build artifacts. A local or CI bundle is not hosted acceptance.
 
 | Release gate | Required evidence |
 | --- | --- |

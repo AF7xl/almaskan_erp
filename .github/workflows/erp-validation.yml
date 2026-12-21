@@ -26,8 +26,12 @@ jobs:
           python3 scripts/m24_repair_review.py --base "$BASE_SHA" --head "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: M25 hosting package contract tests
         run: python3 -m unittest discover -s scripts -p 'test_m25_*.py'
+      - name: M30 private staging access contract tests
+        run: python3 -m unittest discover -s scripts -p 'test_m30_private_staging_check.py'
       - name: M24 sanitized maintenance triage tests
         run: python3 -m unittest discover -s scripts -p 'test_m24_*.py'
+      - name: M27 ASP billing reconciliation (synthetic only)
+        run: python3 -m unittest discover -s scripts -p 'test_m27_*.py'
       - name: M22 subscription payment evidence contracts
         run: python3 -m unittest discover -s scripts -p test_m22_stripe_evidence.py
       - name: M22 Stripe sandbox SDK and reconciliation tests (no provider credentials)
@@ -35,12 +39,15 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/stripe-sdk"
           "$RUNNER_TEMP/stripe-sdk/bin/pip" install stripe==17.1.0
           "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m22_stripe_sandbox.py
+          "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m28_stripe_event_worker.py
       - name: Wafeq sandbox OAuth unit tests
         run: python3 -m unittest discover -s scripts -p test_wafeq_sandbox_oauth.py
       - name: E-invoice conversion fixture tests
         run: node --test supabase/functions/wafeq-sandbox-connect/customer_sandbox_workflow.test.mjs supabase/functions/wafeq-sandbox-connect/percentage_mapper_test.mjs supabase/functions/wafeq-sandbox-connect/contract_reconciliation_test.mjs supabase/functions/wafeq-sandbox-connect/erp_invoice_preview_test.mjs supabase/functions/wafeq-sandbox-connect/erp_invoice_guide_test.mjs supabase/functions/wafeq-sandbox-connect/synthetic_erp_draft_test.mjs supabase/functions/wafeq-sandbox-connect/submission_recovery_test.mjs supabase/functions/wafeq-sandbox-webhook/webhook_security_test.mjs supabase/functions/wafeq-live-connect/live_identity_test.mjs supabase/functions/wafeq-live-connect/live_preflight_test.mjs supabase/functions/wafeq-live-connect/live_submission_machine_test.mjs supabase/functions/wafeq-live-connect/live_provider_test.mjs supabase/functions/wafeq-live-connect/live_tracking_test.mjs supabase/functions/wafeq-live-tracking-worker/worker_test.mjs supabase/functions/wafeq-live-connect/live_workflow_test.mjs supabase/functions/wafeq-live-connect/credit_note_candidate_test.mjs supabase/functions/wafeq-live-connect/incoming_reader_test.mjs
       - name: M18 server file inspection contract tests
         run: python3 -m unittest discover -s scripts -p test_m18_file_inspection.py
+      - name: M29 private backend incident reporting tests
+        run: node --test supabase/functions/_shared/edge_incident_test.mjs
       - name: Sandbox API session security tests
         run: node --test supabase/functions/wafeq-sandbox-connect/session_access_test.mjs supabase/functions/wafeq-sandbox-connect/backend_diagnostics.test.mjs
       - name: Install pinned Flutter SDK
@@ -63,13 +70,38 @@ jobs:
           command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
           ERP_PDF_DESIGN_FIXTURES="$RUNNER_TEMP/erp-pdf-design" flutter test test/document_design_test.dart
           python3 scripts/check_document_design_pdfs.py "$RUNNER_TEMP/erp-pdf-design"
+      - name: Build and verify fictional staging release (no deployment)
+        env:
+          INFIT_APPROVED_COMMIT: ${{ github.sha }}
+          INFIT_STAGING_REF: ssssssssssssssssssss
+          INFIT_PRODUCTION_REF: pppppppppppppppppppp
+          INFIT_STAGING_PUBLIC_KEY: sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxx
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/infitbooks-staging-contract" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/infitbooks-staging-contract"
+          if ! python3 scripts/m25_build_staging.py; then
+            # This throwaway checkout has fictional values only; identify generated paths.
+            git status --short --untracked-files=all
+            exit 1
+          fi
+          python3 scripts/m25_verify_web_release.py build/web staging "$GITHUB_SHA"
+          echo "Fictional staging package verified. Do not deploy or publish this bundle."
       - name: Build web
         run: flutter build web --release
       - name: Compile separate operator web console
+        env:
+          INFIT_APPROVED_COMMIT: ${{ github.sha }}
+          INFIT_STAGING_REF: ssssssssssssssssssss
+          INFIT_PRODUCTION_REF: pppppppppppppppppppp
+          INFIT_STAGING_PUBLIC_KEY: sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxx
+          PYTHONDONTWRITEBYTECODE: '1'
         run: |
-          rm -rf build/web
-          flutter build web --release --dart-define=ERP_OPERATOR_CONSOLE=true
-          test -s build/web/main.dart.js
+          git worktree add --detach "$RUNNER_TEMP/infitbooks-operator-contract" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/infitbooks-operator-contract"
+          python3 scripts/m25_build_staging.py --operator
+          python3 scripts/m25_verify_web_release.py build/web staging-operator "$GITHUB_SHA"
+          echo "Fictional private staging operator package verified. No deployment."
       - name: Compile standalone synthetic demo and check isolation
         run: |
           rm -rf build/web

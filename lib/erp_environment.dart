@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 /// Build-time environment selection. Never accept a service-role/secret key.
-/// Existing internal ERP is retained for compatibility, not commercial hosting.
+/// Existing ERP may be explicitly repurposed as staging, never production.
 enum ErpEnvironment { internal, local, staging, production, demo }
 
 class ErpEnvironmentConfig {
@@ -17,6 +17,7 @@ class ErpEnvironmentConfig {
     required String target, required bool legacyTest, required bool legacyDemo,
     required String url, required String key, required String projectRef,
     required String otherHostedRef,
+    bool existingStagingApproved=false,
   }) {
     final name=target.isEmpty?(legacyDemo?'demo':legacyTest?'local':'internal'):target;
     if ((legacyTest&&legacyDemo)||(legacyTest&&name!='local')||
@@ -25,6 +26,11 @@ class ErpEnvironmentConfig {
     }
     final environment=ErpEnvironment.values.where((e)=>e.name==name).firstOrNull;
     if(environment==null)throw const FormatException('Unknown ERP environment');
+    final reusedStaging=existingStagingApproved &&
+        environment==ErpEnvironment.staging && projectRef==internalRef;
+    if(existingStagingApproved && !reusedStaging){
+      throw const FormatException('Existing ERP approval is specific to staging');
+    }
     if(environment==ErpEnvironment.demo || environment==ErpEnvironment.internal) {
       if(url.isNotEmpty||key.isNotEmpty||projectRef.isNotEmpty||otherHostedRef.isNotEmpty){
         throw const FormatException('Unexpected environment override');
@@ -47,10 +53,13 @@ class ErpEnvironmentConfig {
       }
     } else {
       final refPattern=RegExp(r'^[a-z0-9]{20}$');
-      if (!refPattern.hasMatch(projectRef)||!refPattern.hasMatch(otherHostedRef)||
+      final otherValid=refPattern.hasMatch(otherHostedRef)||
+          (reusedStaging && otherHostedRef.isEmpty);
+      if (!refPattern.hasMatch(projectRef)||!otherValid||
           projectRef==otherHostedRef||
-          {internalRef,websiteRef}.contains(projectRef)||
-          {internalRef,websiteRef}.contains(otherHostedRef)||
+          projectRef==websiteRef||(projectRef==internalRef&&!reusedStaging)||
+          otherHostedRef==websiteRef||
+          (otherHostedRef==internalRef&&environment!=ErpEnvironment.production)||
           uri.scheme!='https'||uri.hasPort||uri.host!='$projectRef.supabase.co'||
           !isClientKey(key)){
         throw const FormatException('Hosted targets must be distinct approved projects');
