@@ -313,3 +313,19 @@ if os.environ.get("M36_COMPLETE_TEST")=="1":
     rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":complete_company,"p_action":"release_hold","p_revision":1,"p_reason":"review_resolved","p_reference":"CI Complete restoration"})
     assert rpc("erp_my_subscription",complete_token)["live_billing_eligible"] is True
     print("M36_COMPLETE_PAYMENT_ENTITLEMENT_HOLD_AND_REPLAY_PASS")
+
+if os.environ.get("M37_STRIPE_COMPLETE_TEST")=="1":
+    stripe_owner=owner()
+    stripe_token=login(stripe_owner)
+    stripe_company=int(provision(str(uuid.uuid4()),stripe_owner,legal="CI Stripe Complete",short="CI Stripe"))
+    sql("insert into erp_private.stripe_test_bindings(company_id,customer_id,subscription_id,price_id,amount_fils) values(:'c'::int,'cus_completefixture','sub_completefixture','price_completefixture',44900);",{"c":stripe_company})
+    command="""select erp_private.apply_stripe_test_invoice('evt_completefixture','in_completefixture',
+    'cus_completefixture','sub_completefixture','price_completefixture','ch_completefixture',:'amount'::bigint,'aed',
+    :'today'::date,(:'today'::date+interval '1 month')::date,false);"""
+    sql(command,{"amount":39900,"today":str(today)},expected=False)
+    assert sql(command,{"amount":44900,"today":str(today)})=="posted"
+    assert sql(command,{"amount":44900,"today":str(today)})=="duplicate"
+    assert rpc("erp_my_subscription",stripe_token)["plan_code"]=="complete"
+    assert rpc("erp_my_subscription",stripe_token)["amount_fils"]==44900
+    assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'c'::int;",{"c":stripe_company})=="1"
+    print("M37_STRIPE_COMPLETE_LOCAL_LEDGER_EXACT_AMOUNT_AND_REPLAY_PASS")

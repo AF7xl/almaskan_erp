@@ -87,6 +87,12 @@ if ($View -eq 'admin') {
             Get-Content -Raw scripts/m22_stripe_to_erp_local.sql | docker exec -i supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1
             if ($LASTEXITCODE -ne 0) { throw 'Local payment rehearsal schema failed.' }
         } elseif ($bridge -ne '1') { throw 'Unexpected local payment rehearsal schema.' }
+        $planBridge = (docker exec supabase_db_almaskan_erp_local psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select exists(select 1 from information_schema.columns where table_schema='erp_private' and table_name='stripe_test_bindings' and column_name='amount_fils')::int;" | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Could not inspect local plan payment schema.' }
+        if ($planBridge -eq '0') {
+            Get-Content -Raw scripts/m37_stripe_complete_candidate.sql | docker exec -i supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1
+            if ($LASTEXITCODE -ne 0) { throw 'Local Complete payment schema failed.' }
+        } elseif ($planBridge -ne '1') { throw 'Unexpected local plan payment schema status.' }
         Write-Host 'Use the pending applicant credentials from the admin terminal. No new company created.'
     }
     Remove-Variable configJson,config
