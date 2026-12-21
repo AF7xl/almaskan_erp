@@ -3,6 +3,10 @@ on:
   push:
     branches: [feature/m32-isolated-customer-acceptance]
     paths:
+      - 'lib/founder_page.dart'
+      - 'lib/auth_gate.dart'
+      - 'lib/maintenance_page.dart'
+      - 'test/founder_page_test.dart'
       - 'lib/operations_page.dart'
       - 'lib/registration_pages.dart'
       - 'test/operations_page_test.dart'
@@ -11,6 +15,10 @@ on:
   pull_request:
     branches: [feature/controlled-automation-gates]
     paths:
+      - 'lib/founder_page.dart'
+      - 'lib/auth_gate.dart'
+      - 'lib/maintenance_page.dart'
+      - 'test/founder_page_test.dart'
       - 'lib/operations_page.dart'
       - 'lib/registration_pages.dart'
       - 'test/operations_page_test.dart'
@@ -34,6 +42,7 @@ jobs:
       - name: Resolve locked dependencies
         run: flutter pub get --enforce-lockfile
       - name: Analyze admin changes
-        run: flutter analyze lib/operations_page.dart lib/registration_pages.dart test/operations_page_test.dart test/registration_pages_test.dart
+        run: flutter analyze lib/founder_page.dart lib/auth_gate.dart lib/maintenance_page.dart lib/subscription_page.dart test/founder_page_test.dart lib/operations_page.dart lib/registration_pages.dart test/operations_page_test.dart test/registration_pages_test.dart
       - name: Admin access, navigation and responsive widget tests
-        run: flutter test test/operations_page_test.dart test/registration_pages_test.dart test/maintenance_page_test.dart test/subscription_page_test.dart
+        run: flutter test test/founder_page_test.dart test/operations_page_test.dart test/registration_pages_test.dart test/maintenance_page_test.dart test/subscription_page_test.dart
+

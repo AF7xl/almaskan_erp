@@ -64,14 +64,22 @@ class _MaintenancePageState extends State<MaintenancePage> {
       }
     }
   }
+  Future<void> openSentry() async {
+    try {
+      final ok=await launchUrl(Uri.https('infitbooks.sentry.io','/issues/'),mode:LaunchMode.externalApplication);
+      if(!ok)throw StateError('Unable to open Sentry');
+    } catch (_) {
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Unable to open Sentry. Check your browser.')));
+    }
+  }
   @override
   Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('Maintenance centre'),actions:[
+    appBar:AppBar(title:const Text('Bugs & errors'),actions:[
       IconButton(tooltip:'Refresh reports',onPressed:()=>setState(()=>feed=widget.load()),icon:const Icon(Icons.refresh)),
     ]),
     body:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:900),
       child:ListView(padding:const EdgeInsets.all(24),children:[
-        Text('Automated regression reports',style:Theme.of(context).textTheme.headlineSmall),
+        Text('Software problems from automated tests',style:Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height:8),
         const Text('Shows recognized open CI reports among the latest 100 open public GitHub issues. Not a live customer health or uptime measurement.'),
         const SizedBox(height:16),
@@ -98,10 +106,16 @@ class _MaintenancePageState extends State<MaintenancePage> {
         }),
         OutlinedButton.icon(onPressed:()=>openGitHub(),icon:const Icon(Icons.open_in_new),label:const Text('Open all GitHub issues')),
         const SizedBox(height:20),
+        Text('Customer runtime errors',style:Theme.of(context).textTheme.titleMedium),
+        const Text('Open your private Sentry project to see customer errors, frequency, affected releases and suggested fixes. This admin screen does not yet read the private Sentry issue feed.'),
+        const SizedBox(height:8),
+        OutlinedButton.icon(onPressed:openSentry,icon:const Icon(Icons.open_in_new),label:const Text('Open Sentry error reports')),
+        const SizedBox(height:20),
         Text('Alert channels',style:Theme.of(context).textTheme.titleMedium),
         const ListTile(leading:Icon(Icons.notifications_outlined),title:Text('GitHub assignment alerts'),subtitle:Text('Regression issues are assigned to the repository owner. Email and mobile delivery depend on GitHub notification settings.')),
-        const ListTile(leading:Icon(Icons.monitor_heart_outlined),title:Text('Customer runtime monitoring'),subtitle:Text('Remote collection not connected. Local diagnostics are available in a separate opt-in build.')),
-        const ListTile(leading:Icon(Icons.auto_fix_high_outlined),title:Text('AI investigation'),subtitle:Text('Open a sanitized report for investigation in ChatGPT or Codex. No autonomous repair or deployment is enabled.')),
+        const ListTile(leading:Icon(Icons.monitor_heart_outlined),title:Text('Customer runtime monitoring'),subtitle:Text('Reporting depends on the monitoring configuration of each deployed build. Check Sentry for actual events.')),
+        const ListTile(leading:Icon(Icons.auto_fix_high_outlined),title:Text('AI investigation'),subtitle:Text('Open a sanitized report for investigation in ChatGPT or Codex. Proposed repairs must pass tests and deployment approval controls.')),
       ]))),
   );
 }
+

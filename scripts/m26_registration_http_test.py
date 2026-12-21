@@ -141,6 +141,49 @@ assert rpc("erp_review_registration",strong,review)==result
 denied(lambda:rpc("erp_review_registration",strong,{**review,"p_decision":"rejected"}))
 assert rpc("erp_my_subscription",at)["state"]=="unsubscribed"
 assert call("/rest/v1/erp_company?select=id",at,method="GET")==[]
+# M34 candidate is installed only by the disposable M32/M34 workflow.
+import os
+if os.environ.get("M34_FOUNDER_TEST")=="1":
+    from datetime import datetime,timezone,timedelta
+    today=(datetime.now(timezone.utc)+timedelta(hours=4)).date()
+    month=today.replace(day=1).isoformat()
+    target=result["company_id"]
+    def founder(action,payload,request=None,token=strong):
+        return rpc("erp_founder_command",token,{"p_request":request or str(uuid.uuid4()),"p_action":action,"p_payload":payload})
+    def snapshot(token=strong):
+        return rpc("erp_founder_snapshot",token,{"p_month":month})
+    grant={"company":target,"revision":0,"days":30,"reference":"CI complimentary approval"}
+    grant_request=str(uuid.uuid4())
+    for token in (at,bt,ot,None):
+        denied(lambda:founder("grant_free",grant,token=token))
+        denied(lambda:snapshot(token))
+    assert founder("grant_free",grant,grant_request)=={"recorded":True}
+    assert founder("grant_free",grant,grant_request)=={"recorded":True}
+    denied(lambda:founder("grant_free",{**grant,"days":90},grant_request))
+    denied(lambda:founder("grant_free",grant))
+    assert rpc("erp_my_subscription",at)["state"]=="complimentary"
+    assert call("/rest/v1/erp_company?select=id",at,method="GET")==[{"id":target}]
+    assert call("/rest/v1/erp_company?select=id",strong,method="GET")==[]
+    assert sql("select count(*) from erp_private.saas_subscription_periods;")=="0"
+    # An expired grant does not grant access at its inclusive boundary.
+    assert sql("select erp_private.saas_entitlement(:'c'::integer,:'d'::date)->>'state';",{"c":target,"d":str(today+timedelta(days=30))})=="unsubscribed"
+    assert snapshot()["income_fils"]==0
+    assert founder("end_free",{"company":target,"revision":1,"reference":"CI revoke"})=={"recorded":True}
+    assert rpc("erp_my_subscription",at)["state"]=="unsubscribed"
+    assert call("/rest/v1/erp_company?select=id",at,method="GET")==[]
+    # Monthly financial ledger is separate; operator identity is enforced.
+    expense={"kind":"expense","category":"hosting","amount_fils":9200,"date":str(today),"reference":"CI-hosting-unique"}
+    income={"kind":"income","category":"other_income","amount_fils":39900,"date":str(today),"reference":"CI-income-unique"}
+    exp_request=str(uuid.uuid4())
+    assert founder("record_cash",expense,exp_request)=={"recorded":True}
+    assert founder("record_cash",expense,exp_request)=={"recorded":True}
+    denied(lambda:founder("record_cash",expense))
+    denied(lambda:founder("record_cash",{**expense,"amount_fils":-1,"reference":"CI invalid"}))
+    assert founder("record_cash",income)=={"recorded":True}
+    assert snapshot()["income_fils"]==39900 and snapshot()["expense_fils"]==9200
+    assert founder("reverse_cash",{"entry":exp_request,"reference":"CI expense correction"})=={"recorded":True}
+    assert snapshot()["expense_fils"]==0
+    print("M34_COMPLIMENTARY_REVOKE_EXPIRY_LEDGER_MFA_PASS")
 rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":result["company_id"],"p_action":"start_trial","p_revision":0,"p_reason":"approved_trial","p_reference":"CI trial consent"})
 assert rpc("erp_my_subscription",at)["state"]=="trial"
 assert call("/rest/v1/erp_company?select=id",at,method="GET")==[{"id":result["company_id"]}]
@@ -228,3 +271,20 @@ sql("update erp_private.registration_gate set enabled=false;")
 assert rpc("erp_registration_queue",strong)==[]
 assert sql("select count(*) from erp_private.registration_requests where state='approved' and reviewed_by is not null;")=="1"
 print("M26_REGISTRATION_MFA_APPROVAL_SEPARATE_TRIAL_ISOLATION_PASS")
+
+
+if os.environ.get("M34_FOUNDER_TEST")=="1":
+    # A separate test tenant verifies direct bank payment, not Stripe.
+    bank_owner=owner()
+    bank_token=login(bank_owner)
+    bank_company=int(provision(str(uuid.uuid4()),bank_owner,legal="CI bank test",short="CI bank"))
+    bank_request=str(uuid.uuid4())
+    bank_payload={"company":bank_company,"reference":"CI bank receipt"}
+    assert founder("record_bank_payment",bank_payload,bank_request)=={"recorded":True}
+    assert founder("record_bank_payment",bank_payload,bank_request)=={"recorded":True}
+    assert rpc("erp_my_subscription",bank_token)["state"]=="active"
+    assert snapshot()["income_fils"]==79800
+    denied(lambda:founder("record_bank_payment",bank_payload))
+    assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'c'::integer;",{"c":bank_company})=="1"
+    assert call("/rest/v1/erp_company?select=id",bank_token,method="GET")==[{"id":bank_company}]
+    print("M34_BANK_PAYMENT_ATTESTATION_AND_NO_DUPLICATE_PASS")

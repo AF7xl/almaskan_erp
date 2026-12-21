@@ -7,8 +7,9 @@ typedef OperationsCommand = Future<void> Function(
 
 class OperationsPage extends StatefulWidget {
   const OperationsPage({super.key, required this.overview,
-    required this.onRefresh, required this.onSignOut, required this.onCommand,this.onRegistration});
+    required this.onRefresh, required this.onSignOut, required this.onCommand,this.onRegistration,this.onFounder});
   final VoidCallback? onRegistration;
+  final ValueChanged<String>? onFounder;
   final Map<String, dynamic> overview;
   final Future<void> Function() onRefresh, onSignOut;
   final OperationsCommand onCommand;
@@ -33,6 +34,7 @@ class _OperationsPageState extends State<OperationsPage> {
   String money(Object? fils) => 'AED ${((fils is num ? fils : 0) / 100).toStringAsFixed(2)}';
   String label(Object? state) => switch (state) {
     'active' => 'Active',
+    'complimentary' => 'Free access',
     'trial' => 'Trial',
     'grace' => 'Grace period',
     'billing_review' => 'Under review',
@@ -105,15 +107,16 @@ class _OperationsPageState extends State<OperationsPage> {
   }
 
 
-  static const _statuses = ['all','active','trial','grace','billing_review','expired','scheduled','unsubscribed'];
+  static const _statuses = ['all','active','trial','complimentary','grace','billing_review','expired','scheduled','unsubscribed'];
   static const _titles = {
     'overview':'Overview','companies':'Companies','subscriptions':'Subscriptions','billing':'Billing overview',
-    'requests':'Registration requests','maintenance':'Maintenance centre',
+    'requests':'Registration requests','access':'Customer access','accounts':'My accounts','activity':'Activity history','maintenance':'Bugs & errors',
   };
   static const _icons = {
     'overview':Icons.dashboard_outlined,'companies':Icons.business_outlined,
     'subscriptions':Icons.event_available_outlined,'billing':Icons.account_balance_wallet_outlined,
-    'requests':Icons.person_add_alt_1_outlined,'maintenance':Icons.monitor_heart_outlined,
+    'requests':Icons.person_add_alt_1_outlined,'access':Icons.card_giftcard,'accounts':Icons.account_balance_wallet_outlined,
+    'activity':Icons.history,'maintenance':Icons.monitor_heart_outlined,
   };
   Map get summary => widget.overview['summary'] as Map? ?? {};
   List<Map> get companies => (widget.overview['companies'] as List? ?? []).whereType<Map>().toList();
@@ -122,6 +125,7 @@ class _OperationsPageState extends State<OperationsPage> {
 
   void navigate(String destination,{String status='all'}) {
     if (busy) return;
+    if (const {'access','accounts','activity'}.contains(destination)) {widget.onFounder?.call(destination);return;}
     if (destination=='requests') { widget.onRegistration?.call(); return; }
     if (destination=='maintenance') {
       Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const MaintenancePage()));
@@ -185,7 +189,7 @@ class _OperationsPageState extends State<OperationsPage> {
         child:Text('Administrator workspace',style:TextStyle(color:Color(0xFFB9D1C5),fontSize:12))),
       Expanded(child:ListView(padding:const EdgeInsets.symmetric(horizontal:12),children:[
         for(final id in _titles.keys)
-          if(id!='requests'||widget.onRegistration!=null)
+          if((id!='requests'||widget.onRegistration!=null)&&(!const {'access','accounts','activity'}.contains(id)||widget.onFounder!=null))
             Padding(padding:const EdgeInsets.only(bottom:5),child:ListTile(
               key:ValueKey('admin-nav-$id'),
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
@@ -246,10 +250,14 @@ class _OperationsPageState extends State<OperationsPage> {
             Text('Action centre',style:Theme.of(context).textTheme.titleLarge),
             const SizedBox(height:7),
             if(widget.onRegistration!=null) _actionRow(Icons.person_add_alt_1_outlined,'Registration requests','Review new company applications',()=>navigate('requests')),
-            _actionRow(Icons.event_available_outlined,'Activate approved companies','Start a trial for unsubscribed companies',()=>navigate('subscriptions',status:'unsubscribed')),
+            if(widget.onFounder!=null)...[
+              _actionRow(Icons.card_giftcard,'Customer access','Give free access or record bank payments',()=>navigate('access')),
+              _actionRow(Icons.account_balance_wallet_outlined,'My accounts','Record money in and costs',()=>navigate('accounts')),
+            ],
+            _actionRow(Icons.event_available_outlined,'Start a free trial','Start a trial for unsubscribed companies',()=>navigate('subscriptions',status:'unsubscribed')),
             _actionRow(Icons.flag_outlined,'Billing reviews','${count('billing_review')} companies under review',()=>navigate('subscriptions',status:'billing_review')),
             _actionRow(Icons.timer_outlined,'Expired subscriptions','${count('expired')} expired accounts',()=>navigate('subscriptions',status:'expired')),
-            _actionRow(Icons.monitor_heart_outlined,'Maintenance centre','View automated regression reports',()=>navigate('maintenance')),
+            _actionRow(Icons.monitor_heart_outlined,'Bugs & errors','View automated test error reports',()=>navigate('maintenance')),
           ])),
         ];
         return c.maxWidth>=760?Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -427,3 +435,4 @@ class _OperationsPageState extends State<OperationsPage> {
     );
   }
 }
+

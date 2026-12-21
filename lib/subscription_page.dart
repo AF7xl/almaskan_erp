@@ -13,6 +13,7 @@ class SubscriptionPage extends StatelessWidget {
     final state = status['state'];
     final title = switch (state) {
       'trial' => 'Trial active',
+      'complimentary' => 'Free access active',
       'active' => 'Subscription active',
       'grace' => 'Payment grace period',
       'expired' => 'Subscription expired',
@@ -37,7 +38,7 @@ class SubscriptionPage extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(title, style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 12),
-                const Text('AED 399 / month', style: TextStyle(fontSize: 24,
+                Text(state=='complimentary'?'No subscription charge':'AED 399 / month', style: const TextStyle(fontSize: 24,
                   fontWeight: FontWeight.bold)),
                 const Text('Per company. ASP services are separate.'),
                 if (label != null) ...[
@@ -47,6 +48,7 @@ class SubscriptionPage extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(switch (state) {
                   'active' => 'Your workspace is available.',
+                  'complimentary' => 'Your company has complimentary access. Contact support if you need help.',
                   'trial' => 'Explore your workspace during the trial.',
                   'grace' => 'Contact support to renew before the grace period ends.',
                   'billing_review' => 'Contact support to resolve your billing review. Your business records are retained.',
@@ -63,3 +65,4 @@ class SubscriptionPage extends StatelessWidget {
     );
   }
 }
+
