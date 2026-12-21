@@ -1,0 +1,57 @@
+name: M32 isolated signup and customer acceptance
+on:
+  push:
+    branches: [feature/m32-isolated-customer-acceptance]
+  pull_request:
+    branches: [feature/controlled-automation-gates]
+    paths:
+      - 'scripts/m32_*'
+      - 'scripts/test_m32_*'
+      - 'scripts/m26_registration_http_test.py'
+      - '.github/workflows/m32-customer-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: m32-customer-acceptance-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  synthetic-signup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check local confirmation parsing and origin guards
+        run: python3 -B -m unittest discover -s scripts -p 'test_m32_*.py'
+      - name: Enable signup only in this ephemeral runner config
+        run: |
+          python3 - <<'PY'
+          import pathlib, tomllib
+          p=pathlib.Path("supabase/config.toml")
+          s=p.read_text()
+          cfg=tomllib.loads(s)
+          assert cfg["project_id"]=="almaskan_erp_local"
+          assert cfg["auth"]["enable_signup"] is False
+          assert "email" not in cfg["auth"] and "local_smtp" not in cfg
+          assert s.count("enable_signup = false")==1
+          s=s.replace("enable_signup = false","enable_signup = true",1)
+          s+='\n[auth.email]\nenable_signup = true\nenable_confirmations = true\n\n[local_smtp]\nenabled = true\nport = 54324\n'
+          cfg=tomllib.loads(s)
+          assert cfg["auth"]["email"]["enable_confirmations"] is True
+          p.write_text(s)
+          PY
+      - name: Start disposable local database and Mailpit
+        run: npx --yes supabase@2.118.0 start
+      - name: Install local-only registration and synthetic Stripe entitlement fixtures
+        run: |
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m26_registration_candidate.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_stripe_to_erp_local.sql
+      - name: Real signup confirmation through local Mailpit then approval trial ERP and paid fixture
+        run: |
+          set -o pipefail
+          npx --yes supabase@2.118.0 status -o json | python3 -B scripts/m26_registration_http_test.py --mailpit-signup
+      - name: Stop disposable local stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop

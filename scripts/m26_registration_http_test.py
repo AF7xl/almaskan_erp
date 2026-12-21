@@ -86,7 +86,32 @@ def enroll(token):
     result=call("/auth/v1/factors/"+factor["id"]+"/verify",token,{"challenge_id":challenge["id"],"code":code})
     return result["access_token"],factor["id"]
 
-app,other,op=owner(applicant=True),owner(),owner()
+def registered_applicant():
+    # Separate disposable CI workflow opts into genuine email confirmation.
+    # The regular validation path retains its existing preconfirmed fixture.
+    import os
+    from m32_mailpit_signup import wait_for_signup_hash
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("Mailpit signup rehearsal is isolated to disposable CI")
+    email="erp-applicant-"+uuid.uuid4().hex[:12]+"@example.com"
+    password=secrets.token_urlsafe(24)
+    signup=call("/auth/v1/signup",data={"email":email,"password":password})
+    if not isinstance(signup,dict) or signup.get("access_token") or signup.get("session"):
+        raise RuntimeError("Unconfirmed applicant must not receive a session")
+    denied(lambda:login((None,email,password)))
+    token_hash=wait_for_signup_hash(email,base)
+    verified=call("/auth/v1/verify",data={"token_hash":token_hash,"type":"signup"})
+    user=verified.get("user",{})
+    if not verified.get("access_token") or user.get("email")!=email or not user.get("email_confirmed_at"):
+        raise RuntimeError("Email verification did not establish expected identity")
+    print("M32_REAL_SIGNUP_EMAIL_DELIVERY_AND_CONFIRMATION_PASS")
+    return user["id"],email,password
+
+
+if sys.argv[1:] not in ([],["--mailpit-signup"]):
+    raise SystemExit("Unknown registration test arguments")
+app=registered_applicant() if sys.argv[1:]==["--mailpit-signup"] else owner(applicant=True)
+other,op=owner(),owner()
 at,bt,ot=login(app),login(other),login(op)
 sql("insert into erp_private.saas_operators(user_id) values(:'user'::uuid);",{"user":op[0]})
 def rpc(name,token,args=None):
