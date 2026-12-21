@@ -44,6 +44,7 @@ void main(){
     expect(calls,isEmpty);
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Confirm')).onPressed,isNull);
     await tester.enterText(find.byType(TextField).last,'Synthetic verification');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
     expect(calls,['request-1:approved:Synthetic verification']);

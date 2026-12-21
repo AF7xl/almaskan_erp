@@ -15,8 +15,10 @@ Map<String,dynamic> overview([int n=1]) => {
 
 void main() {
   Future<void> desktop(WidgetTester tester) async {
-    await tester.binding.setSurfaceSize(const Size(1440,1000));
-    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize=const Size(1440,1000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
   }
 
   testWidgets('Explicit confirmation is still required before trial or hold', (tester) async {
@@ -40,12 +42,14 @@ void main() {
     await tester.tap(find.text('Start trial'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last,'CI approval');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
     expect(commands,['3:start_trial:0:approved_trial:CI approval']);
     await tester.tap(find.text('Billing review'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last,'Synthetic billing case');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
     expect(commands.last,'3:hold:0:payment_mismatch:Synthetic billing case');
@@ -73,8 +77,10 @@ void main() {
   });
 
   testWidgets('Mobile menu exposes registration and billing, no hidden icon dependency', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(390,844));
-    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize=const Size(390,844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     int registrations=0;
     await tester.pumpWidget(MaterialApp(home:OperationsPage(
       overview:overview(),onRefresh:()async{},onSignOut:()async{},
