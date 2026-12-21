@@ -76,6 +76,10 @@ The durable local Stripe worker and review controls are documented in [M28 billi
 
 See [M29 backend incident reporting](M29_BACKEND_MONITORING.md). The four Wafeq Edge Functions have opt-in fixed-category telemetry; actual staged delivery, owner email alert, quota protection and automatic Seer repair acceptance remain unverified.
 
+## M30 private staging packages
+
+See [M30 staging acceptance](M30_STAGING_ACCEPTANCE.md) for current hosted migration drift, backup/restore prerequisites, separate customer/operator packages and the anonymous access-denial check. Hosted migration, private deployment and authenticated acceptance remain blocked pending the backup and configuration.
+
 ## Remaining acceptance / implementation gates (all must be explicitly verified)
 
 | Gate | Evidence required |

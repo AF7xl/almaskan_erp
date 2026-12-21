@@ -1,4 +1,5 @@
 """Build and verify a staging-only web bundle. Never deploy or change a backend."""
+import argparse
 import os
 import re
 import shutil
@@ -20,7 +21,9 @@ WEB_IRRELEVANT_GENERATED = {
 }
 
 
-def staging_defines(env, commit):
+def staging_defines(env, commit, *, operator=False):
+    if type(operator) is not bool:
+        raise ValueError("Explicit staging audience required")
     if not re.fullmatch(COMMIT, commit):
         raise ValueError("A full Git revision is required")
     staging = env.get("INFIT_STAGING_REF", "")
@@ -47,12 +50,12 @@ def staging_defines(env, commit):
         "ERP_OTHER_HOSTED_REF": production,
         "ERP_COMMERCIAL_REGISTRATION": "false" if reused else "true",
         "ERP_EXISTING_STAGING_APPROVED": "true" if reused else "false",
-        "ERP_OPERATOR_CONSOLE": "false",
+        "ERP_OPERATOR_CONSOLE": "true" if operator else "false",
         "ERP_LOCAL_DIAGNOSTICS": "false",
         "ERP_SENTRY_TEST": "false",
         "ERP_RECOVERY_LAB": "false",
         "ERP_REPAIR_LAB": "false",
-        "ERP_RELEASE": f"infitbooks@{commit[:12]}",
+        "ERP_RELEASE": f"infitbooks@{commit}",
     }
     if dsn:
         definitions["SENTRY_DSN"] = dsn
@@ -78,13 +81,13 @@ def assert_clean(root, commit, *, after_flutter=False):
         raise ValueError("Use a clean checkout of the approved revision")
 
 
-def build(root, env):
+def build(root, env, *, operator=False):
     root = Path(root).resolve()
     commit = git(root, "rev-parse", "HEAD")
     if env.get("INFIT_APPROVED_COMMIT") != commit:
         raise ValueError("Set INFIT_APPROVED_COMMIT to the reviewed full commit")
     assert_clean(root, commit)
-    defines = staging_defines(env, commit)
+    defines = staging_defines(env, commit, operator=operator)
     flutter = shutil.which("flutter")
     if not flutter:
         raise ValueError("Flutter not available in PATH")
@@ -96,15 +99,19 @@ def build(root, env):
     subprocess.run([flutter, "build", "web", "--release", "--target", "lib/main.dart", *defines],
                    cwd=root, check=True)
     assert_clean(root, commit, after_flutter=True)
-    prepare(output, "staging", commit)
-    verify(output, "staging", commit)
+    target = "staging-operator" if operator else "staging"
+    prepare(output, target, commit)
+    verify(output, target, commit)
     return output, commit
 
 
 if __name__ == "__main__":
     try:
-        path, revision = build(Path(__file__).resolve().parent.parent, os.environ)
-        print("INFIT_STAGING_BUNDLE_READY", path, revision)
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--operator", action="store_true", help="Separate private staging operator console")
+        args = parser.parse_args()
+        path, revision = build(Path(__file__).resolve().parent.parent, os.environ, operator=args.operator)
+        print("INFIT_STAGING_BUNDLE_READY", "operator" if args.operator else "customer", path, revision)
         print("Not deployed. Verify hosted access controls and backend configuration before use.")
     except (ValueError, OSError, subprocess.CalledProcessError):
         raise SystemExit("Staging package not ready. Check approved revision, clean checkout, "

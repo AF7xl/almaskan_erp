@@ -26,6 +26,8 @@ jobs:
           python3 scripts/m24_repair_review.py --base "$BASE_SHA" --head "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: M25 hosting package contract tests
         run: python3 -m unittest discover -s scripts -p 'test_m25_*.py'
+      - name: M30 private staging access contract tests
+        run: python3 -m unittest discover -s scripts -p 'test_m30_private_staging_check.py'
       - name: M24 sanitized maintenance triage tests
         run: python3 -m unittest discover -s scripts -p 'test_m24_*.py'
       - name: M27 ASP billing reconciliation (synthetic only)
@@ -88,10 +90,18 @@ jobs:
       - name: Build web
         run: flutter build web --release
       - name: Compile separate operator web console
+        env:
+          INFIT_APPROVED_COMMIT: ${{ github.sha }}
+          INFIT_STAGING_REF: ssssssssssssssssssss
+          INFIT_PRODUCTION_REF: pppppppppppppppppppp
+          INFIT_STAGING_PUBLIC_KEY: sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxx
+          PYTHONDONTWRITEBYTECODE: '1'
         run: |
-          rm -rf build/web
-          flutter build web --release --dart-define=ERP_OPERATOR_CONSOLE=true
-          test -s build/web/main.dart.js
+          git worktree add --detach "$RUNNER_TEMP/infitbooks-operator-contract" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/infitbooks-operator-contract"
+          python3 scripts/m25_build_staging.py --operator
+          python3 scripts/m25_verify_web_release.py build/web staging-operator "$GITHUB_SHA"
+          echo "Fictional private staging operator package verified. No deployment."
       - name: Compile standalone synthetic demo and check isolation
         run: |
           rm -rf build/web

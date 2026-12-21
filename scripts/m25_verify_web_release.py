@@ -7,7 +7,7 @@ from pathlib import Path
 
 def verify(root,target,commit):
     root=Path(root)
-    if target not in {"staging","production","operator","demo"} or not re.fullmatch(r"[a-f0-9]{40}",commit):
+    if target not in {"staging","staging-operator","production","operator","demo"} or not re.fullmatch(r"[a-f0-9]{40}",commit):
         raise ValueError("Invalid approved release identity")
     if not root.is_dir() or root.is_symlink():
         raise ValueError("Invalid release directory")

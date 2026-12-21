@@ -18,8 +18,15 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(report["target"],"staging")
         self.assertEqual(len(report["files"]),4)
         self.assertIn("X-Frame-Options: DENY",(self.root/"_headers").read_text())
+        self.assertIn("/erp-release.json\n  Cache-Control: no-cache, must-revalidate",(self.root/"_headers").read_text())
         self.assertEqual(json.loads((self.root/"erp-release.json").read_text()),report)
         self.assertEqual(prepare(self.root,"staging","a"*40),report)
+    def test_separate_staging_operator_manifest(self):
+        prepare(self.root, "staging-operator", "a"*40)
+        self.assertEqual(verify(self.root,"staging-operator","a"*40)["target"],"staging-operator")
+        for target in ("staging","operator","production","demo"):
+            with self.assertRaises(ValueError):
+                verify(self.root,target,"a"*40)
     def test_rejects_incomplete_or_ambiguous_release(self):
         for target,commit in [("internal","a"*40),("production","main")]:
             with self.assertRaises(ValueError):prepare(self.root,target,commit)

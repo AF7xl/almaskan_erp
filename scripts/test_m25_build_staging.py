@@ -23,7 +23,21 @@ class StagingBuildTests(unittest.TestCase):
         self.assertIn("--dart-define=ERP_OPERATOR_CONSOLE=false", result)
         self.assertIn("--dart-define=ERP_SENTRY_TEST=false", result)
         self.assertIn("--dart-define=ERP_REPAIR_LAB=false", result)
-        self.assertIn("--dart-define=ERP_RELEASE=infitbooks@" + "a" * 12, result)
+        self.assertIn("--dart-define=ERP_RELEASE=infitbooks@" + "a" * 40, result)
+
+    def test_operator_bundle_uses_only_approved_staging_backend(self):
+        defs = staging_defines(GOOD, COMMIT, operator=True)
+        self.assertIn("--dart-define=ERP_OPERATOR_CONSOLE=true", defs)
+        self.assertIn("--dart-define=ERP_ENV=staging", defs)
+        self.assertIn("--dart-define=ERP_BACKEND_URL=https://" + "s" * 20 + ".supabase.co", defs)
+        self.assertIn("--dart-define=ERP_RELEASE=infitbooks@" + COMMIT, defs)
+        reused = {**GOOD, "INFIT_STAGING_REF": EXISTING_STAGING,
+                  "INFIT_PRODUCTION_REF": "", "INFIT_EXISTING_STAGING_APPROVED": "true"}
+        defs = staging_defines(reused, COMMIT, operator=True)
+        self.assertIn("--dart-define=ERP_COMMERCIAL_REGISTRATION=false", defs)
+        self.assertIn("--dart-define=ERP_OPERATOR_CONSOLE=true", defs)
+        with self.assertRaises(ValueError):
+            staging_defines(GOOD, COMMIT, operator="true")
 
     def test_refuses_missing_invalid_or_shared_project(self):
         for patch in [
