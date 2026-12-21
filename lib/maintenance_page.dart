@@ -75,7 +75,7 @@ class _MaintenancePageState extends State<MaintenancePage> {
   @override
   Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('Bugs & errors'),actions:[
-      IconButton(tooltip:'Refresh reports',onPressed:()=>setState(()=>feed=widget.load()),icon:const Icon(Icons.refresh)),
+      IconButton(tooltip:'Refresh reports',onPressed:()=>setState((){feed=widget.load();}),icon:const Icon(Icons.refresh)),
     ]),
     body:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:900),
       child:ListView(padding:const EdgeInsets.all(24),children:[

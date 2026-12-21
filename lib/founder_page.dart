@@ -30,7 +30,7 @@ class _FounderPageState extends State<FounderPage> {
     feed=widget.load(dayKey(month));
   }
 
-  void reload(){setState(()=>feed=widget.load(dayKey(month)));}
+  void reload(){final next=widget.load(dayKey(month));setState((){feed=next;});}
   void moveMonth(int offset){
     final next=DateTime(month.year,month.month+offset);
     if(next.isAfter(widget.today)||next.year<2020||busy)return;
