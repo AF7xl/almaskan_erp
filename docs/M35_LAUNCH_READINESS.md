@@ -54,3 +54,8 @@ The comparison always returns activation_authorized=false.
 No production deployment, new hosted resources, live credentials, charges,
 test records in hosted customer databases, provider appointments or legal
 representations performed by this candidate.
+
+The exact-main preflight additionally requires the M32 signup/acceptance run.
+Full ERP, database and M32 isolated validation are configured on every main
+push and the M35 review branch; pricing quote tests are included in application CI.
+These workflows contain no hosted deployment steps.

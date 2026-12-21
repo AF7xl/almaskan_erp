@@ -1,6 +1,6 @@
 import copy
 import unittest
-from m25_release_gate import verify, ENV, REPO, OWNER_ID
+from m25_release_gate import verify, ENV, REPO, OWNER_ID, WORKFLOWS
 
 REV = "a" * 40
 
@@ -80,3 +80,17 @@ class Gate(unittest.TestCase):
         d["ci"]["workflow_runs"] = []
         with self.assertRaises(ValueError):
             self.run_gate(d)
+
+    def test_customer_signup_acceptance_is_required_on_exact_main_revision(self):
+        data = fixtures()
+        visited = []
+        def get(path):
+            if "/actions/workflows/" in path:
+                visited.append(path)
+                if "m32-customer-acceptance.yml" in path:
+                    return {"workflow_runs": []}
+            return fake(data)(path)
+        with self.assertRaises(ValueError):
+            verify(get, REV, "refs/heads/main", "workflow_dispatch", REPO)
+        self.assertEqual(len(visited), len(WORKFLOWS))
+        self.assertIn("m32-customer-acceptance.yml", visited[-1])

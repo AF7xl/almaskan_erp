@@ -1,7 +1,7 @@
 name: ERP validation
 on:
   push:
-    branches: [main]
+    branches: [main, feature/m35-launch-readiness]
   pull_request:
     branches: [main, feature/einvoicing-mode-workspaces]
   workflow_dispatch:
@@ -24,6 +24,8 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/m24_repair_review.py --base "$BASE_SHA" --head "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: M35 offline ASP pricing contract tests
+        run: python3 -B -m unittest discover -s scripts -p 'test_m35_*.py'
       - name: M25 hosting package contract tests
         run: python3 -m unittest discover -s scripts -p 'test_m25_*.py'
       - name: M30 private staging access contract tests
