@@ -28,6 +28,12 @@ class TriageTests(unittest.TestCase):
         steps=[{"name":"M29 private backend incident reporting tests","conclusion":"failure"},{"name":"Verify signed Stripe and durable receipt activate isolated ERP exactly once","conclusion":"failure"}]
         result=summarize(self.run_metadata(),[{"name":"validate","conclusion":"failure","steps":steps}])
         self.assertEqual(result["findings"],[{"job":"application","check":"backend_incident_reporting"},{"job":"application","check":"stripe_erp_integration"}])
+    def test_qa_reports_do_not_expose_raw_logs(self):
+        result=summarize(self.run_metadata()|{"name":"M49 browser customer acceptance"},[
+            {"name":"chrome-customer-journey","conclusion":"failure","steps":[
+              {"name":"Chrome UI through registration, estimation, quote, invoice, payment and reports","conclusion":"failure","output":"PRIVATE FIXTURE"}]}])
+        self.assertEqual(result["findings"],[{"job":"qa_customer_journey","check":"qa_browser_journey"}])
+        self.assertNotIn("PRIVATE",str(result))
     def test_missing_details(self):
         self.assertEqual(summarize(self.run_metadata(),[])["findings"],
                          [{"job":"unknown","check":"inspect_workflow"}])
