@@ -39,7 +39,7 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.text('STANDARD PLAN'),findsOneWidget);
     expect(find.text('Free trial'),findsOneWidget);
-    final trial=find.text('Start free trial').at(1);
+    final trial=find.text('Start free trial').at(2);
     await tester.ensureVisible(trial);
     await tester.tap(trial);
     await tester.pumpAndSettle();

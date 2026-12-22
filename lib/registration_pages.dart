@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 
 /// No payment collection; Auth provider sends confirmation email.
 class RegistrationSignup extends StatefulWidget {
-  const RegistrationSignup({super.key,required this.signUp});
+  const RegistrationSignup({super.key,required this.signUp,this.onBack});
+  final VoidCallback? onBack;
   final Future<void> Function(String,String) signUp;
   @override
   State<RegistrationSignup> createState()=>_RegistrationSignupState();
@@ -32,7 +33,7 @@ class _RegistrationSignupState extends State<RegistrationSignup>{
     }
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Create account')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Create account'),leading:widget.onBack==null?null:IconButton(tooltip:'Back to sign in',onPressed:busy?null:widget.onBack,icon:const Icon(Icons.arrow_back))),
     body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(
       constraints:const BoxConstraints(maxWidth:440),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text('Request company access',style:Theme.of(context).textTheme.headlineSmall),
@@ -46,6 +47,7 @@ class _RegistrationSignupState extends State<RegistrationSignup>{
         const SizedBox(height:16),
         if(notice!=null)Text(notice!),
         FilledButton(onPressed:busy?null:submit,child:const Text('Create account')),
+        if(widget.onBack!=null)TextButton(onPressed:busy?null:widget.onBack,child:const Text('Already have an account? Sign in')),
       ])))));
 }
 
