@@ -1,0 +1,239 @@
+name: M50 controlled QA repair
+on:
+  push:
+    branches: [qa/m50-controlled-repair]
+    paths: ['.github/workflows/m50-controlled-repair.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: m50-controlled-repair
+  cancel-in-progress: false
+jobs:
+  triage:
+    if: github.ref == 'refs/heads/qa/m50-controlled-repair' && github.repository == 'AF7xl/almaskan_erp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    outputs:
+      ready: ${{ steps.route.outputs.ready }}
+      cases: ${{ steps.route.outputs.cases }}
+      issue: ${{ steps.route.outputs.issue }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify repair guards
+        run: python3 -B -m unittest discover -s scripts -p test_m50_repair.py
+      - name: Read trusted failed QA run and open sanitized incident
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          run=51063528900
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "$RUNNER_TEMP/run.json"
+          jq -e '.head_sha=="4c0a13c0a32f95b05601907879c2357a445fe917" and .head_branch=="qa/m49-browser-acceptance" and .conclusion=="failure" and .run_attempt==1' "$RUNNER_TEMP/run.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" > "$RUNNER_TEMP/jobs.json"
+          jq -e '[.jobs[]|select((.id==157665708860 or .id==157665709512) and .conclusion=="failure")]|length==2' "$RUNNER_TEMP/jobs.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/157665708860/logs" > "$RUNNER_TEMP/component.log"
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/157665709512/logs" > "$RUNNER_TEMP/journey.log"
+          cases=$(python3 -B scripts/m50_repair.py classify "$RUNNER_TEMP/component.log" "$RUNNER_TEMP/journey.log")
+          rm -f "$RUNNER_TEMP/component.log" "$RUNNER_TEMP/journey.log"
+          echo "cases=$cases" >> "$GITHUB_OUTPUT"
+          ready=false
+          if jq -e 'length==3' <<< "$cases" >/dev/null; then ready=true; fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+          title="[ERP CI] Run $run attempt 1"
+          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" | jq -sr --arg title "$title" '[.[][]|select(.title==$title and .user.login=="github-actions[bot]" and (has("pull_request")|not))]|first.number // empty')
+          body="QA only: known failure signatures: $cases. Candidate verification is pending. No application defect, live repair, or deployment is confirmed. Source run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$run"
+          if [ -z "$number" ]; then
+            number=$(gh api --method POST "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" --jq .number)
+          fi
+          [[ "$number" =~ ^[0-9]+$ ]]
+          echo "issue=$number" >> "$GITHUB_OUTPUT"
+          echo "M50_TRIAGE: $cases; issue #$number"
+  chrome-customer-journey:
+    needs: triage
+    if: needs.triage.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      INFIT_DISPOSABLE_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Apply approved narrow recipe
+        env:
+          CASES: ${{ needs.triage.outputs.cases }}
+        run: |
+          python3 -B scripts/m50_repair.py repair "$CASES" journey
+          git diff --stat
+      - name: Capture stage evidence via integration driver response
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('integration_test/m49_customer_browser_test.dart')
+          s=p.read_text()
+          old="void mark(String stage) { debugPrint('M49_PASS: $stage'); }"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"final stages=<String>[];\nvoid mark(String stage) { stages.add('M49_PASS: $stage'); IntegrationTestWidgetsFlutterBinding.instance.reportData={'m49_stages':stages}; }"))
+          PY
+      - name: Install pinned Flutter SDK and ChromeDriver
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          google-chrome --version
+          chromedriver --version
+      - name: Add SDK integration driver dependency only in throwaway checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("pubspec.yaml")
+          s=p.read_text()
+          assert s.count("dev_dependencies:")==1 and "integration_test:" not in s
+          p.write_text(s.replace("dev_dependencies:", "dev_dependencies:\n  integration_test:\n    sdk: flutter"))
+          PY
+          flutter pub get
+      - name: Validate browser test code
+        run: flutter analyze integration_test/m49_customer_browser_test.dart test_driver/m50_browser_driver.dart
+      - name: Start isolated Supabase
+        run: npx --yes supabase@2.118.0 start
+      - name: Install reviewed commercial schema locally
+        run: |
+          npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
+          python3 -B scripts/m39_schema_review.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
+      - name: Chrome UI through registration, estimation, quote, invoice, payment and reports
+        run: |
+          set -euo pipefail
+          umask 077
+          cfg="$RUNNER_TEMP/m49-local-config.json"
+          defines="$RUNNER_TEMP/m49-browser-defines.json"
+          npx --yes supabase@2.118.0 status -o json > "$cfg"
+          python3 -B scripts/m49_browser_fixture.py "$defines" < "$cfg" > "$RUNNER_TEMP/m49-fixture.log" 2>&1 &
+          fixture=$!
+          chromedriver --port=4444 > "$RUNNER_TEMP/m49-driver.log" 2>&1 &
+          driver=$!
+          cleanup() { kill "$fixture" "$driver" 2>/dev/null || true; rm -f "$cfg" "$defines"; }
+          trap cleanup EXIT
+          for i in $(seq 1 60); do
+            if [ -s "$defines" ] && curl --silent --fail http://localhost:4444/status >/dev/null; then break; fi
+            kill -0 "$fixture" || { cat "$RUNNER_TEMP/m49-fixture.log"; exit 1; }
+            sleep 1
+          done
+          test -s "$defines"
+          mkdir -p qa-evidence
+          set +e
+          flutter drive --driver=test_driver/m49_browser_driver.dart --target=integration_test/m49_customer_browser_test.dart -d web-server --web-port=3000 --dart-define-from-file="$defines" 2>&1 | tee "$RUNNER_TEMP/m49-browser.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          touch qa-evidence/customer-stages.txt
+          grep -E '^M49_' "$RUNNER_TEMP/m49-fixture.log" > qa-evidence/fixture-stages.txt || true
+          printf 'driver_exit_code=%s\n' "$rc" > qa-evidence/result.txt
+          cat qa-evidence/customer-stages.txt
+          cat qa-evidence/fixture-stages.txt
+          if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+          grep -q 'M49_UI_REQUEST_APPROVED_AND_TRIAL_ACCESS_CONFIRMED' qa-evidence/fixture-stages.txt
+          grep -q 'M49_PASS: Sign out returns to login' qa-evidence/customer-stages.txt
+      - name: Preserve stage evidence (no credentials or raw dumps)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m50-browser-stage-evidence
+          path: qa-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop disposable local stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop
+  chrome-component-regression:
+    needs: triage
+    if: needs.triage.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Apply approved narrow recipe
+        env:
+          CASES: ${{ needs.triage.outputs.cases }}
+        run: |
+          python3 -B scripts/m50_repair.py repair "$CASES" pdf
+          git diff --stat
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Resolve packages
+        run: flutter pub get --enforce-lockfile
+      - name: Chrome component interaction regression (provider fixtures, no real sends)
+        run: |
+          flutter test --platform chrome test/einvoice_conversion_panel_test.dart test/einvoice_practice_workspace_test.dart test/einvoice_production_panel_test.dart test/einvoice_sandbox_documents_test.dart test/einvoice_credit_workspace_test.dart test/einvoice_incoming_workspace_test.dart test/einvoice_submission_register_test.dart test/wafeq_live_setup_test.dart test/wafeq_sandbox_authorization_test.dart test/private_files_test.dart
+      - name: PDF rendering and content regression
+        run: |
+          command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          ERP_PDF_DESIGN_FIXTURES="$RUNNER_TEMP/erp-pdf-design" flutter test test/document_design_test.dart
+          python3 scripts/check_document_design_pdfs.py "$RUNNER_TEMP/erp-pdf-design"
+      - name: Preserve synthetic documents for review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m50-synthetic-pdfs
+          path: ${{ runner.temp }}/erp-pdf-design/
+          if-no-files-found: warn
+          retention-days: 7
+  publish-candidate:
+    needs: [triage, chrome-customer-journey, chrome-component-regression]
+    if: github.ref == 'refs/heads/qa/m50-controlled-repair' && github.repository == 'AF7xl/almaskan_erp' && needs.triage.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Publish only the verified QA test repair, never main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CASES: ${{ needs.triage.outputs.cases }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/m50_repair.py repair "$CASES" pdf
+          python3 -B scripts/m50_repair.py repair "$CASES" journey
+          test "$(git diff --name-only | sort | paste -sd ' ')" = "integration_test/m49_customer_browser_test.dart test/einvoice_credit_workspace_test.dart"
+          git diff --check
+          branch="qa/m50-candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git switch -c "$branch"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add integration_test/m49_customer_browser_test.dart test/einvoice_credit_workspace_test.dart
+          git commit -m 'M50: verified QA-only test harness repairs'
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --draft --base qa/m50-controlled-repair --head "$branch" --title 'M50: verified QA test harness repair' --body 'Automated narrow recipe passed the browser journey and component/PDF checks. QA-only draft; no merge or production deployment.'
+  report:
+    needs: [triage, chrome-customer-journey, chrome-component-regression, publish-candidate]
+    if: always() && github.ref == 'refs/heads/qa/m50-controlled-repair' && needs.triage.outputs.issue != ''
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Update the founder-visible incident without raw logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ needs.triage.outputs.issue }}
+          CASES: ${{ needs.triage.outputs.cases }}
+          JOURNEY: ${{ needs.chrome-customer-journey.result }}
+          PDF: ${{ needs.chrome-component-regression.result }}
+          PR: ${{ needs.publish-candidate.result }}
+        run: |
+          set -euo pipefail
+          [[ "$ISSUE" =~ ^[0-9]+$ ]]
+          body=$(printf 'QA only. Detected signatures: %s.\n\nBrowser journey verification: %s. Component and PDF verification: %s. Draft QA candidate publication: %s.\n\nA successful candidate is not a production fix. Unknown or unsuccessful repairs require review; no merge or deployment is authorized.\n\nEvidence: https://github.com/%s/actions/runs/%s' "$CASES" "$JOURNEY" "$PDF" "$PR" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE" -f body="$body" >/dev/null
