@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'proposed_pricing.dart';
 import 'erp_theme.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-/// Presentation only. Access decisions come from server-side entitlement.
+/// Access decisions come only from server-side entitlement.
 class SubscriptionPage extends StatelessWidget {
   const SubscriptionPage({super.key, required this.status, required this.onRefresh,
     this.onSignOut});
@@ -13,6 +15,9 @@ class SubscriptionPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = status['state'];
+    const sandboxCheckout=bool.fromEnvironment('ERP_STAGING_SIGNUP_APPROVED') &&
+      String.fromEnvironment('ERP_ENV')=='staging' && !bool.fromEnvironment('ERP_OPERATOR_CONSOLE');
+    final canCheckout=sandboxCheckout && {'trial','complimentary','expired','unsubscribed'}.contains(state);
     final complete = state=='active' && status['plan_code']=='complete' && status['amount_fils']==44900;
     final title = switch (state) {
       'trial' => 'Trial active',
@@ -77,14 +82,54 @@ class SubscriptionPage extends StatelessWidget {
                 if(onSignOut!=null)TextButton(onPressed:onSignOut,child:const Text('Sign out')),
               ]),
             )),
+            if(canCheckout)...[const SizedBox(height:12),const _SandboxCheckout()],
             const SizedBox(height:12),
             const Card(child:Padding(padding:EdgeInsets.all(16),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Icon(Icons.lock_outline,color:ErpStyle.brand,size:22),SizedBox(width:12),
-              Expanded(child:Text('Payment information: this page displays verified ERP subscription status and does not collect card details or initiate payments.')),
+              Expanded(child:Text('Payment information: card details are entered only on Stripe. Access changes only after verified payment confirmation.')),
             ]))),
           ]),
         ),
       )),
     );
   }
+}
+
+class _SandboxCheckout extends StatefulWidget {
+  const _SandboxCheckout();
+  @override
+  State<_SandboxCheckout> createState()=>_SandboxCheckoutState();
+}
+class _SandboxCheckoutState extends State<_SandboxCheckout>{
+  String? busy,error;
+  Future<void> open(String plan) async{
+    if(busy!=null)return;
+    setState((){busy=plan;error=null;});
+    try{
+      final response=await Supabase.instance.client.functions.invoke('stripe-staging-checkout',body:{'plan':plan});
+      final data=response.data;
+      final uri=Uri.tryParse(data is Map?data['url']?.toString()??'':'');
+      if(uri==null||uri.scheme!='https'||uri.host!='checkout.stripe.com'||uri.userInfo.isNotEmpty||uri.hasPort){
+        throw StateError('Checkout unavailable');
+      }
+      if(!await launchUrl(uri,webOnlyWindowName:'_self'))throw StateError('Checkout navigation failed');
+    }catch(_){
+      if(mounted)setState(()=>error='We couldn’t open test checkout. Please try again or ask support to review your existing payment attempt.');
+    }finally{if(mounted)setState(()=>busy=null);}
+  }
+  @override
+  Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(
+    crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('Choose your plan',style:Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height:8),
+      const Text('Sandbox only. Use a Stripe test card. No real money will be collected. Your free access is unchanged until payment is verified.'),
+      const SizedBox(height:16),
+      for(final option in [('standard','Standard — AED 399 / month','Projects, quotations, invoices, expenses and reports.'),('complete','Complete — AED 449 / month','Standard plus live e-invoicing eligibility; provider activation is separate.')])...[
+        Text(option.$2,style:Theme.of(context).textTheme.titleMedium),
+        Text(option.$3),const SizedBox(height:8),
+        OutlinedButton(onPressed:busy==null?()=>open(option.$1):null,child:Text(busy==option.$1?'Opening secure checkout…':'Choose ${option.$1}')),
+        const SizedBox(height:12),
+      ],
+      if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+    ])));
 }
