@@ -8,7 +8,7 @@ Future<void> main() => integrationDriver(
     if (stages is List && stages.every((value) => value is String &&
         value.startsWith('M49_PASS: ') && !value.contains('\n'))) {
       await File('qa-evidence/customer-stages.txt').writeAsString(
-        stages.join('\n') + '\n',
+        "${stages.join('\n')}\n",
       );
     }
   },
