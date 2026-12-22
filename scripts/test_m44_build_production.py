@@ -10,7 +10,7 @@ class ProductionPackage(unittest.TestCase):
                        {"INFIT_PRODUCTION_BUILD_APPROVED":"false"},
                        {"INFIT_PRODUCTION_PUBLIC_KEY":"sb_secret_"+"x"*32},
                        {"INFIT_PRODUCTION_SENTRY_DSN":""},
-                       {"INFIT_STAGING_SENTRY_DSN":e["INFIT_PRODUCTION_SENTRY_DSN"]}):
+                       {"INFIT_STAGING_REF":"idznjpgcwxkzabgxqfhy"}):
             with self.assertRaises(ValueError): production_defines({**e,**change},"d"*40)
         for operator in (True,False):
             result=production_defines(e,"d"*40,operator=operator)
