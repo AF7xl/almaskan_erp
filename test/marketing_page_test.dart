@@ -12,6 +12,11 @@ void main(){
     await tester.pumpWidget(const ErpDemoApp());
     await tester.pumpAndSettle();
     expect(find.textContaining('From projects'),findsWidgets);
+    expect(find.textContaining('Run your business.'),findsOneWidget);
+    final hero=tester.widget<Container>(find.byKey(const ValueKey('marketing-hero-v2')));
+    final gradient=(hero.decoration as BoxDecoration).gradient as LinearGradient;
+    expect(gradient.colors.first,const Color(0xFF102B36));
+    expect(find.text('COMPLETE PLAN'),findsOneWidget);
     expect(find.text('Try interactive demo'),findsNothing);
     expect(find.text('Open the demo'),findsNothing);
     expect(find.text('View every feature in detail'),findsNothing);
