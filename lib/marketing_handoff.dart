@@ -3,7 +3,7 @@
 enum WebsiteAudience { closed, local, staging, commercial }
 
 Uri? marketingDestination({required WebsiteAudience audience,required bool trial,
-    String approvedOrigin=''}) {
+    String approvedOrigin='',bool privateSignupApproved=false}) {
   switch(audience) {
     case WebsiteAudience.closed:
       return null;
@@ -11,7 +11,7 @@ Uri? marketingDestination({required WebsiteAudience audience,required bool trial
       return Uri.http('127.0.0.1:3003','/',{'intent':trial?'trial':'login'});
     case WebsiteAudience.staging:
       // The existing staging project is private and does not accept public signup.
-      return trial?null:Uri.https('infitbooks-staging.pages.dev','/',{'intent':'login'});
+      return trial&&!privateSignupApproved?null:Uri.https('infitbooks-staging.pages.dev','/',{'intent':trial?'trial':'login'});
     case WebsiteAudience.commercial:
       final uri=Uri.tryParse(approvedOrigin);
       if(uri==null||uri.scheme!='https'||uri.hasPort||uri.userInfo.isNotEmpty||
