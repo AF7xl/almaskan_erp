@@ -39,7 +39,7 @@ List<CiReport> parseMaintenanceIssues(Object? payload) {
     final title = item['title'], number = item['number'], user = item['user'];
     if (title is! String || !_reportTitle.hasMatch(title) ||
         number is! int || number <= 0 || user is! Map ||
-        user['login'] != 'github-actions[bot]') continue;
+        user['login'] != 'github-actions[bot]') { continue; }
     final state = switch (item['state']) {
       'open' => 'open',
       'closed' => item['state_reason'] == 'not_planned' ? 'not_planned' : 'closed',
@@ -104,8 +104,10 @@ class _MaintenancePageState extends State<MaintenancePage> {
     try {
       if (!await launchUrl(uri, mode:LaunchMode.externalApplication)) throw StateError('Unavailable');
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content:Text('Unable to open the report. Check your browser.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content:Text('Unable to open the report. Check your browser.')));
+      }
     }
   }
 
@@ -192,10 +194,12 @@ class _MaintenancePageState extends State<MaintenancePage> {
     child:Text(label,style:TextStyle(color:color,fontSize:12,fontWeight:FontWeight.w600)));
 
   Widget runtimeDashboard(Map<String,dynamic> data) {
-    if (data['state'] != 'available') return panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      badge('Not connected',orange),const SizedBox(height:8),
-      const Text('Customer error statistics are not connected yet. Open Sentry to see actual reports. No counts are estimated.'),
-    ]));
+    if (data['state'] != 'available') {
+      return panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        badge('Not connected',orange),const SizedBox(height:8),
+        const Text('Customer error statistics are not connected yet. Open Sentry to see actual reports. No counts are estimated.'),
+      ]));
+    }
     if (data['environment'] != environment || data['issues'] is! List) {
       return panel(const Text('Customer error statistics are unavailable. Refresh to try again.'));
     }
