@@ -211,7 +211,7 @@ void main(){
     await module(t,'Customers','Customer register');
     await tap(t,find.text(customerName));
     await tap(t,chip('Statement'));
-    await tap(t,find.text('Generate statement'));
+    await tap(t,find.widgetWithText(FilledButton,'Generate statement'));
     await waitFor(t,find.text('Outstanding invoice statement'));
     await waitFor(t,find.textContaining('215.00'));
     mark('Customer statement generation and outstanding amount');
