@@ -32,6 +32,8 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           REPO: ${{ github.repository }}
+          QA_SEER_ENABLED: ${{ vars.INFIT_QA_SEER_ENABLED }}
+          QA_SENTRY_DSN: ${{ secrets.INFIT_QA_SENTRY_DSN }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -69,4 +71,15 @@ jobs:
           body=issue_body(report,repo)
           owner=repo.split("/",1)[0]
           subprocess.run(["gh","issue","create","--repo",repo,"--title",marker,"--body",body,"--assignee",owner],check=True,timeout=45)
+          # Only opt in after cost/plan and privacy review. Do not send failures
+          # from the repair automation itself; avoid recursive repair events.
+          if os.environ.get("QA_SEER_ENABLED")=="true" and report["workflow"]!="qa_repair":
+              from m50_qa_seer_bridge import send
+              try:
+                  send(report,os.environ.get("QA_SENTRY_DSN",""))
+              except Exception:
+                  raise SystemExit("QA Sentry delivery unavailable; GitHub incident retained.")
+              print("QA Sentry event accepted; Seer eligibility and PR not confirmed.")
+          else:
+              print("QA Sentry bridge disabled; GitHub incident retained.")
           PY
