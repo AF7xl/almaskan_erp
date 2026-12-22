@@ -21,6 +21,7 @@ class StagingBuildTests(unittest.TestCase):
         self.assertIn("--dart-define=ERP_PROJECT_REF=" + "s" * 20, result)
         self.assertIn("--dart-define=ERP_BACKEND_URL=https://" + "s" * 20 + ".supabase.co", result)
         self.assertIn("--dart-define=ERP_OPERATOR_CONSOLE=false", result)
+        self.assertIn("--dart-define=ERP_FOUNDER_PREVIEW=false", result)
         self.assertIn("--dart-define=ERP_SENTRY_TEST=false", result)
         self.assertIn("--dart-define=ERP_REPAIR_LAB=false", result)
         self.assertIn("--dart-define=ERP_RELEASE=infitbooks@" + "a" * 40, result)
@@ -28,6 +29,7 @@ class StagingBuildTests(unittest.TestCase):
     def test_operator_bundle_uses_only_approved_staging_backend(self):
         defs = staging_defines(GOOD, COMMIT, operator=True)
         self.assertIn("--dart-define=ERP_OPERATOR_CONSOLE=true", defs)
+        self.assertIn("--dart-define=ERP_FOUNDER_PREVIEW=true", defs)
         self.assertIn("--dart-define=ERP_ENV=staging", defs)
         self.assertIn("--dart-define=ERP_BACKEND_URL=https://" + "s" * 20 + ".supabase.co", defs)
         self.assertIn("--dart-define=ERP_RELEASE=infitbooks@" + COMMIT, defs)
@@ -36,6 +38,7 @@ class StagingBuildTests(unittest.TestCase):
         defs = staging_defines(reused, COMMIT, operator=True)
         self.assertIn("--dart-define=ERP_COMMERCIAL_REGISTRATION=false", defs)
         self.assertIn("--dart-define=ERP_OPERATOR_CONSOLE=true", defs)
+        self.assertIn("--dart-define=ERP_FOUNDER_PREVIEW=true", defs)
         with self.assertRaises(ValueError):
             staging_defines(GOOD, COMMIT, operator="true")
 

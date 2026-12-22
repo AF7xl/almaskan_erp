@@ -95,6 +95,12 @@ Future<void> startErp() async {
         const bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION')){
       throw const FormatException('Existing staging requires private tester access');
     }
+    if(const bool.fromEnvironment('ERP_FOUNDER_PREVIEW') &&
+        !(config.environment==ErpEnvironment.local ||
+          (config.environment==ErpEnvironment.staging &&
+            const bool.fromEnvironment('ERP_OPERATOR_CONSOLE')))) {
+      throw const FormatException('Founder preview requires local testing or private staging operator access');
+    }
     if(const bool.fromEnvironment('ERP_OPERATOR_CONSOLE') &&
         config.environment==ErpEnvironment.demo) {
       throw const FormatException('Operator and demo cannot be combined');
