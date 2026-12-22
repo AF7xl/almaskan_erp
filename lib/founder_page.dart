@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'operations.dart' show parseFils, dayKey;
 import 'infit_brand.dart';
+import 'erp_theme.dart';
 import 'pricing_planner.dart';
 
 typedef FounderLoad = Future<Map<String,dynamic>> Function(String month);
@@ -186,8 +187,7 @@ class _FounderPageState extends State<FounderPage> {
     final income=(data['income_fils'] as num?)??0,expense=(data['expense_fils'] as num?)??0;
     final entries=(data['entries'] as List? ?? []).whereType<Map>();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('My business accounts',style:Theme.of(context).textTheme.headlineSmall),
-      const Text('Only InfitBooks’ own recorded money in and operating costs. Customer accounting records are not included.'),
+      const ErpPageBanner(title:'My business accounts',description:'Only InfitBooks’ own recorded money in and operating costs. Customer accounting records are not included.',icon:Icons.account_balance_wallet_outlined),
       const SizedBox(height:12),
       Row(children:[
         IconButton(tooltip:'Previous month',onPressed:busy||month.year<=2020&&month.month==1?null:()=>moveMonth(-1),icon:const Icon(Icons.chevron_left)),
@@ -198,7 +198,7 @@ class _FounderPageState extends State<FounderPage> {
         final items=[('Money received',money(income),InfitBrand.green),('Operating costs',money(expense),const Color(0xFF9D4F16)),('Recorded cash surplus / loss',money(income-expense),income>=expense?InfitBrand.green:Colors.red.shade800)];
         final width=c.maxWidth>=700?(c.maxWidth-24)/3:c.maxWidth;
         return Wrap(spacing:12,runSpacing:8,children:[for(final item in items)SizedBox(width:width,child:Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(item.$1),const SizedBox(height:6),Text(item.$2,style:TextStyle(fontSize:23,fontWeight:FontWeight.bold,color:item.$3)),
+          Text(item.$1),const SizedBox(height:6),FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(item.$2,style:TextStyle(fontSize:26,fontWeight:FontWeight.bold,color:item.$3))),
         ]))))]);
       }),
       const SizedBox(height:8),
@@ -224,8 +224,8 @@ class _FounderPageState extends State<FounderPage> {
   Widget activity(Map data){
     final rows=(data['activity'] as List? ?? []).whereType<Map>();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('Recent administrator activity',style:Theme.of(context).textTheme.headlineSmall),
-      const Text('Latest 100 recorded access, billing and account actions. No customer documents or credentials are displayed.'),
+      const ErpPageBanner(title:'Recent administrator activity',description:'Latest 100 recorded access, billing and account actions. No customer documents or credentials are displayed.',icon:Icons.history_rounded),
+      const SizedBox(height:12),
       if(rows.isEmpty)const Text('No recorded activity.'),
       for(final row in rows)Card(child:ListTile(
         leading:const Icon(Icons.history),title:Text(switch(row['action']){
@@ -236,7 +236,7 @@ class _FounderPageState extends State<FounderPage> {
   }
 
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(
+  Widget build(BuildContext context)=>Scaffold(backgroundColor:ErpStyle.canvas,appBar:AppBar(
     leading:IconButton(tooltip:'Back to dashboard',onPressed:busy?null:widget.back,icon:const Icon(Icons.arrow_back)),
     title:Text(switch(widget.section){'access'=>'Customer access','accounts'=>'My accounts',_=>'Activity history'}),
     actions:[IconButton(tooltip:'Refresh',onPressed:busy?null:reload,icon:const Icon(Icons.refresh))]),
