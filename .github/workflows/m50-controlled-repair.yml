@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: m50-controlled-repair
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   triage:
     if: github.ref == 'refs/heads/qa/m50-controlled-repair' && github.repository == 'AF7xl/almaskan_erp'
@@ -134,7 +134,7 @@ jobs:
           test -s "$defines"
           mkdir -p qa-evidence
           set +e
-          flutter drive --driver=test_driver/m49_browser_driver.dart --target=integration_test/m49_customer_browser_test.dart -d web-server --web-port=3000 --dart-define-from-file="$defines" 2>&1 | tee "$RUNNER_TEMP/m49-browser.log"
+          flutter drive --driver=test_driver/m50_browser_driver.dart --target=integration_test/m49_customer_browser_test.dart -d web-server --web-port=3000 --dart-define-from-file="$defines" 2>&1 | tee "$RUNNER_TEMP/m49-browser.log"
           rc=${PIPESTATUS[0]}
           set -e
           touch qa-evidence/customer-stages.txt
@@ -182,6 +182,7 @@ jobs:
           flutter analyze lib/maintenance_page.dart test/maintenance_page_test.dart
           flutter test test/maintenance_page_test.dart
       - name: Chrome component interaction regression (provider fixtures, no real sends)
+        timeout-minutes: 12
         run: |
           flutter test --platform chrome test/einvoice_conversion_panel_test.dart test/einvoice_practice_workspace_test.dart test/einvoice_production_panel_test.dart test/einvoice_sandbox_documents_test.dart test/einvoice_credit_workspace_test.dart test/einvoice_incoming_workspace_test.dart test/einvoice_submission_register_test.dart test/wafeq_live_setup_test.dart test/wafeq_sandbox_authorization_test.dart test/private_files_test.dart
       - name: PDF rendering and content regression
