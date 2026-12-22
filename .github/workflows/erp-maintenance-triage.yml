@@ -64,8 +64,9 @@ jobs:
           marker=f"[ERP CI] Run {report['run_id']} attempt {report['attempt']}"
           # Check both open and closed issues. Never modify or reopen manually
           # closed reports; one report per failed attempt.
-          existing=json.loads(gh("issue","list","--repo",repo,"--state","all","--search",f'"{marker}" in:title',"--json","title","number","--limit","100"))
-          if any(issue["title"]==marker for issue in existing):
+          pages=json.loads(gh("api","--paginate","--slurp",f"repos/{repo}/issues?state=all&per_page=100"))
+          existing=[issue for page in pages for issue in page if isinstance(issue,dict)]
+          if any(issue.get("title")==marker and issue.get("user",{}).get("login")=="github-actions[bot]" and "pull_request" not in issue for issue in existing):
               print("Already reported")
               sys.exit(0)
           body=issue_body(report,repo)
