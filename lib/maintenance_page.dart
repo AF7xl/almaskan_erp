@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import 'infit_brand.dart';
+import 'erp_theme.dart';
 
 const _repository = 'AF7xl/almaskan_erp';
 final _reportTitle = RegExp(r'^\[ERP CI\] Run [0-9]+ attempt [0-9]+$');
@@ -100,7 +101,7 @@ class _MaintenancePageState extends State<MaintenancePage> {
   Widget panel(Widget child) => Container(
     padding:const EdgeInsets.all(16),
     decoration:BoxDecoration(color:Colors.white,border:Border.all(color:InfitBrand.line),
-      borderRadius:BorderRadius.circular(14)),child:child);
+      borderRadius:BorderRadius.circular(ErpStyle.radius),boxShadow:const [BoxShadow(color:Color(0x08102B36),blurRadius:14,offset:Offset(0,4))]),child:child);
 
   Widget metric(String name, String value, String note, Color color, {VoidCallback? onTap}) =>
     InkWell(onTap:onTap,borderRadius:BorderRadius.circular(14),child:panel(
@@ -268,15 +269,13 @@ class _MaintenancePageState extends State<MaintenancePage> {
 
   @override
   Widget build(BuildContext context)=>Scaffold(
-    backgroundColor:const Color(0xfff4f7f4),
+    backgroundColor:ErpStyle.canvas,
     appBar:AppBar(title:const Text('Bugs & errors'),actions:[
       IconButton(tooltip:'Refresh reports',onPressed:refresh,icon:const Icon(Icons.refresh)),
     ]),
     body:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1120),
       child:ListView(padding:const EdgeInsets.all(20),children:[
-        Text('Software health',style:Theme.of(context).textTheme.headlineMedium),
-        const SizedBox(height:6),
-        const Text('See detected problems, repair progress and what still needs attention.'),
+        const ErpPageBanner(title:'Software health',description:'See detected problems, repair progress and what still needs attention.',icon:Icons.monitor_heart_outlined),
         const SizedBox(height:24),
         Text('Customer and application errors',style:Theme.of(context).textTheme.titleLarge),
         const SizedBox(height:8),
