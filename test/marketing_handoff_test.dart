@@ -2,6 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/marketing_handoff.dart';
 
 void main(){
+  test('Private approved staging trial opens signup, default remains closed',(){
+    expect(marketingDestination(audience:WebsiteAudience.staging,trial:true),isNull);
+    final target=marketingDestination(audience:WebsiteAudience.staging,trial:true,privateSignupApproved:true);
+    expect(target.toString(),'https://infitbooks-staging.pages.dev/?intent=trial');
+    expect(wantsTrialEntry(target!,registrationEnabled:true,operatorConsole:false),isTrue);
+    expect(wantsTrialEntry(target,registrationEnabled:true,operatorConsole:true),isFalse);
+  });
   test('Trial and login go to different ERP entry intent',(){
     final trial=marketingDestination(audience:WebsiteAudience.local,trial:true)!;
     final login=marketingDestination(audience:WebsiteAudience.local,trial:false)!;
