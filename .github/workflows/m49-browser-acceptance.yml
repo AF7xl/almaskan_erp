@@ -1,0 +1,118 @@
+name: M49 browser customer acceptance
+on:
+  push:
+    branches: [qa/m49-browser-acceptance]
+    paths: ['.github/workflows/m49-browser-acceptance.yml', 'scripts/m49_*', 'integration_test/m49_*', 'test_driver/m49_*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: m49-browser-acceptance
+  cancel-in-progress: false
+jobs:
+  chrome-customer-journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      INFIT_DISPOSABLE_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned Flutter SDK and ChromeDriver
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          google-chrome --version
+          chromedriver --version
+      - name: Add SDK integration driver dependency only in throwaway checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("pubspec.yaml")
+          s=p.read_text()
+          assert s.count("dev_dependencies:")==1 and "integration_test:" not in s
+          p.write_text(s.replace("dev_dependencies:", "dev_dependencies:\n  integration_test:\n    sdk: flutter"))
+          PY
+          flutter pub get
+      - name: Validate browser test code
+        run: flutter analyze integration_test/m49_customer_browser_test.dart test_driver/m49_browser_driver.dart
+      - name: Start isolated Supabase
+        run: npx --yes supabase@2.118.0 start
+      - name: Install reviewed commercial schema locally
+        run: |
+          npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
+          python3 -B scripts/m39_schema_review.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
+      - name: Chrome UI through registration, estimation, quote, invoice, payment and reports
+        run: |
+          set -euo pipefail
+          umask 077
+          cfg="$RUNNER_TEMP/m49-local-config.json"
+          defines="$RUNNER_TEMP/m49-browser-defines.json"
+          npx --yes supabase@2.118.0 status -o json > "$cfg"
+          python3 -B scripts/m49_browser_fixture.py "$defines" < "$cfg" > "$RUNNER_TEMP/m49-fixture.log" 2>&1 &
+          fixture=$!
+          chromedriver --port=4444 > "$RUNNER_TEMP/m49-driver.log" 2>&1 &
+          driver=$!
+          cleanup() { kill "$fixture" "$driver" 2>/dev/null || true; rm -f "$cfg" "$defines"; }
+          trap cleanup EXIT
+          for i in $(seq 1 60); do
+            if [ -s "$defines" ] && curl --silent --fail http://localhost:4444/status >/dev/null; then break; fi
+            kill -0 "$fixture" || { cat "$RUNNER_TEMP/m49-fixture.log"; exit 1; }
+            sleep 1
+          done
+          test -s "$defines"
+          mkdir -p qa-evidence
+          set +e
+          flutter drive --driver=test_driver/m49_browser_driver.dart --target=integration_test/m49_customer_browser_test.dart -d web-server --web-port=3000 --dart-define-from-file="$defines" 2>&1 | tee "$RUNNER_TEMP/m49-browser.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          grep -E 'M49_PASS:' "$RUNNER_TEMP/m49-browser.log" > qa-evidence/customer-stages.txt || true
+          grep -E '^M49_' "$RUNNER_TEMP/m49-fixture.log" > qa-evidence/fixture-stages.txt || true
+          printf 'driver_exit_code=%s\n' "$rc" > qa-evidence/result.txt
+          cat qa-evidence/customer-stages.txt
+          cat qa-evidence/fixture-stages.txt
+          if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+          grep -q 'M49_UI_REQUEST_APPROVED_AND_TRIAL_ACCESS_CONFIRMED' qa-evidence/fixture-stages.txt
+          grep -q 'M49_PASS: Sign out returns to login' qa-evidence/customer-stages.txt
+      - name: Preserve stage evidence (no credentials or raw dumps)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m49-browser-stage-evidence
+          path: qa-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop disposable local stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop
+  chrome-component-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Resolve packages
+        run: flutter pub get --enforce-lockfile
+      - name: Chrome component interaction regression (provider fixtures, no real sends)
+        run: |
+          flutter test --platform chrome test/einvoice_conversion_panel_test.dart test/einvoice_practice_workspace_test.dart test/einvoice_production_panel_test.dart test/einvoice_sandbox_documents_test.dart test/einvoice_credit_workspace_test.dart test/einvoice_incoming_workspace_test.dart test/einvoice_submission_register_test.dart test/wafeq_live_setup_test.dart test/wafeq_sandbox_authorization_test.dart test/private_files_test.dart
+      - name: PDF rendering and content regression
+        run: |
+          command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          ERP_PDF_DESIGN_FIXTURES="$RUNNER_TEMP/erp-pdf-design" flutter test test/document_design_test.dart
+          python3 scripts/check_document_design_pdfs.py "$RUNNER_TEMP/erp-pdf-design"
+      - name: Preserve synthetic documents for review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m49-synthetic-pdfs
+          path: ${{ runner.temp }}/erp-pdf-design/
+          if-no-files-found: warn
+          retention-days: 7
