@@ -29,6 +29,37 @@ void main(){
     expect(find.text('Submit access request'),findsNothing);
   });
 
+  testWidgets('Narrow company onboarding has reachable actions',(tester)async{
+    tester.view.physicalSize=const Size(390,844);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final values=<String>[];
+    await tester.pumpWidget(MaterialApp(home:RegistrationRequestPage(state:'not_requested',
+      submit:(a,b,c)async{values.addAll([a,b,c]);},refresh:()async{},signOut:()async{})));
+    final fields=find.byType(TextField);
+    for(final entry in ['Example LLC','Example','Test Owner'].indexed){
+      await tester.ensureVisible(fields.at(entry.$1));
+      await tester.enterText(fields.at(entry.$1),entry.$2);
+    }
+    await tester.ensureVisible(find.text('Submit access request'));
+    await tester.tap(find.text('Submit access request'));
+    await tester.pumpAndSettle();
+    expect(values,['Example LLC','Example','Test Owner']);
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('Wide signup shows the next steps and stays readable',(tester)async{
+    tester.view.physicalSize=const Size(1440,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home:RegistrationSignup(signUp:(_,__)async{},onBack:(){})));
+    expect(find.text('Access your workspace'),findsOneWidget);
+    expect(find.widgetWithText(FilledButton,'Create account'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('Operator approval must include explicit evidence',(tester)async{
     final calls=<String>[];
     await tester.pumpWidget(MaterialApp(home:RegistrationQueuePage(
