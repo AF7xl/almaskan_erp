@@ -55,6 +55,7 @@ jobs:
             number=$(gh api --method POST "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" --jq .number)
           fi
           [[ "$number" =~ ^[0-9]+$ ]]
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -f body="$body" >/dev/null
           echo "issue=$number" >> "$GITHUB_OUTPUT"
           echo "M50_TRIAGE: $cases; issue #$number"
   chrome-customer-journey:
@@ -173,6 +174,10 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Resolve packages
         run: flutter pub get --enforce-lockfile
+      - name: Founder QA status parser and UI regression
+        run: |
+          flutter analyze lib/maintenance_page.dart test/maintenance_page_test.dart
+          flutter test test/maintenance_page_test.dart
       - name: Chrome component interaction regression (provider fixtures, no real sends)
         run: |
           flutter test --platform chrome test/einvoice_conversion_panel_test.dart test/einvoice_practice_workspace_test.dart test/einvoice_production_panel_test.dart test/einvoice_sandbox_documents_test.dart test/einvoice_credit_workspace_test.dart test/einvoice_incoming_workspace_test.dart test/einvoice_submission_register_test.dart test/wafeq_live_setup_test.dart test/wafeq_sandbox_authorization_test.dart test/private_files_test.dart
