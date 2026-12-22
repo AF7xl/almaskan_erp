@@ -33,6 +33,8 @@ void main() {
       onRefresh: () async {},
     )));
     expect(find.text('Trial active'), findsOneWidget);
+    expect(find.text('No subscription charge'), findsOneWidget);
+    expect(find.textContaining('does not collect card details'), findsOneWidget);
     expect(find.text('Access through 31/12/2026 (UAE time)'), findsOneWidget);
   });
 }
