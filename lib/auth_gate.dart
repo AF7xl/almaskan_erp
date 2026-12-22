@@ -402,7 +402,7 @@ class _LoginPageState extends State<LoginPage> {
       TextButton(onPressed:busy?null:()=>setState(()=>showSignup=true),child:const Text('Create an account'))
     else Text('Need an account? Contact your company administrator.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
   ])));
-  Widget brandPanel()=>Container(color:ErpStyle.sidebar,padding:const EdgeInsets.all(48),child:Center(child:SingleChildScrollView(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Widget brandPanel()=>Container(decoration:const BoxDecoration(gradient:ErpStyle.banner),padding:const EdgeInsets.all(48),child:Center(child:SingleChildScrollView(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
     const InfitWordmark(dark:true,size:30),
     const SizedBox(height:18),const Text('From projects\nto payments.',style:TextStyle(color:Colors.white,fontSize:40,fontWeight:FontWeight.w800,height:1.15)),
     const SizedBox(height:18),const Text('Manage quotations, project billing, payments and expenses in your company workspace.',style:TextStyle(color:Color(0xFFDAE7E0),fontSize:17,height:1.5)),
@@ -414,7 +414,10 @@ class _LoginPageState extends State<LoginPage> {
     ? RegistrationSignup(signUp:register,onBack:()=>setState(()=>showSignup=false))
     : Scaffold(body:LayoutBuilder(builder:(context,c){
     final wide=c.maxWidth>=900;
-    final formArea=Center(child:SingleChildScrollView(padding:EdgeInsets.all(wide?40:24),child:loginForm(context)));
+    final formArea=Center(child:SingleChildScrollView(padding:EdgeInsets.all(wide?40:16),child:Container(
+      padding:EdgeInsets.all(wide?30:22),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),
+        border:Border.all(color:ErpStyle.line),boxShadow:const [BoxShadow(color:Color(0x10102B36),blurRadius:24,offset:Offset(0,8))]),
+      child:loginForm(context))));
     return wide?Row(children:[Expanded(child:brandPanel()),Expanded(child:formArea)]):formArea;
   }));
 }
