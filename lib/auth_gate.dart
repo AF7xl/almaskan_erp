@@ -399,7 +399,11 @@ class _LoginPageState extends State<LoginPage> {
     if(busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
     const SizedBox(height:20),
     if(registrationEnabled)
-      TextButton(onPressed:busy?null:()=>setState(()=>showSignup=true),child:const Text('Create an account'))
+      ...[
+        Text('New to InfitBooks? Set up your company in a few simple steps. No payment is collected during signup.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height:12),
+        OutlinedButton.icon(onPressed:busy?null:()=>setState(()=>showSignup=true),icon:const Icon(Icons.person_add_alt_1_outlined),label:const Text('Create an account')),
+      ]
     else Text('Need an account? Contact your company administrator.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
   ])));
   Widget brandPanel()=>Container(decoration:const BoxDecoration(gradient:ErpStyle.banner),padding:const EdgeInsets.all(48),child:Center(child:SingleChildScrollView(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
