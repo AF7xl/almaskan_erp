@@ -1,0 +1,115 @@
+name: M48 disposable ERP quality campaign
+on:
+  push:
+    branches: [qa/m48-full-workflow]
+    paths: ['.github/workflows/m48-erp-qa.yml', 'scripts/m48_*', 'scripts/test_m48_*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: m48-isolated-quality-campaign
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      INFIT_DISPOSABLE_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Oracle and security guard unit tests
+        run: python3 -B -m unittest discover -s scripts -p 'test_m48_*.py'
+      - name: Start isolated Supabase
+        run: npx --yes supabase@2.118.0 start
+      - name: Install reviewed commercial schema locally
+        run: |
+          npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
+          python3 -B scripts/m39_schema_review.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
+      - name: Two independent companies and 8 project workflows
+        run: |
+          set -o pipefail
+          npx --yes supabase@2.118.0 status -o json | python3 -B scripts/m48_qa_campaign.py --users 2 --customers 2 --projects 2 --workers 2 --report qa-smoke.json
+      - name: Preserve smoke evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m48-smoke
+          path: qa-smoke.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop local stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop
+  full-campaign:
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      INFIT_DISPOSABLE_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Increase auth rate limits for synthetic traffic only
+        run: |
+          python3 - <<'PY'
+          import pathlib,tomllib
+          p=pathlib.Path("supabase/config.toml")
+          s=p.read_text()
+          cfg=tomllib.loads(s)
+          assert cfg["project_id"]=="almaskan_erp_local"
+          assert "rate_limit" not in cfg["auth"]
+          s+='\n[auth.rate_limit]\nsign_in_sign_ups = 1000\ntoken_refresh = 1000\n'
+          p.write_text(s)
+          PY
+      - name: Start isolated Supabase
+        run: npx --yes supabase@2.118.0 start
+      - name: Install reviewed commercial schema locally
+        run: |
+          npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
+          python3 -B scripts/m39_schema_review.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
+      - name: Fifty companies run concurrent workflows against one local database
+        run: |
+          set -o pipefail
+          npx --yes supabase@2.118.0 status -o json | python3 -B scripts/m48_qa_campaign.py --users 50 --customers 10 --projects 10 --workers 10 --report qa-full.json
+      - name: Preserve full evidence including partial results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m48-full
+          path: qa-full.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop local stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop
+  provider-and-wording:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Audit technical wording candidates
+        run: python3 -B scripts/m48_ui_wording_audit.py
+      - name: Wafeq sandbox and live offline fixture contracts
+        run: |
+          node --test supabase/functions/wafeq-sandbox-connect/customer_sandbox_workflow.test.mjs supabase/functions/wafeq-sandbox-connect/percentage_mapper_test.mjs supabase/functions/wafeq-sandbox-connect/contract_reconciliation_test.mjs supabase/functions/wafeq-sandbox-connect/erp_invoice_preview_test.mjs supabase/functions/wafeq-sandbox-connect/erp_invoice_guide_test.mjs supabase/functions/wafeq-sandbox-connect/synthetic_erp_draft_test.mjs supabase/functions/wafeq-sandbox-connect/submission_recovery_test.mjs supabase/functions/wafeq-sandbox-webhook/webhook_security_test.mjs supabase/functions/wafeq-live-connect/live_identity_test.mjs supabase/functions/wafeq-live-connect/live_preflight_test.mjs supabase/functions/wafeq-live-connect/live_submission_machine_test.mjs supabase/functions/wafeq-live-connect/live_provider_test.mjs supabase/functions/wafeq-live-connect/live_tracking_test.mjs supabase/functions/wafeq-live-tracking-worker/worker_test.mjs supabase/functions/wafeq-live-connect/live_workflow_test.mjs supabase/functions/wafeq-live-connect/live_billing_test.mjs supabase/functions/wafeq-live-connect/credit_note_candidate_test.mjs supabase/functions/wafeq-live-connect/incoming_reader_test.mjs
+      - name: Stripe SDK synthetic billing tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/stripe-sdk"
+          "$RUNNER_TEMP/stripe-sdk/bin/pip" install stripe==17.1.0
+          "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m22_stripe_sandbox.py
+          "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m28_stripe_event_worker.py
+      - name: Preserve wording review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m48-wording
+          path: qa-wording.json
+          if-no-files-found: warn
+          retention-days: 7
