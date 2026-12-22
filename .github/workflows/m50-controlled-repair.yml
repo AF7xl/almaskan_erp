@@ -2,7 +2,7 @@ name: M50 controlled QA repair
 on:
   push:
     branches: [qa/m50-controlled-repair]
-    paths: ['.github/workflows/m50-controlled-repair.yml', 'scripts/m50_repair.py', 'scripts/test_m50_repair.py', 'test_driver/m50_browser_driver.dart']
+    paths: ['.github/workflows/m50-controlled-repair.yml', 'scripts/m50_repair.py', 'scripts/test_m50_repair.py', 'test_driver/m50_browser_driver.dart', 'integration_test/m50_credit_browser_test.dart', 'lib/maintenance_page.dart', 'test/maintenance_page_test.dart']
   workflow_dispatch:
 permissions:
   contents: read
