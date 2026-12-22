@@ -40,8 +40,8 @@ jobs:
           jq -e '.head_sha=="4c0a13c0a32f95b05601907879c2357a445fe917" and .head_branch=="qa/m49-browser-acceptance" and .conclusion=="failure" and .run_attempt==1' "$RUNNER_TEMP/run.json" >/dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" > "$RUNNER_TEMP/jobs.json"
           jq -e '[.jobs[]|select((.id==157665708860 or .id==157665709512) and .conclusion=="failure")]|length==2' "$RUNNER_TEMP/jobs.json" >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/157665708860/logs" > "$RUNNER_TEMP/component.log"
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/157665709512/logs" > "$RUNNER_TEMP/journey.log"
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/157665708860/logs" > "$RUNNER_TEMP/component.log"
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/157665709512/logs" > "$RUNNER_TEMP/journey.log"
           cases=$(python3 -B scripts/m50_repair.py classify "$RUNNER_TEMP/component.log" "$RUNNER_TEMP/journey.log")
           rm -f "$RUNNER_TEMP/component.log" "$RUNNER_TEMP/journey.log"
           echo "cases=$cases" >> "$GITHUB_OUTPUT"
