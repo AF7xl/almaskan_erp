@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'erp_theme.dart';
 
 /// No payment collection; Auth provider sends confirmation email.
 class RegistrationSignup extends StatefulWidget {
@@ -36,8 +37,7 @@ class _RegistrationSignupState extends State<RegistrationSignup>{
   Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Create account'),leading:widget.onBack==null?null:IconButton(tooltip:'Back to sign in',onPressed:busy?null:widget.onBack,icon:const Icon(Icons.arrow_back))),
     body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(
       constraints:const BoxConstraints(maxWidth:440),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text('Request company access',style:Theme.of(context).textTheme.headlineSmall),
-        const Text('Verify your email first. Access requires administrator approval. No payment is collected.'),
+        const ErpPageBanner(title:'Request company access',description:'Verify your email first. Access requires administrator approval. No payment is collected.',icon:Icons.person_add_alt_1_outlined),
         const SizedBox(height:20),
         TextField(controller:email,enabled:!busy,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Company email')),
         const SizedBox(height:12),
@@ -80,7 +80,7 @@ class _RegistrationRequestPageState extends State<RegistrationRequestPage>{
     TextButton(onPressed:busy?null:widget.signOut,child:const Text('Sign out'))]),
     body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(
       constraints:const BoxConstraints(maxWidth:460),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text(switch(widget.state){'pending'=>'Awaiting approval','rejected'=>'Request not approved','approved'=>'Company approved',_=>'Company details'},style:Theme.of(context).textTheme.headlineSmall),
+        ErpPageBanner(title:switch(widget.state){'pending'=>'Awaiting approval','rejected'=>'Request not approved','approved'=>'Company approved',_=>'Company details'},description:widget.state=='not_requested'?'Tell us about your business.':'Check the status of your company access.',icon:Icons.business_outlined),
         const SizedBox(height:12),
         if(widget.state=='not_requested')...[
           const Text('Provide company details for administrator review. Do not upload documents or banking details.'),
