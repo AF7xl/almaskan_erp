@@ -4,13 +4,18 @@ import 'infit_brand.dart';
 /// Shared visual language. Keep financial/business logic outside this layer.
 abstract final class ErpStyle {
   static const brand = InfitBrand.green;
-  static const sidebar = InfitBrand.forest;
-  static const selected = Color(0xFF285346);
-  static const canvas = Color(0xFFF4F6F4);
+  static const sidebar = Color(0xFF102B36);
+  static const navy = Color(0xFF183E4B);
+  static const selected = Color(0xFF285463);
+  static const canvas = Color(0xFFF8F5ED);
+  static const mint = Color(0xFFD9F2DE);
+  static const cool = Color(0xFFEAF1EF);
+  static const banner = LinearGradient(colors:[sidebar,navy,Color(0xFF20594F)],
+    begin:Alignment.topLeft,end:Alignment.bottomRight);
   static const ink = InfitBrand.ink;
   static const muted = InfitBrand.muted;
-  static const line = InfitBrand.line;
-  static const radius = 10.0;
+  static const line = Color(0xFFDDE5E3);
+  static const radius = 16.0;
   static const pageWidth = 1680.0;
   static const sidebarWidth = 244.0;
   static const railWidth = 76.0;
@@ -24,11 +29,11 @@ abstract final class ErpStyle {
 
 ThemeData buildErpTheme(){
   final scheme=ColorScheme.fromSeed(seedColor:ErpStyle.brand).copyWith(
-    primary:ErpStyle.brand,onPrimary:Colors.white,
+    primary:ErpStyle.brand,onPrimary:Colors.white,secondary:ErpStyle.navy,secondaryContainer:ErpStyle.mint,onSecondaryContainer:ErpStyle.ink,
     surface:Colors.white,onSurface:ErpStyle.ink,onSurfaceVariant:ErpStyle.muted,
     outline:ErpStyle.line,outlineVariant:ErpStyle.line,
-    surfaceContainerLowest:Colors.white,surfaceContainerLow:const Color(0xFFF8FAF8),
-    surfaceContainer:const Color(0xFFEFF4EF),
+    surfaceContainerLowest:Colors.white,surfaceContainerLow:const Color(0xFFF7FAF9),
+    surfaceContainer:ErpStyle.cool,
   );
   final base=ThemeData(useMaterial3:true,fontFamily:'PlusJakartaSans',colorScheme:scheme,scaffoldBackgroundColor:ErpStyle.canvas);
   const border=OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(10)),borderSide:BorderSide(color:ErpStyle.line));
@@ -50,7 +55,7 @@ ThemeData buildErpTheme(){
     cardTheme:CardThemeData(color:Colors.white,surfaceTintColor:Colors.transparent,elevation:0,margin:const EdgeInsets.symmetric(vertical:6),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(ErpStyle.radius),side:const BorderSide(color:ErpStyle.line))),
     dialogTheme:DialogThemeData(backgroundColor:Colors.white,surfaceTintColor:Colors.transparent,
       elevation:12,shadowColor:const Color(0x29102D27),
-      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:const BorderSide(color:ErpStyle.line)),
+      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:ErpStyle.line)),
       titleTextStyle:const TextStyle(fontFamily:'PlusJakartaSans',fontSize:20,fontWeight:FontWeight.w700,color:ErpStyle.ink,letterSpacing:-.4),
       contentTextStyle:const TextStyle(fontFamily:'PlusJakartaSans',fontSize:14,height:1.55,color:ErpStyle.ink),
       actionsPadding:const EdgeInsets.fromLTRB(20,8,20,20)),
@@ -80,7 +85,7 @@ ThemeData buildErpTheme(){
       minimumSize:const Size(40,40),padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),shape:buttonShape)),
     listTileTheme:const ListTileThemeData(contentPadding:EdgeInsets.symmetric(horizontal:16,vertical:4),minVerticalPadding:10),
     dataTableTheme:const DataTableThemeData(
-      headingRowColor:WidgetStatePropertyAll(Color(0xFFF0F4F0)),
+      headingRowColor:WidgetStatePropertyAll(ErpStyle.cool),
       headingTextStyle:TextStyle(fontFamily:'PlusJakartaSans',color:ErpStyle.muted,fontWeight:FontWeight.w700,fontSize:12),
       dataTextStyle:TextStyle(fontFamily:'PlusJakartaSans',color:ErpStyle.ink,fontSize:14),
       headingRowHeight:48,dataRowMinHeight:54,dataRowMaxHeight:96,
@@ -90,9 +95,33 @@ ThemeData buildErpTheme(){
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(9)),
       side:const BorderSide(color:ErpStyle.line),
       padding:const EdgeInsets.symmetric(horizontal:10,vertical:7),
-      selectedColor:const Color(0xFFE5F1DF),
+      selectedColor:ErpStyle.mint,
       labelStyle:const TextStyle(fontFamily:'PlusJakartaSans',fontSize:13,fontWeight:FontWeight.w700,color:ErpStyle.ink),
     ),
     scrollbarTheme:const ScrollbarThemeData(radius:Radius.circular(8),thickness:WidgetStatePropertyAll(7)),
+  );
+}
+
+/// A consistent, responsive page introduction. No financial state is inferred.
+class ErpPageBanner extends StatelessWidget {
+  const ErpPageBanner({super.key,required this.title,required this.description,this.detail,this.icon});
+  final String title,description;
+  final Widget? detail;
+  final IconData? icon;
+  @override
+  Widget build(BuildContext context)=>Container(
+    padding:const EdgeInsets.all(20),
+    decoration:BoxDecoration(gradient:ErpStyle.banner,borderRadius:BorderRadius.circular(ErpStyle.radius)),
+    child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(title,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w800,color:Colors.white,letterSpacing:-.6)),
+        const SizedBox(height:7),
+        Text(description,style:const TextStyle(fontSize:13,height:1.4,color:Color(0xFFD7E6E4))),
+        if(detail!=null)...[const SizedBox(height:8),detail!],
+      ])),
+      if(icon!=null)...[const SizedBox(width:12),Container(width:42,height:42,
+        decoration:BoxDecoration(color:const Color(0x22FFFFFF),borderRadius:BorderRadius.circular(12)),
+        child:Icon(icon,color:InfitBrand.lime,size:22))],
+    ]),
   );
 }
