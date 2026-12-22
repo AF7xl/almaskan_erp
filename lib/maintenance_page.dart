@@ -19,7 +19,7 @@ List<CiReport> parseMaintenanceIssues(Object? payload) {
     final title = item['title'], number = item['number'], user = item['user'];
     if (title is! String || !_reportTitle.hasMatch(title) ||
         number is! int || number <= 0 || user is! Map ||
-        user['login'] != 'github-actions[bot]') continue;
+        user['login'] != 'github-actions[bot]') { continue; }
     final state = switch (item['state']) {
       'open' => 'open',
       'closed' => item['state_reason'] == 'not_planned' ? 'not_planned' : 'closed',
@@ -84,8 +84,10 @@ class _MaintenancePageState extends State<MaintenancePage> {
     try {
       if (!await launchUrl(uri, mode:LaunchMode.externalApplication)) throw StateError('Unavailable');
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content:Text('Unable to open the report. Check your browser.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content:Text('Unable to open the report. Check your browser.')));
+      }
     }
   }
 
@@ -148,12 +150,12 @@ class _MaintenancePageState extends State<MaintenancePage> {
     _ => orange,
   };
   String nextAction(String state) => switch(state) {
-    'resolved' || 'reported' => 'Confirm the fix passed tests and is deployed.',
-    'proposed' => 'Review the proposed repair and test results.',
-    'blocked' => 'A repair blocker was reported. Developer attention required.',
-    'investigated' => 'Review the cause and proposed next steps.',
+    'resolved' || 'reported' => 'Check that the tested fix is available to customers.',
+    'proposed' => 'A possible solution is ready. Let the technical team review and test it.',
+    'blocked' => 'Ask the technical team to investigate. Do not retry blindly.',
+    'investigated' => 'The cause is known. A solution still needs to be prepared.',
     'archived' => 'Review why the issue was deferred.',
-    _ => 'Review the issue and determine the cause.',
+    _ => 'The technical team needs to find the cause.',
   };
   String operationLabel(Object? operation) {
     if (operation is! String || operation.isEmpty) return 'Application error';
@@ -172,10 +174,10 @@ class _MaintenancePageState extends State<MaintenancePage> {
     child:Text(label,style:TextStyle(color:color,fontSize:12,fontWeight:FontWeight.w600)));
 
   Widget runtimeDashboard(Map<String,dynamic> data) {
-    if (data['state'] != 'available') return panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    if (data['state'] != 'available') { return panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       badge('Not connected',orange),const SizedBox(height:8),
       const Text('Customer error statistics are not connected yet. Open Sentry to see actual reports. No counts are estimated.'),
-    ]));
+    ])); }
     if (data['environment'] != environment || data['issues'] is! List) {
       return panel(const Text('Customer error statistics are unavailable. Refresh to try again.'));
     }
@@ -186,19 +188,25 @@ class _MaintenancePageState extends State<MaintenancePage> {
     final open = reports.where((r)=>r['state']=='open').length;
     final shown = reports.where((r)=>status=='all'||runtimeState(r)==status).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('Last refreshed: ${date(data['fetched_at'])} · Last 14 days, latest 100 matching issue groups',
+      Text('Last refreshed: ${date(data['fetched_at'])} · Last 14 days · up to 100 reported problems',
         style:const TextStyle(color:InfitBrand.muted,fontSize:12)),
+      const SizedBox(height:12),
+      panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(count('blocked')>0?'Developer attention needed':open>0?'Repairs still pending':'No open problems reported',style:Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height:6),
+        Text(count('blocked')>0?'${count('blocked')} reported repair blockers. Ask the technical team to review these first.':open>0?'$open open problems. Review the progress below.':'No open problems in this monitoring snapshot; this does not guarantee the software is bug-free.'),
+      ])),
       const SizedBox(height:12),
       tiles([
         metric('Issues detected','${reports.length}','Distinct reported problems',blue,onTap:()=>setState(()=>status='all')),
-        metric('Error occurrences',occurrencesKnown?'$occurrences':'—','Provider counts for displayed issues',blue),
-        metric('Marked resolved','${count('resolved')}','Deployment verification separate',green,onTap:()=>setState(()=>status='resolved')),
+        metric('Error occurrences',occurrencesKnown?'$occurrences':'—','Times these problems were reported',blue),
+        metric('Marked resolved','${count('resolved')}','Marked resolved by monitoring; not yet proof of deployment',green,onTap:()=>setState(()=>status='resolved')),
         metric('Still open','$open','Includes proposed fixes and blocked repairs',orange),
-        metric('Fix proposed','${count('proposed')}','Open repair pull request',blue,onTap:()=>setState(()=>status='proposed')),
-        metric('Repair blocked','${count('blocked')}','Reported blocker; needs developer',red,onTap:()=>setState(()=>status='blocked')),
+        metric('Fix proposed','${count('proposed')}','A possible solution is ready for review',blue,onTap:()=>setState(()=>status='proposed')),
+        metric('Repair blocked','${count('blocked')}','A developer needs to help',red,onTap:()=>setState(()=>status='blocked')),
         metric('Cause identified','${count('investigated')}','Investigation progress',blue,onTap:()=>setState(()=>status='investigated')),
         metric('Archived / deferred','${count('archived')}','Not proof of a fix',orange,onTap:()=>setState(()=>status='archived')),
-        metric('Verified deployed fixes','—','No deployment evidence connected',InfitBrand.muted),
+        metric('Verified deployed fixes','—','Not measured yet',InfitBrand.muted),
       ]),
       const SizedBox(height:10),
       const Text('A reported blocker is not proof a bug is impossible to fix. Counts reflect Sentry’s returned reports, not all possible errors. Occurrence counts may include earlier events.'),
