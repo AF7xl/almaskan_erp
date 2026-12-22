@@ -244,6 +244,17 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           });
       }
       return OperationsPage(overview:operationsOverview!,onRefresh:()=>refresh(),
+        onRuntimeIncidents:(environment) async {
+          final identity=verifiedUserId;
+          void guard(){
+            if(identity==null||identity!=client.auth.currentUser?.id||identity!=verifiedUserId||signingOut||operationsOverview==null)throw StateError('Operator session changed');
+          }
+          guard();
+          final result=await client.functions.invoke('founder-incidents',body:{'environment':environment});
+          guard();
+          if(result.status!=200||result.data is! Map)throw StateError('Monitoring unavailable');
+          return Map<String,dynamic>.from(result.data as Map);
+        },
         onFounder:founderPreview? (section)=>setState(()=>founderSection=section):null,
         onRegistration:commercialRegistration?()=>setState(()=>reviewQueue=true):null,
         onSignOut:signOut,onCommand:(company,action,revision,reason,reference) async {

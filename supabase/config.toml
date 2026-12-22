@@ -45,3 +45,7 @@ verify_jwt = false
 
 [functions.wafeq-live-tracking-worker]
 verify_jwt = false
+
+# Gateway plus existing approved-operator/MFA RPC authorization.
+[functions.founder-incidents]
+verify_jwt = true

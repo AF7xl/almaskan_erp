@@ -7,7 +7,8 @@ typedef OperationsCommand = Future<void> Function(
 
 class OperationsPage extends StatefulWidget {
   const OperationsPage({super.key, required this.overview,
-    required this.onRefresh, required this.onSignOut, required this.onCommand,this.onRegistration,this.onFounder});
+    required this.onRefresh, required this.onSignOut, required this.onCommand,this.onRegistration,this.onFounder,this.onRuntimeIncidents});
+  final RuntimeLoader? onRuntimeIncidents;
   final VoidCallback? onRegistration;
   final ValueChanged<String>? onFounder;
   final Map<String, dynamic> overview;
@@ -128,7 +129,7 @@ class _OperationsPageState extends State<OperationsPage> {
     if (const {'access','accounts','activity'}.contains(destination)) {widget.onFounder?.call(destination);return;}
     if (destination=='requests') { widget.onRegistration?.call(); return; }
     if (destination=='maintenance') {
-      Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const MaintenancePage()));
+      Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>MaintenancePage(loadRuntime:widget.onRuntimeIncidents)));
       return;
     }
     search.clear();
@@ -257,7 +258,7 @@ class _OperationsPageState extends State<OperationsPage> {
             _actionRow(Icons.event_available_outlined,'Start a free trial','Start a trial for unsubscribed companies',()=>navigate('subscriptions',status:'unsubscribed')),
             _actionRow(Icons.flag_outlined,'Billing reviews','${count('billing_review')} companies under review',()=>navigate('subscriptions',status:'billing_review')),
             _actionRow(Icons.timer_outlined,'Expired subscriptions','${count('expired')} expired accounts',()=>navigate('subscriptions',status:'expired')),
-            _actionRow(Icons.monitor_heart_outlined,'Bugs & errors','View automated test error reports',()=>navigate('maintenance')),
+            _actionRow(Icons.monitor_heart_outlined,'Bugs & errors','Review detected problems and repair progress',()=>navigate('maintenance')),
           ])),
         ];
         return c.maxWidth>=760?Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
