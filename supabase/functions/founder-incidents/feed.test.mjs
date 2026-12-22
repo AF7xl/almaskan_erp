@@ -42,3 +42,28 @@ test('missing token is explicit and does not contact provider',async()=>{
     fetcher:async()=>Response.json({summary:{},companies:[]})});
   assert.deepEqual(await (await handle(request())).json(),{state:'not_configured'});
 });
+
+test('production evidence must match deployed asset, CI and merged repair',async()=>{
+  const {verifiedRepairs}=await import('./release-evidence.mjs');
+  const {createHash,webcrypto}=await import('node:crypto');
+  if(!globalThis.crypto)globalThis.crypto=webcrypto;
+  const commit='a'.repeat(40), asset='synthetic asset';
+  const hash=createHash('sha256').update(asset).digest('hex');
+  const config={origin:'https://app.infitbooks.example',commit,links:[{issue:'1',pr:2}]};
+  const get=k=>k==='ERP_FOUNDER_RELEASE_EVIDENCE'?JSON.stringify(config):undefined;
+  let invalid=false,calls=0;
+  const fetcher=async(url)=>{
+    calls++;
+    if(url.endsWith('/erp-release.json'))return Response.json({schema:1,target:'production',commit,files:{'main.dart.js':hash}});
+    if(url.endsWith('/main.dart.js'))return new Response(invalid?'wrong asset':asset);
+    if(url.includes('/actions/workflows/'))return Response.json({workflow_runs:[{head_sha:commit,head_branch:'main',status:'completed',conclusion:'success',event:'push'}]});
+    if(url.endsWith('/pulls/2'))return Response.json({merged:true,base:{ref:'main',repo:{full_name:'AF7xl/almaskan_erp'}},merge_commit_sha:commit});
+    throw Error('Unexpected URL');
+  };
+  const args={get,fetcher,issues:[{id:'1',state:'resolved'}],environment:'production'};
+  assert.deepEqual(await verifiedRepairs({...args,environment:'staging'}),{state:'not_configured'});
+  assert.equal(calls,0);
+  assert.deepEqual(await verifiedRepairs(args),{state:'available',ids:['1'],commit});
+  invalid=true;
+  assert.deepEqual(await verifiedRepairs(args),{state:'unavailable'});
+});

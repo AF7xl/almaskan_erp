@@ -14,6 +14,7 @@ SOURCES=(
     "scripts/m34_founder_candidate.sql",
     "scripts/m36_complete_candidate.sql",
     "scripts/m38_founder_totals_candidate.sql",
+    "scripts/m44_pilot_candidate.sql",
 )
 
 def digest(data):
@@ -37,6 +38,8 @@ def assemble(root):
     sql="-- REVIEW ONLY: no hosted migration or deployment authorized.\n-- Registration remains disabled by default; no sandbox payment fixture included.\nbegin;\n"+"\n\n".join(chunks)+"\ncommit;\n"
     if "insert into erp_private.registration_gate values(true,false);" not in sql:
         raise ValueError("Registration must default to disabled")
+    if "insert into erp_private.launch_pilot_gate values(true,false,date '2027-01-11');" not in sql:
+        raise ValueError("Pilot must default to disabled")
     if "stripe_test_bindings" in sql or "apply_stripe_test_invoice" in sql:
         raise ValueError("Sandbox payment fixture is prohibited")
     return sql.encode(),hashes
@@ -63,7 +66,7 @@ def main():
     (out/"commercial-schema.sql").write_bytes(sql)
     (out/"manifest.json").write_text(json.dumps({"revision":revision,"proposed_filename":filename,
        "sources":hashes,"sha256":digest(sql),"deployment_authorized":False,
-       "registration_enabled":False,"stripe_test_fixture_included":False},indent=2)+"\n")
+       "registration_enabled":False,"pilot_enabled":False,"stripe_test_fixture_included":False},indent=2)+"\n")
     print("REVIEW_PACKAGE_GENERATED: approval and staging verification required")
 
 if __name__=="__main__":

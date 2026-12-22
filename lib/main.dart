@@ -97,9 +97,9 @@ Future<void> startErp() async {
     }
     if(const bool.fromEnvironment('ERP_FOUNDER_PREVIEW') &&
         !(config.environment==ErpEnvironment.local ||
-          (config.environment==ErpEnvironment.staging &&
+          ({ErpEnvironment.staging,ErpEnvironment.production}.contains(config.environment) &&
             const bool.fromEnvironment('ERP_OPERATOR_CONSOLE')))) {
-      throw const FormatException('Founder preview requires local testing or private staging operator access');
+      throw const FormatException('Founder tools require local testing or approved operator access');
     }
     if(const bool.fromEnvironment('ERP_OPERATOR_CONSOLE') &&
         config.environment==ErpEnvironment.demo) {

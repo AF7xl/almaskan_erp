@@ -1,3 +1,4 @@
+import {verifiedRepairs} from './release-evidence.mjs';
 // Allowlisted, read-only summaries. Never return Sentry titles, messages,
 // stack traces, user identities, raw payloads, or provider credentials.
 const environments = new Set(['production','staging','local','internal']);
@@ -83,7 +84,7 @@ export function createIncidentHandler({get, fetcher = fetch}) {
       const issues = summarizeIssues(raw);
       // Always label results as a limited snapshot; no claim of exhaustive history.
       return reply(200,{state:'available',environment:input.environment,period:'14d',
-        fetched_at:new Date().toISOString(),issues});
+        fetched_at:new Date().toISOString(),issues,verification:await verifiedRepairs({get,fetcher,issues,environment:input.environment})});
     } catch { return reply(503,{error:'Monitoring unavailable'}); }
   };
 }

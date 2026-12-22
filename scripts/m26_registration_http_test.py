@@ -338,3 +338,27 @@ if os.environ.get("M38_FOUNDER_TOTALS_TEST")=="1":
     assert totals["recorded_paid_periods_fils"]==2*39900+2*44900, totals
     assert snapshot()["income_fils"]==124700 # Stripe settlement is not yet recorded in cash entries.
     print("M38_FOUNDER_PLAN_TOTALS_AND_CASH_SEPARATION_PASS")
+
+if sql("select to_regclass('erp_private.launch_pilot_gate') is not null;")=="t":
+    assert sql("select enabled::text||':'||launch_ends_before::text from erp_private.launch_pilot_gate;")=="false:2027-01-11"
+    sql("update erp_private.registration_gate set enabled=true;")
+    # Exercise both policy windows using disposable dates, independent of CI date.
+    for offset,days in [(5,5),(0,14)]:
+        sql("update erp_private.launch_pilot_gate set enabled=true,launch_ends_before=(statement_timestamp() at time zone 'Asia/Dubai')::date+:'offset'::int;",{"offset":offset})
+        applicant=owner()
+        token=login(applicant)
+        assert rpc("erp_request_registration",token,details)=={"state":"pending"}
+        req=rpc("erp_registration_queue",strong)[0]["request_id"]
+        command={"p_request":req,"p_decision":"approved","p_reference":"CI automatic trial"}
+        denied(lambda:rpc("erp_review_registration",token,command))
+        approved=rpc("erp_review_registration",strong,command)
+        assert rpc("erp_review_registration",strong,command)==approved
+        c=approved["company_id"]
+        ent=rpc("erp_my_subscription",token)
+        assert ent["state"]=="complimentary" and ent["live_billing_eligible"] is False,ent
+        assert sql("select count(*) from erp_private.founder_access_events where company_id=:'c'::int and ends_before-starts_on=:'days'::int;",{"c":c,"days":days})=="1"
+        assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'c'::int;",{"c":c})=="0"
+        assert sql("select count(*) from erp_private.founder_cash_entries where company_id=:'c'::int;",{"c":c})=="0"
+        assert sql("select erp_private.saas_entitlement(company_id,ends_before)->>'state' from erp_private.founder_access_events where company_id=:'c'::int;",{"c":c})=="unsubscribed"
+    sql("update erp_private.launch_pilot_gate set enabled=false,launch_ends_before=date '2027-01-11'; update erp_private.registration_gate set enabled=false;")
+    print("M44_LAUNCH_AND_14_DAY_TRIAL_NO_CHARGE_REPLAY_EXPIRY_PASS")

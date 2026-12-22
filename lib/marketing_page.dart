@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'infit_brand.dart';
 import 'proposed_pricing.dart';
+import 'marketing_policies.dart';
 
 /// Public product information. No live records, credentials, or payments.
 class MarketingPage extends StatefulWidget {
@@ -301,7 +302,7 @@ class _MarketingPageState extends State<MarketingPage>{
   Widget questions()=>Column(children:[
     for(final q in const [
       ('Who is InfitBooks designed for?','Interior fit-out, construction, contracting and specialist project-based companies.'),
-      ('How do I start my free trial?','Create an account, verify your email and submit your company details. Access begins after administrator approval. No payment or card is required. Trial duration is confirmed on activation.'),
+      ('How do I start my free trial?','Create an account, verify your email and submit your company details. Access begins after administrator approval. No payment or card is required. Approved launch customers can use the trial through January 10, 2027 (UAE time). New approvals from January 11 receive 14 days free.'),
       ('Can I use my own company logo and document format?','Yes. Company profiles, numbering, document branding and customizable layouts support your own business identity.'),
       ('Is a PDF tax invoice an e-invoice?','No. UAE electronic invoicing uses structured data exchanged through accredited service providers. A PDF is a human-readable document, not a substitute for that exchange.'),
       ('Do I need an accredited provider?','For live electronic invoice exchange, you need an eligible provider, completed onboarding and a supported connection. InfitBooks is the business management application, not the provider.'),
@@ -339,6 +340,11 @@ class _MarketingPageState extends State<MarketingPage>{
           const SizedBox(height:34),const InfitWordmark(size:23),const SizedBox(height:12),
           Text('Project-based business management. From projects to payments.',style:p(size:13)),
           const SizedBox(height:9),Text('Prelaunch website. No payments are collected. Trial registration and live e-invoicing require separate approved environments. Commercial naming and launch remain subject to clearance.',style:p(size:11)),
+          Wrap(spacing:8,children:[
+            TextButton(onPressed:()=>MarketingPolicies.show(context,'Privacy information',MarketingPolicies.privacy),child:const Text('Privacy')),
+            TextButton(onPressed:()=>MarketingPolicies.show(context,'Trial terms',MarketingPolicies.terms),child:const Text('Terms')),
+            TextButton(onPressed:()=>MarketingPolicies.show(context,'Support',MarketingPolicies.contact),child:const Text('Support')),
+          ]),
           const SizedBox(height:12),
         ])))))),
     ));

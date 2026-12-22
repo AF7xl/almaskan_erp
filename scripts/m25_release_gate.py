@@ -11,7 +11,7 @@ OWNER_ID = 153753115
 ENV = "infitbooks-production"
 BASE = f"https://api.github.com/repos/{REPO}"
 WORKFLOWS = ("erp-validation.yml", "erp-database-validation.yml",
-             "m32-customer-acceptance.yml")
+             "m35-pricing-readiness.yml", "m32-customer-acceptance.yml")
 SHA = re.compile(r"[0-9a-f]{40}")
 
 

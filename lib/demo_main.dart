@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'marketing_page.dart';
 import 'marketing_handoff.dart';
+import 'marketing_policies.dart';
 import 'infit_brand.dart';
 
 void main(){
@@ -25,7 +26,7 @@ class ErpDemoApp extends StatelessWidget {
       destination=marketingDestination(audience:WebsiteAudience.local,trial:trial);
     } else if(staging&&!localTrial&&!launchApproved){
       destination=marketingDestination(audience:WebsiteAudience.staging,trial:trial);
-    } else if(launchApproved&&!localTrial&&!staging){
+    } else if(launchApproved&&!localTrial&&!staging&&MarketingPolicies.ready){
       destination=marketingDestination(audience:WebsiteAudience.commercial,
         trial:trial,approvedOrigin:approvedOrigin);
     }

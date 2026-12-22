@@ -59,6 +59,15 @@ if ($totals -eq '0') {
     Get-Content -Raw scripts/m38_founder_totals_candidate.sql | docker exec -i supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw 'Local founder plan totals failed.' }
 } elseif ($totals -ne '1') { throw 'Unexpected local founder totals status.' }
+# Pilot grants are enabled only on this verified local stack.
+$pilot = (docker exec supabase_db_almaskan_erp_local psql -X -qAt -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select (to_regclass('erp_private.launch_pilot_gate') is not null)::int;" | Out-String).Trim()
+if ($LASTEXITCODE -ne 0) { throw 'Could not inspect local trial policy.' }
+if ($pilot -eq '0') {
+    Get-Content -Raw scripts/m44_pilot_candidate.sql | docker exec -i supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE -ne 0) { throw 'Local trial policy failed.' }
+} elseif ($pilot -ne '1') { throw 'Unexpected local trial policy.' }
+docker exec supabase_db_almaskan_erp_local psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1 -c "update erp_private.launch_pilot_gate set enabled=true; notify pgrst, 'reload schema';"
+if ($LASTEXITCODE -ne 0) { throw 'Local trial policy could not be enabled.' }
 $common = @('--dart-define=ERP_ENV=local','--dart-define=ERP_BACKEND_URL=http://127.0.0.1:54321',"--dart-define=ERP_BACKEND_PUBLIC_KEY=$publicKey",'--dart-define=ERP_COMMERCIAL_REGISTRATION=true','--dart-define=ERP_FOUNDER_PREVIEW=true')
 # Optional local error monitoring. Never pass a Sentry auth token into Flutter.
 if ($env:SENTRY_DSN) {

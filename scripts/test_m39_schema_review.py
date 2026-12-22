@@ -10,6 +10,7 @@ class ReviewPackageContract(unittest.TestCase):
         for source in SOURCES:
             self.assertEqual(hashes[source],digest((root/source).read_bytes()))
         self.assertIn(b"insert into erp_private.registration_gate values(true,false);",sql)
+        self.assertIn(b"insert into erp_private.launch_pilot_gate values(true,false,date '2027-01-11');",sql)
         self.assertNotIn(b"stripe_test_bindings",sql)
         self.assertNotIn(b"apply_stripe_test_invoice",sql)
         self.assertTrue(sql.endswith(b"commit;\n"))

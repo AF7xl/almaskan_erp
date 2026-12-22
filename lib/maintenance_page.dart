@@ -185,6 +185,9 @@ class _MaintenancePageState extends State<MaintenancePage> {
     int count(String s) => reports.where((r)=>runtimeState(r)==s).length;
     final occurrencesKnown = reports.every((r)=>r['occurrences'] is int);
     final occurrences = reports.fold<int>(0,(sum,r)=>sum+(r['occurrences'] is int ? r['occurrences'] as int : 0));
+    final verification = data['verification'];
+    final verified = verification is Map && verification['state']=='available' && verification['ids'] is List
+        ? (verification['ids'] as List).whereType<String>().toSet() : null;
     final open = reports.where((r)=>r['state']=='open').length;
     final shown = reports.where((r)=>status=='all'||runtimeState(r)==status).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -206,7 +209,8 @@ class _MaintenancePageState extends State<MaintenancePage> {
         metric('Repair blocked','${count('blocked')}','A developer needs to help',red,onTap:()=>setState(()=>status='blocked')),
         metric('Cause identified','${count('investigated')}','Investigation progress',blue,onTap:()=>setState(()=>status='investigated')),
         metric('Archived / deferred','${count('archived')}','Not proof of a fix',orange,onTap:()=>setState(()=>status='archived')),
-        metric('Verified deployed fixes','—','Not measured yet',InfitBrand.muted),
+        metric('Verified deployed fixes',verified==null?'—':'${reports.where((r)=>verified.contains(r['id'])).length}',
+          verified==null?'Not measured yet':'Owner-linked resolved issues with exact release and successful CI evidence',verified==null?InfitBrand.muted:green),
       ]),
       const SizedBox(height:10),
       const Text('A reported blocker is not proof a bug is impossible to fix. Counts reflect Sentry’s returned reports, not all possible errors. Occurrence counts may include earlier events.'),
@@ -222,6 +226,7 @@ class _MaintenancePageState extends State<MaintenancePage> {
         Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Wrap(spacing:8,runSpacing:5,crossAxisAlignment:WrapCrossAlignment.center,children:[
             badge(stateLabel(runtimeState(r)),stateColor(runtimeState(r))),
+            if(verified?.contains(r['id'])==true)badge('Deployment verified',green),
             Text('Priority: ${r['priority']??'unknown'}'),
           ]),
           const SizedBox(height:8),
