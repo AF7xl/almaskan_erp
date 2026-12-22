@@ -1,0 +1,35 @@
+name: M43 marketing review packages (no deployment)
+on:
+  push:
+    branches: [package/m43-marketing-review]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout marketing source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: bc23dbfb37eb2f01bea2113be6bf54579ede6e4e
+          persist-credentials: false
+      - name: Install pinned Flutter
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build isolated closed marketing site
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build web --release --target lib/demo_main.dart
+          python3 -B scripts/check_public_demo.py build/web
+          python3 -B scripts/m25_prepare_web_release.py build/web demo bc23dbfb37eb2f01bea2113be6bf54579ede6e4e
+          python3 -B scripts/m25_verify_web_release.py build/web demo bc23dbfb37eb2f01bea2113be6bf54579ede6e4e
+      - name: Upload review-only marketing package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: infitbooks-marketing-review-m43-bc23dbfb37eb
+          path: build/web/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
