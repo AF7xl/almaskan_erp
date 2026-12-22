@@ -2,6 +2,67 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'erp_theme.dart';
 
+import 'infit_brand.dart';
+
+/// Shared layout for the customer journey; keeps every form reachable on mobile.
+class _OnboardingFrame extends StatelessWidget {
+  const _OnboardingFrame({required this.step,required this.child,this.action});
+  final int step;
+  final Widget child;
+  final Widget? action;
+  static const steps=['Create your account','Set up your company','Access your workspace'];
+  @override
+  Widget build(BuildContext context)=>Scaffold(body:SafeArea(child:LayoutBuilder(builder:(context,c){
+    final wide=c.maxWidth>=900;
+    final form=Center(child:SingleChildScrollView(padding:EdgeInsets.all(wide?36:18),
+      child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:520),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Row(children:[const Expanded(child:Align(alignment:Alignment.centerLeft,child:InfitWordmark(size:25))),if(action!=null)action!]),
+          const SizedBox(height:24),
+          Text('Step ${step+1} of 3 · ${steps[step]}',style:const TextStyle(color:InfitBrand.green,fontWeight:FontWeight.w700)),
+          const SizedBox(height:10),
+          Row(children:[for(int i=0;i<3;i++)Expanded(child:Padding(padding:const EdgeInsets.only(right:5),child:Container(height:5,decoration:BoxDecoration(color:i<=step?InfitBrand.green:InfitBrand.line,borderRadius:BorderRadius.circular(5)))))]),
+          const SizedBox(height:22),
+          Container(padding:EdgeInsets.all(wide?30:20),decoration:BoxDecoration(color:Colors.white,
+            border:Border.all(color:InfitBrand.line),borderRadius:BorderRadius.circular(24),
+            boxShadow:const [BoxShadow(color:Color(0x10102B27),blurRadius:28,offset:Offset(0,10))]),child:child),
+        ]))));
+    if(!wide)return form;
+    return Row(children:[
+      Expanded(child:Container(decoration:const BoxDecoration(gradient:ErpStyle.banner),
+        padding:const EdgeInsets.all(40),child:Center(child:SingleChildScrollView(child:ConstrainedBox(
+          constraints:const BoxConstraints(maxWidth:480),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const InfitWordmark(dark:true,size:30),
+            const SizedBox(height:36),
+            const Text('Your business.\nAll together.',style:TextStyle(color:Colors.white,fontSize:44,fontWeight:FontWeight.w800,height:1.13)),
+            const SizedBox(height:18),
+            const Text('Organise projects, quotations, invoices and payments in one workspace.',style:TextStyle(color:Color(0xFFE1EEE6),fontSize:17,height:1.5)),
+            const SizedBox(height:34),
+            for(int i=0;i<3;i++)Padding(padding:const EdgeInsets.only(bottom:20),child:Row(children:[
+              Container(width:40,height:40,decoration:BoxDecoration(color:i<=step?InfitBrand.lime:const Color(0xFF31574B),borderRadius:BorderRadius.circular(12)),
+                child:Icon(i<step?Icons.check:i==0?Icons.mail_outline:i==1?Icons.business_outlined:Icons.dashboard_outlined,color:i<=step?InfitBrand.forest:Colors.white)),
+              const SizedBox(width:14),Expanded(child:Text(steps[i],style:const TextStyle(color:Colors.white,fontSize:16,fontWeight:FontWeight.w600))),
+            ])),
+          ])))))),
+      Expanded(child:form),
+    ]);
+  })));
+}
+
+class _OnboardingNotice extends StatelessWidget {
+  const _OnboardingNotice(this.message,{this.success=false});
+  final String message;
+  final bool success;
+  @override
+  Widget build(BuildContext context)=>Semantics(liveRegion:true,child:Container(
+    padding:const EdgeInsets.all(14),margin:const EdgeInsets.only(bottom:14),
+    decoration:BoxDecoration(color:success?const Color(0xFFE8F5E9):const Color(0xFFFFF4DF),borderRadius:BorderRadius.circular(12)),
+    child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Icon(success?Icons.mark_email_read_outlined:Icons.info_outline,color:success?InfitBrand.green:const Color(0xFF805900)),
+      const SizedBox(width:10),Expanded(child:Text(message,style:const TextStyle(color:InfitBrand.ink,height:1.4))),
+    ])));
+}
+
 /// No payment collection; Auth provider sends confirmation email.
 class RegistrationSignup extends StatefulWidget {
   const RegistrationSignup({super.key,required this.signUp,this.onBack});
@@ -12,7 +73,7 @@ class RegistrationSignup extends StatefulWidget {
 }
 class _RegistrationSignupState extends State<RegistrationSignup>{
   final email=TextEditingController(),password=TextEditingController(),confirm=TextEditingController();
-  bool busy=false;
+  bool busy=false,hidden=true,confirmHidden=true,success=false;
   String? notice;
   @override
   void dispose(){email.dispose();password.dispose();confirm.dispose();super.dispose();}
@@ -20,13 +81,13 @@ class _RegistrationSignupState extends State<RegistrationSignup>{
     if(busy)return;
     if(!email.text.trim().contains('@')||password.text.runes.length<12||
         utf8.encode(password.text).length>72||password.text!=confirm.text){
-      setState(()=>notice='Enter a valid email and matching passwords of at least 12 characters. Keep your password within the supported length.');
+      setState((){success=false;notice='Enter a valid email and matching passwords of at least 12 characters. Keep your password within the supported length.';});
       return;
     }
-    setState((){busy=true;notice=null;});
+    setState((){busy=true;notice=null;success=false;});
     try{
       await widget.signUp(email.text.trim(),password.text);
-      if(mounted)setState(()=>notice='If your account can be registered, check your email for a confirmation link, then sign in.');
+      if(mounted)setState((){success=true;notice='If your account can be registered, check your email for a confirmation link, then sign in.';});
     }catch(_){
       if(mounted)setState(()=>notice='Registration could not be completed. Try again later.');
     }finally{
@@ -34,21 +95,24 @@ class _RegistrationSignupState extends State<RegistrationSignup>{
     }
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Create account'),leading:widget.onBack==null?null:IconButton(tooltip:'Back to sign in',onPressed:busy?null:widget.onBack,icon:const Icon(Icons.arrow_back))),
-    body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(
-      constraints:const BoxConstraints(maxWidth:440),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        const ErpPageBanner(title:'Request company access',description:'Verify your email first. Access requires administrator approval. No payment is collected.',icon:Icons.person_add_alt_1_outlined),
-        const SizedBox(height:20),
-        TextField(controller:email,enabled:!busy,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Company email')),
-        const SizedBox(height:12),
-        TextField(controller:password,enabled:!busy,obscureText:true,decoration:const InputDecoration(labelText:'Password')),
-        const SizedBox(height:12),
-        TextField(controller:confirm,enabled:!busy,obscureText:true,decoration:const InputDecoration(labelText:'Confirm password')),
-        const SizedBox(height:16),
-        if(notice!=null)Text(notice!),
-        FilledButton(onPressed:busy?null:submit,child:const Text('Create account')),
-        if(widget.onBack!=null)TextButton(onPressed:busy?null:widget.onBack,child:const Text('Already have an account? Sign in')),
-      ])))));
+  Widget build(BuildContext context)=>_OnboardingFrame(step:0,child:Column(
+    crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('Create your account',style:Theme.of(context).textTheme.headlineMedium),
+      const SizedBox(height:8),
+      const Text('Start with your email. Verify it, add your company details and request access. No card is needed to sign up.'),
+      const SizedBox(height:24),
+      TextField(controller:email,enabled:!busy,keyboardType:TextInputType.emailAddress,textInputAction:TextInputAction.next,decoration:const InputDecoration(labelText:'Company email',prefixIcon:Icon(Icons.mail_outline))),
+      const SizedBox(height:16),
+      TextField(controller:password,enabled:!busy,obscureText:hidden,textInputAction:TextInputAction.next,decoration:InputDecoration(labelText:'Password',helperText:'At least 12 characters',prefixIcon:const Icon(Icons.lock_outline),suffixIcon:IconButton(tooltip:hidden?'Show password':'Hide password',onPressed:busy?null:()=>setState(()=>hidden=!hidden),icon:Icon(hidden?Icons.visibility_outlined:Icons.visibility_off_outlined)))),
+      const SizedBox(height:16),
+      TextField(controller:confirm,enabled:!busy,obscureText:confirmHidden,textInputAction:TextInputAction.done,onSubmitted:(_)=>submit(),decoration:InputDecoration(labelText:'Confirm password',prefixIcon:const Icon(Icons.lock_outline),suffixIcon:IconButton(tooltip:confirmHidden?'Show confirmation':'Hide confirmation',onPressed:busy?null:()=>setState(()=>confirmHidden=!confirmHidden),icon:Icon(confirmHidden?Icons.visibility_outlined:Icons.visibility_off_outlined)))),
+      const SizedBox(height:22),
+      if(notice!=null)_OnboardingNotice(notice!,success:success),
+      FilledButton(onPressed:busy?null:submit,child:Text(busy?'Creating account…':'Create account')),
+      if(busy)const LinearProgressIndicator(),
+      const SizedBox(height:8),
+      if(widget.onBack!=null)TextButton(onPressed:busy?null:widget.onBack,child:const Text('Already have an account? Sign in')),
+    ]));
 }
 
 class RegistrationRequestPage extends StatefulWidget{
@@ -76,23 +140,35 @@ class _RegistrationRequestPageState extends State<RegistrationRequestPage>{
     finally{if(mounted)setState(()=>busy=false);}
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Company access'),actions:[
-    TextButton(onPressed:busy?null:widget.signOut,child:const Text('Sign out'))]),
-    body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(
-      constraints:const BoxConstraints(maxWidth:460),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        ErpPageBanner(title:switch(widget.state){'pending'=>'Awaiting approval','rejected'=>'Request not approved','approved'=>'Company approved',_=>'Company details'},description:widget.state=='not_requested'?'Tell us about your business.':'Check the status of your company access.',icon:Icons.business_outlined),
-        const SizedBox(height:12),
-        if(widget.state=='not_requested')...[
-          const Text('Provide company details for administrator review. Do not upload documents or banking details.'),
-          const SizedBox(height:16),
-          TextField(controller:legal,enabled:!busy,maxLength:250,decoration:const InputDecoration(labelText:'Legal company name')),
-          TextField(controller:short,enabled:!busy,maxLength:100,decoration:const InputDecoration(labelText:'Short company name')),
-          TextField(controller:owner,enabled:!busy,maxLength:150,decoration:const InputDecoration(labelText:'Owner name')),
-          FilledButton(onPressed:busy?null:send,child:const Text('Submit access request')),
-        ]else const Text('Contact the administrator if you need assistance. Approval never starts a paid plan. If the free-trial policy is enabled, access is granted on approval.'),
-        if(notice!=null)Text(notice!),
-        OutlinedButton(onPressed:busy?null:widget.refresh,child:const Text('Refresh status')),
-      ])))));
+  Widget build(BuildContext context)=>_OnboardingFrame(
+    step:widget.state=='not_requested'?1:2,
+    action:TextButton(onPressed:busy?null:widget.signOut,child:const Text('Sign out')),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Icon(widget.state=='pending'?Icons.hourglass_top_rounded:Icons.business_outlined,color:InfitBrand.green,size:32),
+      const SizedBox(height:16),
+      Text(switch(widget.state){'pending'=>'Awaiting approval','rejected'=>'Request not approved','approved'=>'Company approved',_=>'Set up your company'},style:Theme.of(context).textTheme.headlineMedium),
+      const SizedBox(height:8),
+      Text(switch(widget.state){
+        'not_requested'=>'Add the details you want to use for your business workspace. We’ll review your request before activating access.',
+        'pending'=>'Your request has been received. Once approved, refresh this page to enter your workspace.',
+        'approved'=>'Your company has been approved. Refresh to continue to your workspace.',
+        _=>'Your request has not been approved. Contact the administrator for help.',
+      }),
+      const SizedBox(height:24),
+      if(widget.state=='not_requested')...[
+        TextField(controller:legal,enabled:!busy,maxLength:250,decoration:const InputDecoration(labelText:'Legal company name',helperText:'As shown on your trade licence',prefixIcon:Icon(Icons.business_outlined))),
+        TextField(controller:short,enabled:!busy,maxLength:100,decoration:const InputDecoration(labelText:'Short company name',helperText:'The name you use day to day',prefixIcon:Icon(Icons.storefront_outlined))),
+        TextField(controller:owner,enabled:!busy,maxLength:150,decoration:const InputDecoration(labelText:'Owner name',prefixIcon:Icon(Icons.person_outline))),
+        const SizedBox(height:8),
+        const Text('No bank details or documents required at this step.'),
+        const SizedBox(height:16),
+        FilledButton(onPressed:busy?null:send,child:Text(busy?'Submitting…':'Submit access request')),
+      ]else const Text('Approval never starts a paid plan. If the free-trial policy is enabled, free access starts on approval.'),
+      if(notice!=null)_OnboardingNotice(notice!),
+      if(busy)const LinearProgressIndicator(),
+      const SizedBox(height:12),
+      OutlinedButton.icon(onPressed:busy?null:widget.refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh status')),
+    ]));
 }
 
 class RegistrationQueuePage extends StatefulWidget{
