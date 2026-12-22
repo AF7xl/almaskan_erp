@@ -1,0 +1,38 @@
+name: M42 private staging admin package (no deployment)
+on:
+  push:
+    branches: [package/m42-admin-staging]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout validated ERP source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d746807834bb2d32d10dbea0bc75b70bc99837fe
+          persist-credentials: false
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build staging admin only
+        env:
+          INFIT_APPROVED_COMMIT: d746807834bb2d32d10dbea0bc75b70bc99837fe
+          INFIT_STAGING_REF: njzotqunubczpvhzmysb
+          INFIT_EXISTING_STAGING_APPROVED: 'true'
+          INFIT_STAGING_PUBLIC_KEY: sb_publishable_PuX0EuK7AVbq--UVlnLi6w_8XbceJnA
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python3 -B scripts/m25_build_staging.py --operator
+          python3 -B scripts/m25_verify_web_release.py build/web staging-operator d746807834bb2d32d10dbea0bc75b70bc99837fe
+      - name: Upload tested staging admin package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: infitbooks-admin-staging-m42-d746807834bb
+          path: build/web/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
