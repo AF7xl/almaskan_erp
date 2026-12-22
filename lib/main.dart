@@ -91,8 +91,13 @@ Future<void> startErp() async {
         !{ErpEnvironment.local,ErpEnvironment.staging,ErpEnvironment.production}.contains(config.environment)){
       throw const FormatException('Registration requires an isolated commercial or local target');
     }
-    if(const bool.fromEnvironment('ERP_EXISTING_STAGING_APPROVED') &&
-        const bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION')){
+    const privateSignup=bool.fromEnvironment('ERP_STAGING_SIGNUP_APPROVED');
+    const reused=bool.fromEnvironment('ERP_EXISTING_STAGING_APPROVED');
+    const registration=bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION');
+    if(privateSignup && !(config.environment==ErpEnvironment.staging && reused && registration)){
+      throw const FormatException('Private signup requires approved staging');
+    }
+    if(reused && registration && !privateSignup){
       throw const FormatException('Existing staging requires private tester access');
     }
     if(const bool.fromEnvironment('ERP_FOUNDER_PREVIEW') &&
