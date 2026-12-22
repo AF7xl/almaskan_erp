@@ -89,6 +89,23 @@ class StagingBuildTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 staging_defines({**env, **change}, COMMIT)
 
+    def test_private_signup_requires_explicit_existing_staging_approval(self):
+        env = {**GOOD, "INFIT_STAGING_REF": EXISTING_STAGING,
+               "INFIT_PRODUCTION_REF": "", "INFIT_EXISTING_STAGING_APPROVED": "true",
+               "INFIT_STAGING_SIGNUP_APPROVED": "true"}
+        for operator in [False, True]:
+            defs = staging_defines(env, COMMIT, operator=operator)
+            self.assertIn("--dart-define=ERP_COMMERCIAL_REGISTRATION=true", defs)
+            self.assertIn("--dart-define=ERP_STAGING_SIGNUP_APPROVED=true", defs)
+        for invalid in [
+            {**GOOD, "INFIT_STAGING_SIGNUP_APPROVED": "true"},
+            {**env, "INFIT_EXISTING_STAGING_APPROVED": ""},
+            {**env, "INFIT_STAGING_SIGNUP_APPROVED": "yes"},
+            {**env, "INFIT_PRODUCTION_REF": EXISTING_STAGING},
+        ]:
+            with self.assertRaises(ValueError):
+                staging_defines(invalid, COMMIT)
+
     def test_only_post_flutter_unstaged_windows_generated_changes_allowed(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
