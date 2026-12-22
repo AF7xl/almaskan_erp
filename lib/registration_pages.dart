@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'erp_theme.dart';
 
 /// No payment collection; Auth provider sends confirmation email.
 class RegistrationSignup extends StatefulWidget {
-  const RegistrationSignup({super.key,required this.signUp});
+  const RegistrationSignup({super.key,required this.signUp,this.onBack});
+  final VoidCallback? onBack;
   final Future<void> Function(String,String) signUp;
   @override
   State<RegistrationSignup> createState()=>_RegistrationSignupState();
@@ -32,11 +34,10 @@ class _RegistrationSignupState extends State<RegistrationSignup>{
     }
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Create account')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Create account'),leading:widget.onBack==null?null:IconButton(tooltip:'Back to sign in',onPressed:busy?null:widget.onBack,icon:const Icon(Icons.arrow_back))),
     body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(
       constraints:const BoxConstraints(maxWidth:440),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text('Request company access',style:Theme.of(context).textTheme.headlineSmall),
-        const Text('Verify your email first. Access requires administrator approval. No payment is collected.'),
+        const ErpPageBanner(title:'Request company access',description:'Verify your email first. Access requires administrator approval. No payment is collected.',icon:Icons.person_add_alt_1_outlined),
         const SizedBox(height:20),
         TextField(controller:email,enabled:!busy,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Company email')),
         const SizedBox(height:12),
@@ -46,6 +47,7 @@ class _RegistrationSignupState extends State<RegistrationSignup>{
         const SizedBox(height:16),
         if(notice!=null)Text(notice!),
         FilledButton(onPressed:busy?null:submit,child:const Text('Create account')),
+        if(widget.onBack!=null)TextButton(onPressed:busy?null:widget.onBack,child:const Text('Already have an account? Sign in')),
       ])))));
 }
 
@@ -78,7 +80,7 @@ class _RegistrationRequestPageState extends State<RegistrationRequestPage>{
     TextButton(onPressed:busy?null:widget.signOut,child:const Text('Sign out'))]),
     body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(
       constraints:const BoxConstraints(maxWidth:460),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text(switch(widget.state){'pending'=>'Awaiting approval','rejected'=>'Request not approved','approved'=>'Company approved',_=>'Company details'},style:Theme.of(context).textTheme.headlineSmall),
+        ErpPageBanner(title:switch(widget.state){'pending'=>'Awaiting approval','rejected'=>'Request not approved','approved'=>'Company approved',_=>'Company details'},description:widget.state=='not_requested'?'Tell us about your business.':'Check the status of your company access.',icon:Icons.business_outlined),
         const SizedBox(height:12),
         if(widget.state=='not_requested')...[
           const Text('Provide company details for administrator review. Do not upload documents or banking details.'),
@@ -87,7 +89,7 @@ class _RegistrationRequestPageState extends State<RegistrationRequestPage>{
           TextField(controller:short,enabled:!busy,maxLength:100,decoration:const InputDecoration(labelText:'Short company name')),
           TextField(controller:owner,enabled:!busy,maxLength:150,decoration:const InputDecoration(labelText:'Owner name')),
           FilledButton(onPressed:busy?null:send,child:const Text('Submit access request')),
-        ]else const Text('Contact the administrator if you need assistance. Approval alone does not activate a paid plan or free trial.'),
+        ]else const Text('Contact the administrator if you need assistance. Approval never starts a paid plan. If the free-trial policy is enabled, access is granted on approval.'),
         if(notice!=null)Text(notice!),
         OutlinedButton(onPressed:busy?null:widget.refresh,child:const Text('Refresh status')),
       ])))));
@@ -122,7 +124,7 @@ class _RegistrationQueuePageState extends State<RegistrationQueuePage>{
           const SizedBox(height:8),
           Text('${row['owner_name']} · ${row['email']}'),
           const SizedBox(height:12),
-          Text(decision=='approved'?'Verify the company and owner independently. Approval creates an unsubscribed company only. Activate its trial separately.':
+          Text(decision=='approved'?'Verify the company and owner independently. Approval creates the company. If the launch trial policy is enabled, free access starts automatically; otherwise grant access separately. No charge is made.':
             'Verify the application independently before rejecting. The applicant will not receive company access.'),
           const SizedBox(height:14),
           TextField(maxLength:150,onChanged:(v)=>update(()=>reference=v),
@@ -135,7 +137,7 @@ class _RegistrationQueuePageState extends State<RegistrationQueuePage>{
     setState((){busy=true;notice=null;});
     try{
       await widget.review(row['request_id'].toString(),decision,result);
-      if(mounted)setState(()=>notice=decision=='approved'?'Company approved. Return to Subscriptions to activate the trial.':'Request rejected.');
+      if(mounted)setState(()=>notice=decision=='approved'?'Company approved. Check Subscriptions to confirm free access.':'Request rejected.');
     }
     catch(_){if(mounted)setState(()=>notice='We couldn’t confirm your decision. Check the refreshed requests before trying again.');}
     finally{if(mounted)setState((){busy=false;feed=widget.load();});}
@@ -159,7 +161,7 @@ class _RegistrationQueuePageState extends State<RegistrationQueuePage>{
         final visible=rows.where((r)=>'${r['legal_name']} ${r['owner_name']} ${r['email']}'.toLowerCase().contains(query.trim().toLowerCase())).toList();
         return ListView(padding:const EdgeInsets.all(24),children:[
           Text('Company applications',style:Theme.of(context).textTheme.headlineMedium),
-          const SizedBox(height:5),const Text('Review each business before providing access. Approval and trial activation are separate.'),
+          const SizedBox(height:5),const Text('Review each business before providing access. When the launch trial policy is enabled, approval starts free access.'),
           const SizedBox(height:16),
           Card(child:Padding(padding:const EdgeInsets.all(18),child:Row(children:[
             const CircleAvatar(child:Icon(Icons.person_add_alt_1_outlined)),const SizedBox(width:14),

@@ -1,0 +1,41 @@
+name: M35 pricing readiness
+on:
+  push:
+    branches: [main, feature/m35-launch-readiness]
+  pull_request:
+    branches: [feature/m32-isolated-customer-acceptance]
+    paths:
+      - 'lib/proposed_pricing.dart'
+      - 'lib/pricing_planner.dart'
+      - 'lib/founder_page.dart'
+      - 'lib/subscription_page.dart'
+      - 'lib/marketing_page.dart'
+      - 'test/pricing_planner_test.dart'
+      - 'scripts/m35_*'
+      - 'scripts/test_m35_*'
+      - '.github/workflows/m35-pricing-readiness.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Offline provider quote checks
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_m35_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m44_*.py'
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Locked dependencies
+        run: flutter pub get --enforce-lockfile
+      - name: Static analysis
+        run: flutter analyze lib/proposed_pricing.dart lib/pricing_planner.dart lib/founder_page.dart lib/subscription_page.dart lib/marketing_page.dart test/pricing_planner_test.dart
+      - name: Pricing, admin and customer regression
+        run: flutter test test/pricing_planner_test.dart test/founder_page_test.dart test/subscription_page_test.dart test/marketing_page_test.dart

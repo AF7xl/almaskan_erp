@@ -24,6 +24,22 @@ void main(){
     await tester.pumpAndSettle();
     expect(actions.single,{'action':'grant_free','company':3,'revision':0,'days':30,'reference':'Synthetic trial approval'});
   });
+  testWidgets('Complete receipt requires explicit confirmation and reference',(tester)async{
+    final actions=<Map<String,dynamic>>[];
+    await tester.pumpWidget(MaterialApp(home:FounderPage(section:'access',today:DateTime(2026,12,21),
+      load:(_)async=>data(),command:(action,payload)async=>actions.add({'action':action,...payload}),back:(){})));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Record Complete payment (AED 449)'));
+    await tester.tap(find.text('Record Complete payment (AED 449)'));
+    await tester.pumpAndSettle();
+    expect(actions,isEmpty);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Confirm received AED 449')).onPressed,isNull);
+    await tester.enterText(find.byType(TextField).last,'Synthetic Complete receipt');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm received AED 449'));
+    await tester.pumpAndSettle();
+    expect(actions.single,{'action':'record_complete_bank_payment','company':3,'revision':0,'days':30,'reference':'Synthetic Complete receipt'});
+  });
   testWidgets('Cash result is operating receipts less costs, not subscription value',(tester)async{
     tester.view.devicePixelRatio=1;
     tester.view.physicalSize=const Size(1280,900);

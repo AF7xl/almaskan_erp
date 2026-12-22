@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'operations.dart' show parseFils, dayKey;
 import 'infit_brand.dart';
+import 'erp_theme.dart';
+import 'pricing_planner.dart';
 
 typedef FounderLoad = Future<Map<String,dynamic>> Function(String month);
 typedef FounderCommand = Future<void> Function(String action, Map<String,dynamic> payload);
@@ -69,6 +71,8 @@ class _FounderPageState extends State<FounderPage> {
   Future<void> companyAction(Map company,String action) async{
     String reference='';
     int days=30;
+    final isBank=action=='record_bank_payment'||action=='record_complete_bank_payment';
+    final price=action=='record_complete_bank_payment'?'449':'399';
     final data=await showDialog<Map<String,dynamic>>(context:context,builder:(context)=>StatefulBuilder(
       builder:(context,update)=>AlertDialog(
         title:Text(switch(action){'grant_free'=>'Give free access','end_free'=>'End free access',_=>'Record bank payment'}),
@@ -86,16 +90,16 @@ class _FounderPageState extends State<FounderPage> {
               DropdownMenuItem(value:0,child:Text('Until I end free access')),
             ],onChanged:(v){if(v!=null)update(()=>days=v);}),
           ]else Text(action=='end_free'?'End complimentary access. Any valid paid subscription or original trial remains in place. Customer records are retained.':
-            'Only use this after independently confirming AED 399 received directly in your bank. A new monthly subscription begins today. Stripe payments must not be recorded here. Any free permission remains after the paid period unless ended. No money is moved.'),
+            'Only use this after independently confirming AED $price received directly in your bank. A new monthly subscription begins today. Stripe payments must not be recorded here. Any free permission remains after the paid period unless ended. No money is moved.'),
           const SizedBox(height:12),
           TextField(maxLength:150,onChanged:(v)=>update(()=>reference=v),decoration:InputDecoration(
-            labelText:action=='record_bank_payment'?'Unique bank receipt reference':'Reason or reference',
+            labelText:isBank?'Unique bank receipt reference':'Reason or reference',
             helperText:'No account numbers, passwords or card details.')),
         ]))),
         actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),
           FilledButton(onPressed:reference.trim().isEmpty?null:()=>Navigator.pop(context,<String,dynamic>{
             'company':company['id'],'revision':company['access_revision'],'days':days,'reference':reference.trim(),
-          }),child:Text(action=='record_bank_payment'?'Confirm received AED 399':'Confirm'))],
+          }),child:Text(isBank?'Confirm received AED $price':'Confirm'))],
       )));
     if(data!=null&&mounted)await submit(action,data);
   }
@@ -160,6 +164,8 @@ class _FounderPageState extends State<FounderPage> {
       for(final company in companies)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(company['legal_name']?.toString()??'Company',style:Theme.of(context).textTheme.titleLarge),
         Text('#${company['id']} · ${stateLabel(company['state'])}'),
+        if(company['state']=='active')Text(company['plan_code']=='complete'?'Complete · AED 449/month':'Standard · AED 399/month'),
+        if(company['live_billing_eligible']==true)const Text('Paid e-invoicing plan. Live service requires provider activation.'),
         if(company['access_ends_before']!=null) Text('Access ends before ${company['access_ends_before']} (UAE)'),
         if(company['has_grant']==true)const Text('Complimentary permission exists. Other access rules still apply.'),
         const SizedBox(height:12),
@@ -170,6 +176,8 @@ class _FounderPageState extends State<FounderPage> {
             OutlinedButton(onPressed:busy?null:()=>companyAction(company,'end_free'),child:const Text('End free access')),
           if(!{'active','billing_review','scheduled'}.contains(company['state']))
             OutlinedButton.icon(onPressed:busy?null:()=>companyAction(company,'record_bank_payment'),icon:const Icon(Icons.account_balance_outlined),label:const Text('Record bank payment')),
+          if(!{'active','billing_review','scheduled'}.contains(company['state']))
+            OutlinedButton.icon(onPressed:busy?null:()=>companyAction(company,'record_complete_bank_payment'),icon:const Icon(Icons.receipt_long_outlined),label:const Text('Record Complete payment (AED 449)')),
         ]),
       ]))),
     ]);
@@ -179,8 +187,7 @@ class _FounderPageState extends State<FounderPage> {
     final income=(data['income_fils'] as num?)??0,expense=(data['expense_fils'] as num?)??0;
     final entries=(data['entries'] as List? ?? []).whereType<Map>();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('My business accounts',style:Theme.of(context).textTheme.headlineSmall),
-      const Text('Only InfitBooks’ own recorded money in and operating costs. Customer accounting records are not included.'),
+      const ErpPageBanner(title:'My business accounts',description:'Only InfitBooks’ own recorded money in and operating costs. Customer accounting records are not included.',icon:Icons.account_balance_wallet_outlined),
       const SizedBox(height:12),
       Row(children:[
         IconButton(tooltip:'Previous month',onPressed:busy||month.year<=2020&&month.month==1?null:()=>moveMonth(-1),icon:const Icon(Icons.chevron_left)),
@@ -191,7 +198,7 @@ class _FounderPageState extends State<FounderPage> {
         final items=[('Money received',money(income),InfitBrand.green),('Operating costs',money(expense),const Color(0xFF9D4F16)),('Recorded cash surplus / loss',money(income-expense),income>=expense?InfitBrand.green:Colors.red.shade800)];
         final width=c.maxWidth>=700?(c.maxWidth-24)/3:c.maxWidth;
         return Wrap(spacing:12,runSpacing:8,children:[for(final item in items)SizedBox(width:width,child:Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(item.$1),const SizedBox(height:6),Text(item.$2,style:TextStyle(fontSize:23,fontWeight:FontWeight.bold,color:item.$3)),
+          Text(item.$1),const SizedBox(height:6),FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(item.$2,style:TextStyle(fontSize:26,fontWeight:FontWeight.bold,color:item.$3))),
         ]))))]);
       }),
       const SizedBox(height:8),
@@ -200,6 +207,7 @@ class _FounderPageState extends State<FounderPage> {
       Wrap(spacing:8,runSpacing:8,children:[
         FilledButton.icon(onPressed:busy?null:()=>recordMoney('income'),icon:const Icon(Icons.add),label:const Text('Money in')),
         OutlinedButton.icon(onPressed:busy?null:()=>recordMoney('expense'),icon:const Icon(Icons.remove),label:const Text('Money out')),
+        OutlinedButton.icon(onPressed:busy?null:()=>showDialog<void>(context:context,builder:(_)=>const PricingPlanner()),icon:const Icon(Icons.calculate_outlined),label:const Text('Pricing planner')),
       ]),
       const SizedBox(height:16),Text('Recorded entries',style:Theme.of(context).textTheme.titleLarge),
       const Text('Latest 100 for this month. Totals include all non-reversed entries.'),
@@ -216,8 +224,8 @@ class _FounderPageState extends State<FounderPage> {
   Widget activity(Map data){
     final rows=(data['activity'] as List? ?? []).whereType<Map>();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('Recent administrator activity',style:Theme.of(context).textTheme.headlineSmall),
-      const Text('Latest 100 recorded access, billing and account actions. No customer documents or credentials are displayed.'),
+      const ErpPageBanner(title:'Recent administrator activity',description:'Latest 100 recorded access, billing and account actions. No customer documents or credentials are displayed.',icon:Icons.history_rounded),
+      const SizedBox(height:12),
       if(rows.isEmpty)const Text('No recorded activity.'),
       for(final row in rows)Card(child:ListTile(
         leading:const Icon(Icons.history),title:Text(switch(row['action']){
@@ -228,7 +236,7 @@ class _FounderPageState extends State<FounderPage> {
   }
 
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(
+  Widget build(BuildContext context)=>Scaffold(backgroundColor:ErpStyle.canvas,appBar:AppBar(
     leading:IconButton(tooltip:'Back to dashboard',onPressed:busy?null:widget.back,icon:const Icon(Icons.arrow_back)),
     title:Text(switch(widget.section){'access'=>'Customer access','accounts'=>'My accounts',_=>'Activity history'}),
     actions:[IconButton(tooltip:'Refresh',onPressed:busy?null:reload,icon:const Icon(Icons.refresh))]),

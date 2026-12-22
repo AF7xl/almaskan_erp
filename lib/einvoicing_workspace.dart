@@ -115,9 +115,9 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   String calendarLabel(DateTime d)=>'${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   Widget metric(String title,String value,IconData icon,Color color)=>Container(
     padding:const EdgeInsets.all(16),
-    decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(12)),
+    decoration:BoxDecoration(color:color.withAlpha(19),border:Border.all(color:color.withAlpha(42)),borderRadius:BorderRadius.circular(ErpStyle.radius)),
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Icon(icon,color:color,size:22),const SizedBox(height:12),
+      Container(width:40,height:40,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(11)),child:Icon(icon,color:color,size:22)),const SizedBox(height:12),
       Text(value,style:Theme.of(context).textTheme.headlineMedium),
       const SizedBox(height:4),Text(title,style:const TextStyle(color:ErpStyle.muted,fontSize:12)),
     ]),

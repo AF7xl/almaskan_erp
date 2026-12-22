@@ -27,24 +27,26 @@ def local_stack(config):
     return ["docker","exec","-i","supabase_db_almaskan_erp_local","psql",
             "-X","-qAt","-U","postgres","-d","postgres","-v","ON_ERROR_STOP=1"]
 
-def canonical_payment(stripe,invoice_id,customer,subscription,price):
+def canonical_payment(stripe,invoice_id,customer,subscription,price,expected_amount=AMOUNT):
+    if type(expected_amount) is not int or expected_amount not in (39900,44900):
+        raise ValueError('Unapproved plan amount')
     invoice_id=identifier(invoice_id,"in_")
     customer=identifier(customer,"cus_")
     subscription=identifier(subscription,"sub_")
     price=identifier(price,"price_")
     check_customer(stripe.Customer.retrieve(customer),customer)
-    validate_price(stripe.Price.retrieve(price),price)
+    validate_price(stripe.Price.retrieve(price),price,expected_amount)
     bound_subscription(stripe,customer,subscription,price)
     invoice=stripe.Invoice.retrieve(invoice_id)
-    evidence=invoice_evidence(invoice,customer,subscription,price)
+    evidence=invoice_evidence(invoice,customer,subscription,price,expected_amount)
     if evidence["invoice"]!=invoice_id or invoice.get("collection_method")!="charge_automatically" or invoice.get("billing_reason") not in ("subscription_create","subscription_cycle"):
         raise ValueError("Unsupported invoice")
-    intent_id=invoice_intent_id(stripe,invoice)
+    intent_id=invoice_intent_id(stripe,invoice,expected_amount)
     intent=stripe.PaymentIntent.retrieve(intent_id)
     if (intent.get("id")!=intent_id or intent.get("livemode") is not False
         or intent.get("customer")!=customer or intent.get("currency")!="aed"
         or intent.get("status")!="succeeded" or type(intent.get("amount_received")) is not int
-        or intent["amount_received"]!=AMOUNT):
+        or intent["amount_received"]!=expected_amount):
         raise ValueError("Payment intent mismatch")
     charge_id=identifier(intent.get("latest_charge"),"ch_")
     charge=stripe.Charge.retrieve(charge_id)
@@ -53,23 +55,29 @@ def canonical_payment(stripe,invoice_id,customer,subscription,price):
         or charge.get("paid") is not True or charge.get("captured") is not True
         or charge.get("disputed") is not False or charge.get("refunded") is not False
         or charge.get("currency")!="aed" or type(charge.get("amount_captured")) is not int
-        or charge["amount_captured"]!=AMOUNT or type(charge.get("amount_refunded")) is not int
+        or charge["amount_captured"]!=expected_amount or type(charge.get("amount_refunded")) is not int
         or charge["amount_refunded"]!=0):
         raise ValueError("Charge requires payment review")
     zone=ZoneInfo("Asia/Dubai")
     start=datetime.fromtimestamp(evidence["period_start"],zone).date().isoformat()
     end=datetime.fromtimestamp(evidence["period_end"],zone).date().isoformat()
-    return {"invoice":invoice_id,"customer":customer,"subscription":subscription,
+    result={"invoice":invoice_id,"customer":customer,"subscription":subscription,
         "price":price,"charge":charge_id,"start":start,"end":end}
+    if expected_amount!=AMOUNT:
+        result["amount_fils"]=expected_amount
+    return result
 
 def post_local(config,event_id,evidence):
     args=local_stack(config)
-    params=dict(evidence,event=identifier(event_id,"evt_"))
+    amount=evidence.get("amount_fils",AMOUNT)
+    if type(amount) is not int or amount not in (39900,44900):
+        raise ValueError("Unapproved plan amount")
+    params=dict(evidence,event=identifier(event_id,"evt_"),amount_fils=amount)
     for name,value in params.items():
         args.extend(["-v",f"{name}={value}"])
     query="""select erp_private.apply_stripe_test_invoice(
        :'event',:'invoice',:'customer',:'subscription',:'price',:'charge',
-       39900,'aed',:'start'::date,:'end'::date,false);"""
+       :'amount_fils'::bigint,'aed',:'start'::date,:'end'::date,false);"""
     result=subprocess.run(args,input=query,text=True,capture_output=True,timeout=30)
     if result.returncode or result.stdout.strip() not in ("posted","duplicate"):
         raise ValueError("Posting requires operator review")

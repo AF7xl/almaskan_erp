@@ -16,6 +16,7 @@ bool validConfirmation(Map r,int company,String invoice,int total){
 }
 String productionMessage(Object? reason)=>switch(reason){
   'production_release_locked'=>'Live sending is locked. Your invoice is saved as a draft.',
+  'complete_subscription_required'=>'Live sending requires an active Complete plan. Your invoice is saved as a draft.',
   'current_review_required'||'release_or_review_required'=>'Review the invoice and connect your business first.',
   'provider_validation_failed'=>'The provider could not validate this invoice. Review the invoice details.',
   'draft_changed'||'validation_changed'=>'The invoice or its approval changed. Return to invoice review.',

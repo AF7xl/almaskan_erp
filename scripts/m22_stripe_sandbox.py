@@ -40,10 +40,12 @@ def local_redirect(value):
         raise ValueError("Use the fixed loopback sandbox redirect")
     return value
 
-def validate_price(price,expected):
+def validate_price(price,expected,expected_amount=AMOUNT):
+    if type(expected_amount) is not int or expected_amount not in (39900,44900):
+        raise ValueError("Unapproved plan amount")
     if (price.get("id")!=expected or price.get("livemode") is not False
         or price.get("active") is not True or price.get("currency")!="aed"
-        or type(price.get("unit_amount")) is not int or price["unit_amount"]!=AMOUNT
+        or type(price.get("unit_amount")) is not int or price["unit_amount"]!=expected_amount
         or price.get("type")!="recurring" or price.get("billing_scheme")!="per_unit"):
         raise ValueError("Unexpected sandbox price")
     recurring=price.get("recurring") or {}
@@ -88,8 +90,10 @@ def provider_client(sdk,key):
         Charge=resource(v.charges),Refund=resource(v.refunds),
         checkout=SimpleNamespace(Session=resource(v.checkout.sessions)),Webhook=sdk.Webhook)
 
-def invoice_evidence(invoice,customer,subscription,price):
+def invoice_evidence(invoice,customer,subscription,price,expected_amount=AMOUNT):
     """Reconcile both Acacia fixtures and current parent/pricing fields."""
+    if type(expected_amount) is not int or expected_amount not in (39900,44900):
+        raise ValueError("Unapproved plan amount")
     parent=invoice.get("parent") or {}
     modern=parent.get("type")=="subscription_details"
     if modern:
@@ -101,7 +105,7 @@ def invoice_evidence(invoice,customer,subscription,price):
     if (invoice.get("object")!="invoice" or invoice.get("livemode") is not False
         or invoice.get("customer")!=customer or linked!=subscription
         or invoice.get("status")!="paid" or invoice.get("currency")!="aed"
-        or type(invoice.get("amount_paid")) is not int or invoice["amount_paid"]!=AMOUNT
+        or type(invoice.get("amount_paid")) is not int or invoice["amount_paid"]!=expected_amount
         or type(invoice.get("amount_remaining")) is not int or invoice["amount_remaining"]!=0
         or (invoice.get("paid_out_of_band") is not False if not modern else invoice.get("paid_out_of_band") not in (None,False))):
         raise ValueError("Invoice failed sandbox reconciliation")
@@ -125,14 +129,16 @@ def invoice_evidence(invoice,customer,subscription,price):
         line_price=(line.get("price") or {}).get("id")
         proration=line.get("proration")
     if (line_price!=price or type(line.get("quantity")) is not int or line["quantity"]!=1
-        or proration is not False or type(line.get("amount")) is not int or line["amount"]!=AMOUNT
+        or proration is not False or type(line.get("amount")) is not int or line["amount"]!=expected_amount
         or type(period.get("start")) is not int or type(period.get("end")) is not int
         or period["start"]>=period["end"]):
         raise ValueError("Invoice plan or period mismatch")
     return {"invoice":identifier(invoice.get("id"),"in_"),"period_start":period["start"],"period_end":period["end"]}
 
-def invoice_intent_id(stripe,invoice):
+def invoice_intent_id(stripe,invoice,expected_amount=AMOUNT):
     """Current invoices require a complete, exact, paid InvoicePayment."""
+    if type(expected_amount) is not int or expected_amount not in (39900,44900):
+        raise ValueError("Unapproved plan amount")
     if (invoice.get("parent") or {}).get("type")!="subscription_details":
         return identifier(invoice.get("payment_intent"),"pi_")
     iid=identifier(invoice.get("id"),"in_")
@@ -144,7 +150,7 @@ def invoice_intent_id(stripe,invoice):
     ref=p.get("payment") or {}
     if (p.get("object")!="invoice_payment" or p.get("livemode") is not False
         or p.get("invoice")!=iid or p.get("status")!="paid" or p.get("currency")!="aed"
-        or type(p.get("amount_paid")) is not int or p["amount_paid"]!=AMOUNT
+        or type(p.get("amount_paid")) is not int or p["amount_paid"]!=expected_amount
         or ref.get("type")!="payment_intent"):
         raise ValueError("Invoice payment mismatch")
     intent=identifier(ref.get("payment_intent"),"pi_")

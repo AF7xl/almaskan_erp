@@ -1,7 +1,7 @@
 name: M32 isolated signup and customer acceptance
 on:
   push:
-    branches: [feature/m32-isolated-customer-acceptance]
+    branches: [main, feature/m32-isolated-customer-acceptance, feature/m35-launch-readiness]
   pull_request:
     branches: [feature/controlled-automation-gates]
     paths:
@@ -24,7 +24,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Check local confirmation parsing and origin guards
-        run: python3 -B -m unittest discover -s scripts -p 'test_m32_*.py'
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_m32_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m39_schema_review.py'
       - name: Enable signup only in this ephemeral runner config
         run: |
           python3 - <<'PY'
@@ -44,17 +46,29 @@ jobs:
           PY
       - name: Start disposable local database and Mailpit
         run: npx --yes supabase@2.118.0 start
-      - name: Install local-only registration and synthetic Stripe entitlement fixtures
+      - name: Generate and install review-only commercial schema on disposable runner
         run: |
-          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m26_registration_candidate.sql
+          npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
+          python3 -B scripts/m39_schema_review.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
           docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_stripe_to_erp_local.sql
-          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m34_founder_candidate.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m37_stripe_complete_candidate.sql
       - name: Real signup confirmation through local Mailpit then approval trial ERP and paid fixture
         env:
           M34_FOUNDER_TEST: '1'
+          M36_COMPLETE_TEST: '1'
+          M37_STRIPE_COMPLETE_TEST: '1'
+          M38_FOUNDER_TOTALS_TEST: '1'
         run: |
           set -o pipefail
           npx --yes supabase@2.118.0 status -o json | python3 -B scripts/m26_registration_http_test.py --mailpit-signup
+      - name: Preserve tested review package (no deploy)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: commercial-schema-review-${{ github.sha }}
+          path: review-only/
+          if-no-files-found: error
+          retention-days: 7
       - name: Stop disposable local stack
         if: always()
         run: npx --yes supabase@2.118.0 stop

@@ -23,11 +23,52 @@ class CheckoutContract(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 checked_session({**GOOD,**changes},CUSTOMER,REQUEST)
 
+    def test_complete_requires_exact_amount(self):
+        with self.assertRaises(ValueError):
+            checked_session(GOOD,CUSTOMER,REQUEST,44900)
+        self.assertEqual(checked_session({**GOOD,"amount_total":44900},CUSTOMER,REQUEST,44900),
+            ("cs_test_Synthetic1","sub_Synthetic1"))
+
     def test_checkout_return_not_payment(self):
         opened={**GOOD,"status":"open","payment_status":"unpaid"}
         self.assertEqual(checkout_identity(opened,CUSTOMER,REQUEST),GOOD["id"])
         with self.assertRaises(ValueError):
             checked_session(opened,CUSTOMER,REQUEST)
+
+class CanonicalCompleteContract(unittest.TestCase):
+    def test_exact_amount_through_invoice_intent_and_charge(self):
+        from m22_stripe_to_erp_local import canonical_payment
+        from datetime import datetime,timezone
+        api=Mock()
+        cid,sub,pid,iid="cus_complete","sub_complete","price_complete","in_complete"
+        api.Customer.retrieve.return_value={"id":cid,"livemode":False}
+        api.Price.retrieve.return_value={"id":pid,"livemode":False,"active":True,"currency":"aed",
+          "unit_amount":44900,"type":"recurring","billing_scheme":"per_unit",
+          "recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}
+        api.Subscription.retrieve.return_value={"id":sub,"livemode":False,"customer":cid,
+          "items":{"has_more":False,"data":[{"price":{"id":pid},"quantity":1}]}}
+        invoice={"id":iid,"object":"invoice","livemode":False,"customer":cid,"subscription":sub,
+          "status":"paid","currency":"aed","amount_paid":44900,"amount_remaining":0,"paid_out_of_band":False,
+          "collection_method":"charge_automatically","billing_reason":"subscription_cycle","payment_intent":"pi_complete",
+          "lines":{"has_more":False,"data":[{"price":{"id":pid},"quantity":1,"proration":False,"amount":44900,
+          "period":{"start":int(datetime(2026,12,1,tzinfo=timezone.utc).timestamp()),"end":int(datetime(2027,1,1,tzinfo=timezone.utc).timestamp())}}]}}
+        intent={"id":"pi_complete","livemode":False,"customer":cid,"currency":"aed","status":"succeeded","amount_received":44900,"latest_charge":"ch_complete"}
+        charge={"id":"ch_complete","livemode":False,"customer":cid,"payment_intent":"pi_complete","paid":True,"captured":True,
+          "disputed":False,"refunded":False,"currency":"aed","amount_captured":44900,"amount_refunded":0}
+        api.Invoice.retrieve.return_value=invoice
+        api.PaymentIntent.retrieve.return_value=intent
+        api.Charge.retrieve.return_value=charge
+        self.assertEqual(canonical_payment(api,iid,cid,sub,pid,44900)["amount_fils"],44900)
+        with self.assertRaises(ValueError):
+            canonical_payment(api,iid,cid,sub,pid)
+        for obj,key in ((invoice,"amount_paid"),(intent,"amount_received"),(charge,"amount_captured")):
+            obj[key]=39900
+            with self.assertRaises(ValueError):
+                canonical_payment(api,iid,cid,sub,pid,44900)
+            obj[key]=44900
+        charge["amount_refunded"]=1
+        with self.assertRaises(ValueError):
+            canonical_payment(api,iid,cid,sub,pid,44900)
 
 class RehearsalContract(unittest.TestCase):
     def setUp(self):
@@ -53,6 +94,18 @@ class RehearsalContract(unittest.TestCase):
         self.api.checkout.Session.create.assert_called_once()
         self.assertEqual(self.conn.execute("SELECT company,owner,customer,checkout FROM m32_attempts").fetchone(),
             (3,self.row["owner"],CUSTOMER,GOOD["id"]))
+
+    @patch.object(helper,"query",return_value="trial")
+    @patch.object(helper,"existing_binding",return_value=None)
+    def test_complete_checkout_pins_plan(self,binding,query):
+        price="price_CompleteFixture"
+        self.api.Price.retrieve.return_value.update(id=price,unit_amount=44900)
+        self.assertEqual(helper.prepare({},self.conn,self.api,self.row,"complete",price),self.session["url"])
+        self.assertEqual(self.api.checkout.Session.create.call_args.kwargs["line_items"],[{"price":price,"quantity":1}])
+        self.api.Price.retrieve.return_value.update(id=PRICE,unit_amount=39900)
+        with self.assertRaises(ValueError):
+            helper.prepare({},self.conn,self.api,self.row)
+        self.api.checkout.Session.create.assert_called_once()
 
     @patch.object(helper,"query")
     @patch.object(helper,"existing_binding")

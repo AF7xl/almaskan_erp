@@ -2,6 +2,7 @@ import {createConfiguredEdgeReporter} from "../_shared/edge_incident.mjs";
 const reportEdgeIncident=createConfiguredEdgeReporter();
 import {scopesForMode,validLiveKey,expectedTin,readLiveAuthorization,allowedScopedRpc,boundedProviderJson} from "./live_identity.mjs";
 import {compareRegisteredSeller,readReachability,checkLocalArchive} from "./live_preflight.mjs";
+import {paidComplete} from "./live_billing.mjs";
 import {createLiveWorkflow} from "./live_workflow.mjs";
 import {createCreditWorkflow} from "./credit_workflow.mjs";
 import {createIncomingReader} from "./incoming_reader.mjs";
@@ -44,6 +45,17 @@ async function requestAccess(req:Request,user:string,company:number){
     const r=await fetch(base+"/rest/v1/rpc/erp_current_live_admin_session",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:publicKey,Authorization:authorization,"Content-Type":"application/json"},body:JSON.stringify({p_company:company})});
     if(!r.ok){await r.body?.cancel();return false;}
     return await r.json()===true;
+  }catch{return false;}
+}
+// Use the original JWT to read the same entitlement used by the ERP.
+async function liveBilling(req:Request,company:number){
+  const authorization=req.headers.get("Authorization")??"";
+  const publicKey=Deno.env.get("SUPABASE_ANON_KEY")??"";
+  if(!publicKey||!/^Bearer [^ ]+$/.test(authorization))return false;
+  try{
+    const r=await fetch(base+"/rest/v1/rpc/erp_my_subscription",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:publicKey,Authorization:authorization,"Content-Type":"application/json"},body:"{}"});
+    if(!r.ok){await r.body?.cancel();return false;}
+    return paidComplete(await r.json(),company);
   }catch{return false;}
 }
 // Read-only registers use the original authenticated JWT, never a service
@@ -399,6 +411,7 @@ Deno.serve(async req=>{
       return json(result);
     }
     if(["prepare_submission","confirm_submission","recover_submission"].includes(d.action)){
+      if(d.action!=="recover_submission"&&!await liveBilling(req,company))return json({status:"blocked",reason:"complete_subscription_required"});
       // The hosted release remains fail-closed at both environment and SQL level.
       if(!outgoingConfigured||Deno.env.get("WAFEQ_LIVE_SUBMISSION_ENABLED")!=="true")return json({status:"blocked",reason:"production_release_locked"});
       const rpc=async(name:string,args:Record<string,unknown>)=>{
@@ -415,6 +428,7 @@ Deno.serve(async req=>{
         return {active:true,environment:"live",company_id:company,connection_attempt_id:g.attempt_id,taxpayer_id:g.taxpayer_id,grant_id:g.grant_id,scopes:g.approved_scopes};
       };
       const verifyFresh=async(_scope:any,record:any)=>{
+        if(!await liveBilling(req,company))return false;
         const g=await resolveGrant(record);
         if(!g||g.connection_attempt_id!==record.connection_attempt_id||g.grant_id!==record.grant_id||g.taxpayer_id!==record.taxpayer_id)return false;
         const gateArgs={p_company:company,p_user:user,p_draft:record.draft_id,p_evidence:record.evidence_sha256,p_payload_hash:record.payload_sha256,p_attempt:record.connection_attempt_id};
@@ -422,7 +436,7 @@ Deno.serve(async req=>{
         const live=await rowFor(company);
         if(!live||live.attempt_id!==record.connection_attempt_id)return false;
         const checked=await (await checkDraft(req,user,company,live,record.draft_id)).json();
-        return checked.status==="identity_checks_matched"&&checked.seller_status==="matched"&&checked.buyer_status==="reachable"&&await rpc("erp_live_independent_gate",gateArgs)===true;
+        return checked.status==="identity_checks_matched"&&checked.seller_status==="matched"&&checked.buyer_status==="reachable"&&await rpc("erp_live_independent_gate",gateArgs)===true&&await liveBilling(req,company);
       };
       const workflow=createLiveWorkflow({rpc,key,resolveGrant,verifyFresh,verifyRecovery:async(_scope:any,record:any)=>{
         // Recovery uses original grant; changed current invoice does not authorize a resend.
@@ -440,7 +454,7 @@ Deno.serve(async req=>{
       if(outgoingConfigured&&Deno.env.get("WAFEQ_LIVE_SUBMISSION_ENABLED")==="true"&&allowedScopedRpc("outgoing","erp_live_submission_release_enabled",{},company,user)){
         try {
           const release=await fetch(base+"/rest/v1/rpc/erp_live_submission_release_enabled",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:"{}"});
-          if(release.ok)submissionReleaseEnabled=await release.json()===true;
+          if(release.ok)submissionReleaseEnabled=await release.json()===true&&await liveBilling(req,company);
           else await release.body?.cancel();
         }catch{/* Unavailable evidence stays locked. */}
       }

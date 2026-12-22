@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'infit_brand.dart';
+import 'proposed_pricing.dart';
+import 'marketing_policies.dart';
 
 /// Public product information. No live records, credentials, or payments.
 class MarketingPage extends StatefulWidget {
@@ -12,7 +14,8 @@ class MarketingPage extends StatefulWidget {
 class _MarketingPageState extends State<MarketingPage>{
   static const forest=InfitBrand.forest,green=InfitBrand.green,lime=InfitBrand.lime,
     ink=InfitBrand.ink,muted=InfitBrand.muted,line=InfitBrand.line;
-  static const paper=Color(0xFFF5F7F3), pale=Color(0xFFE7F0E3);
+  static const paper=Color(0xFFF3F6F3), pale=Color(0xFFE6F1EA),
+    cream=Color(0xFFF8F5ED), midnight=Color(0xFF102B36), navy=Color(0xFF183E4B), mint=Color(0xFFD9F2DE);
   final features=GlobalKey(),solutions=GlobalKey(),einvoice=GlobalKey(),pricing=GlobalKey(),faq=GlobalKey();
   int selected=0;
   static const modules=[
@@ -50,10 +53,10 @@ class _MarketingPageState extends State<MarketingPage>{
   Widget cta(String label,VoidCallback action,{bool dark=false,bool secondary=false})=>
     secondary?OutlinedButton(onPressed:action,style:OutlinedButton.styleFrom(
       foregroundColor:dark?Colors.white:forest,side:BorderSide(color:dark?const Color(0xFF69857A):line),
-      padding:const EdgeInsets.symmetric(horizontal:19,vertical:17),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(5))),
+      padding:const EdgeInsets.symmetric(horizontal:19,vertical:17),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))),
       child:Text(label)):FilledButton(onPressed:action,style:FilledButton.styleFrom(
       backgroundColor:dark?lime:forest,foregroundColor:dark?forest:Colors.white,
-      padding:const EdgeInsets.symmetric(horizontal:20,vertical:17),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(5))),
+      padding:const EdgeInsets.symmetric(horizontal:20,vertical:17),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))),
       child:Row(mainAxisSize:MainAxisSize.min,children:[Flexible(child:Text(label)),const SizedBox(width:10),const Icon(Icons.arrow_forward,size:17)]));
   Widget split(Widget left,Widget right,{int a=1,int b=1,double threshold=850,double gap=48})=>LayoutBuilder(builder:(context,c)=>
     c.maxWidth>=threshold?Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
@@ -67,10 +70,15 @@ class _MarketingPageState extends State<MarketingPage>{
     Icon(Icons.check,size:20,color:dark?lime:green),const SizedBox(width:10),Expanded(child:Text(title,style:p(size:14,color:dark?Colors.white:ink))),
   ]));
   Widget shell(Widget child,{Color color=Colors.white,EdgeInsetsGeometry padding=const EdgeInsets.all(24),Color border=line})=>Container(
-    padding:padding,decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(7),border:Border.all(color:border)),child:child);
+    padding:padding,decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(16),border:Border.all(color:border)),child:child);
+  Widget band(Widget child,{Color? color,Gradient? gradient,double vertical=76,Key? key})=>
+    Container(key:key,width:double.infinity,decoration:BoxDecoration(color:color,gradient:gradient),
+      child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1280),
+        child:LayoutBuilder(builder:(context,c)=>Padding(
+          padding:EdgeInsets.symmetric(horizontal:c.maxWidth>=1000?48:20,vertical:vertical),child:child)))));
   Widget nav()=>LayoutBuilder(builder:(context,c){
     final wide=c.maxWidth>=980;
-    final links=Wrap(spacing:4,runSpacing:2,children:[
+    final links=Wrap(spacing:8,runSpacing:0,alignment:WrapAlignment.center,children:[
       TextButton(onPressed:()=>jump(features),child:const Text('Features')),
       TextButton(onPressed:()=>jump(solutions),child:const Text('Solutions')),
       TextButton(onPressed:()=>jump(einvoice),child:const Text('E-invoicing')),
@@ -79,62 +87,158 @@ class _MarketingPageState extends State<MarketingPage>{
     ]);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(children:[
-        if(wide)...[const SizedBox(width:220,child:InfitWordmark(size:25)),Expanded(child:Align(alignment:Alignment.center,child:links)),const SizedBox(width:12)]
-        else Expanded(child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,child:InfitWordmark(size:c.maxWidth<380?21:25)))),
+        if(wide)...[const SizedBox(width:196,child:InfitWordmark(size:26)),Expanded(child:links),const SizedBox(width:12)]
+        else Expanded(child:Align(alignment:Alignment.centerLeft,child:InfitWordmark(size:c.maxWidth<380?21:25))),
         TextButton(onPressed:widget.onLogin,child:const Text('Log in')),
-        if(wide)cta('Start free trial',widget.onTrial),
+        if(wide)...[const SizedBox(width:8),cta('Start free trial',widget.onTrial)],
       ]),
-      if(!wide)links,
-      const SizedBox(height:14),const Divider(height:1,color:line),
+      if(!wide)...[const SizedBox(height:9),links],
     ]);
   });
-  Widget flowLine(int n,String title,String subtitle,IconData icon,{bool last=false})=>Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Widget flowLine(String title,String subtitle,IconData icon,{bool last=false})=>Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Column(children:[Container(width:39,height:39,decoration:BoxDecoration(color:const Color(0xFF274C3E),borderRadius:BorderRadius.circular(5)),
       child:Icon(icon,color:lime,size:21)),if(!last)Container(height:34,width:1,color:const Color(0xFF648375))]),
     const SizedBox(width:15),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('0$n  /  $title',style:h(16,color:Colors.white,weight:700)),const SizedBox(height:5),
+      Text(title,style:h(16,color:Colors.white,weight:700)),const SizedBox(height:5),
       Text(subtitle,style:p(size:12,color:const Color(0xFFBBD1C5))),
     ])),
   ]);
-  Widget heroVisual()=>shell(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    eyebrow('THE INFITBOOKS WORKFLOW',dark:true),const SizedBox(height:22),
-    Text('Connected from the first enquiry to the final payment.',style:h(29,color:Colors.white)),
-    const SizedBox(height:28),
-    flowLine(1,'Estimate & quote','Scope, pricing and approval',Icons.description_outlined),
-    flowLine(2,'Manage the project','LPO, variations and documents',Icons.folder_open_outlined),
-    flowLine(3,'Invoice & e-invoice','Billing, tax records and provider workflow',Icons.receipt_long_outlined),
-    flowLine(4,'Track & collect','Receipts, costs and outstanding balances',Icons.account_balance_wallet_outlined,last:true),
-    const SizedBox(height:24),const Divider(color:Color(0xFF496A5B)),const SizedBox(height:10),
-    Row(children:[const InfitMark(dark:true,size:25),const SizedBox(width:10),
-      Expanded(child:Text('One business. One connected workspace.',style:p(size:13,color:Colors.white)))]),
-  ]),color:forest,border:forest,padding:const EdgeInsets.all(26));
+  Widget previewMetric(String title,String value,IconData icon)=>Expanded(child:Container(
+    padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:Colors.white,
+      borderRadius:BorderRadius.circular(10),border:Border.all(color:line)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Icon(icon,color:green,size:18),const SizedBox(height:8),
+      Text(title,style:p(size:11)),const SizedBox(height:5),
+      FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(value,style:h(21))),
+    ])));
+  Widget previewRow(String name,String subtitle,String value,IconData icon)=>Padding(
+    padding:const EdgeInsets.symmetric(vertical:9),child:Row(children:[
+      Container(width:34,height:34,decoration:BoxDecoration(color:pale,borderRadius:BorderRadius.circular(8)),
+        child:Icon(icon,color:green,size:18)),const SizedBox(width:9),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(name,style:h(13,weight:680)),Text(subtitle,style:p(size:10)),
+      ])),Text(value,style:h(12,weight:680)),
+    ]));
+  Widget heroVisual()=>LayoutBuilder(builder:(context,c){
+    final detailed=c.maxWidth>=400;
+    return Container(
+      padding:EdgeInsets.all(detailed?16:9),
+      decoration:BoxDecoration(color:const Color(0xFFFFFFFF).withAlpha(22),
+        border:Border.all(color:const Color(0xFFFFFFFF).withAlpha(42)),borderRadius:BorderRadius.circular(24)),
+      child:Container(
+        decoration:BoxDecoration(color:const Color(0xFFF0F4F3),borderRadius:BorderRadius.circular(17),
+          boxShadow:[BoxShadow(color:Colors.black.withAlpha(70),blurRadius:35,offset:const Offset(0,18))]),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:10),
+            decoration:const BoxDecoration(color:Colors.white,borderRadius:BorderRadius.vertical(top:Radius.circular(17))),
+            child:Row(children:[
+              const InfitMark(size:25),const SizedBox(width:6),
+              Expanded(child:Text('Company workspace',style:h(13,weight:700))),
+              const Icon(Icons.circle,size:8,color:green),const SizedBox(width:5),
+              Text('Preview',style:p(size:10)),
+            ])),
+          const Divider(height:1,color:line),
+          Padding(padding:EdgeInsets.all(detailed?18:12),
+            child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Text('Business overview',style:h(detailed?28:22)),const SizedBox(height:4),
+              Text('Illustrative sample · AED',style:p(size:11)),
+              const SizedBox(height:15),
+              Row(children:[
+                previewMetric('Invoiced','24,300',Icons.receipt_long_outlined),
+                const SizedBox(width:8),
+                previewMetric('Received','19,800',Icons.account_balance_wallet_outlined),
+              ]),
+              const SizedBox(height:10),
+              shell(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Row(children:[Expanded(child:Text('Cash collection',style:h(16))),
+                  Text('81% received',style:p(size:11,color:green))]),
+                const SizedBox(height:13),
+                ClipRRect(borderRadius:BorderRadius.circular(6),child:const SizedBox(height:12,child:Row(children:[
+                  Expanded(flex:198,child:ColoredBox(color:green)),
+                  Expanded(flex:45,child:ColoredBox(color:Color(0xFFEEC779))),
+                ]))),
+                const SizedBox(height:13),
+                previewRow('Outstanding','Follow up on unpaid invoices','AED 4,500',Icons.schedule),
+              ]),padding:const EdgeInsets.all(13)),
+              const SizedBox(height:10),
+              shell(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text('Recent work',style:h(16)),
+                previewRow('Office fit-out','Quotation approved','Quote',Icons.description_outlined),
+                const Divider(height:1,color:line),
+                previewRow('Retail renovation','Invoice prepared','Billing',Icons.receipt_long_outlined),
+                const Divider(height:1,color:line),
+                previewRow('Site materials','Expense recorded','Costs',Icons.inventory_2_outlined),
+              ]),padding:const EdgeInsets.all(13)),
+            ])),
+        ]),
+      ),
+    );
+  });
   Widget hero()=>split(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    eyebrow('BUSINESS MANAGEMENT FOR FIT-OUT & CONTRACTING'),const SizedBox(height:22),
-    LayoutBuilder(builder:(context,c)=>Text.rich(TextSpan(text:'From projects\nto payments.',style:h(c.maxWidth>450?65:43),
-      children:[TextSpan(text:'\nAll in one place.',style:h(c.maxWidth>450?65:43,color:green))]))),
+    eyebrow('BUILT FOR UAE PROJECT-BASED BUSINESSES',dark:true),const SizedBox(height:22),
+    LayoutBuilder(builder:(context,c)=>Text.rich(TextSpan(
+      text:'Run your business.\nNot your paperwork.',style:h(c.maxWidth>480?62:42,color:Colors.white),
+      children:[TextSpan(text:'\nWith InfitBooks.',style:h(c.maxWidth>480?62:42,color:lime))]))),
+    const SizedBox(height:24),
+    Text('From projects to payments, manage quotations, site costs, professional invoices and customer balances in one connected workspace.',
+      style:p(size:18,color:const Color(0xFFE1ECEA))),
+    const SizedBox(height:28),
+    Wrap(spacing:12,runSpacing:12,children:[
+      cta('Start free trial',widget.onTrial,dark:true),
+      cta('Explore features',()=>jump(features),dark:true,secondary:true),
+    ]),
+    const SizedBox(height:20),
+    Wrap(spacing:18,runSpacing:8,children:[
+      for(final label in ['No card required','No automatic charges'])
+        Row(mainAxisSize:MainAxisSize.min,children:[
+          const Icon(Icons.check_circle_outline,color:lime,size:17),const SizedBox(width:7),
+          Text(label,style:p(size:12,color:Colors.white)),
+        ]),
+    ]),
+    const SizedBox(height:8),
+    Text('Free access is subject to company approval.',style:p(size:12,color:const Color(0xFFB9CECA))),
+  ]),heroVisual(),a:6,b:5,gap:46);
+  Widget industries()=>Column(crossAxisAlignment:CrossAxisAlignment.center,children:[
+    Text('Designed for the way UAE businesses work',style:h(20)),const SizedBox(height:22),
+    Wrap(spacing:32,runSpacing:20,alignment:WrapAlignment.center,children:[
+      for(final item in const [
+        (Icons.architecture_outlined,'Interior fit-out'),(Icons.construction_outlined,'Contracting'),
+        (Icons.apartment_outlined,'Construction'),(Icons.handyman_outlined,'Specialist trades')])
+        Row(mainAxisSize:MainAxisSize.min,children:[
+          Container(width:36,height:36,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(10)),
+            child:Icon(item.$1,color:green,size:21)),const SizedBox(width:9),Text(item.$2,style:h(15,weight:650))]),
+    ]),
+  ]);
+  Widget onboarding()=>shell(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Text('Getting started is simple.',style:h(30)),const SizedBox(height:10),
+    Text('Create your account, verify your email and submit your company details. Once approved, your workspace is ready to explore.',style:p(size:14)),
     const SizedBox(height:22),
-    Text('InfitBooks brings estimation, quotations, project records, billing, expenses, e-invoicing preparation and receivables into one organized system for project-based businesses.',style:p(size:18)),
-    const SizedBox(height:28),Wrap(spacing:10,runSpacing:10,children:[
-      cta('Start free trial',widget.onTrial),cta('Explore features',()=>jump(features),secondary:true),
-    ]),
-    const SizedBox(height:17),Text('No card required. Trial access subject to account approval.',style:p(size:12)),
-  ]),heroVisual(),a:6,b:5,gap:60);
-  Widget industries()=>shell(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    eyebrow('BUILT AROUND YOUR BUSINESS'),const SizedBox(height:16),
-    Wrap(spacing:28,runSpacing:16,children:[
-      for(final item in const [(Icons.architecture_outlined,'Interior fit-out'),(Icons.construction_outlined,'Contracting'),(Icons.apartment_outlined,'Construction'),(Icons.handyman_outlined,'Specialist trades')])
-        Row(mainAxisSize:MainAxisSize.min,children:[Icon(item.$1,color:green,size:21),const SizedBox(width:9),Text(item.$2,style:h(15,weight:650))]),
-    ]),
-  ]),color:paper);
+    LayoutBuilder(builder:(context,c){
+      final columns=c.maxWidth>=840?4:c.maxWidth>=520?2:1;
+      final width=(c.maxWidth-(columns-1)*12)/columns;
+      return Wrap(spacing:12,runSpacing:12,children:[
+        for(final item in const [
+          (Icons.person_add_alt_1_outlined,'Create an account','Register with your company email.'),
+          (Icons.mark_email_read_outlined,'Verify your email','Use the confirmation link to sign in.'),
+          (Icons.business_outlined,'Add your company','Submit your business details for approval.'),
+          (Icons.dashboard_outlined,'Start working','Open your approved company workspace.'),
+        ])SizedBox(width:width,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Container(width:42,height:42,decoration:BoxDecoration(color:pale,borderRadius:BorderRadius.circular(10)),
+            child:Icon(item.$1,color:green,size:22)),const SizedBox(height:10),
+          Text(item.$2,style:h(16)),const SizedBox(height:5),Text(item.$3,style:p(size:13)),
+        ])),
+      ]);
+    }),const SizedBox(height:24),Align(alignment:Alignment.centerLeft,child:cta('Start free trial',widget.onTrial)),
+  ]),color:paper,padding:const EdgeInsets.all(25));
   Widget moduleSection()=>LayoutBuilder(builder:(context,c){
     final m=modules[selected];
     final menu=Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       for(var i=0;i<modules.length;i++)Padding(padding:const EdgeInsets.only(bottom:5),child:Material(
-        color:i==selected?pale:Colors.white,child:InkWell(key:ValueKey('module-$i'),onTap:()=>setState(()=>selected=i),
+        color:i==selected?midnight:Colors.white,borderRadius:BorderRadius.circular(12),child:InkWell(key:ValueKey('module-$i'),borderRadius:BorderRadius.circular(12),onTap:()=>setState(()=>selected=i),
           child:Padding(padding:const EdgeInsets.symmetric(vertical:15,horizontal:13),child:Row(children:[
-            Icon(modules[i].$5,size:20,color:green),const SizedBox(width:10),
-            Expanded(child:Text(modules[i].$1,style:TextStyle(fontWeight:i==selected?FontWeight.w700:FontWeight.w500,fontSize:14))),
-            Icon(Icons.chevron_right,color:i==selected?forest:muted,size:18),
+            Icon(modules[i].$5,size:22,color:i==selected?lime:green),const SizedBox(width:10),
+            Expanded(child:Text(modules[i].$1,style:TextStyle(color:i==selected?Colors.white:ink,fontWeight:i==selected?FontWeight.w700:FontWeight.w500,fontSize:14))),
+            Icon(Icons.chevron_right,color:i==selected?lime:muted,size:18),
           ]))))),
     ]);
     final details=shell(AnimatedSwitcher(duration:const Duration(milliseconds:180),child:KeyedSubtree(key:ValueKey(selected),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -143,44 +247,39 @@ class _MarketingPageState extends State<MarketingPage>{
       Text(m.$3,style:p()),const SizedBox(height:18),
       for(final item in m.$4)check(item),
       const SizedBox(height:17),Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:widget.onTrial,child:const Text('Try this in your free trial →'))),
-    ]))),color:paper,padding:const EdgeInsets.all(24));
+    ]))),color:Colors.white,padding:const EdgeInsets.all(30));
     return c.maxWidth>=760?Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Expanded(flex:3,child:menu),const SizedBox(width:22),Expanded(flex:5,child:details),
     ]):Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[menu,const SizedBox(height:14),details]);
   });
-  Widget allModules()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    for(final m in modules)Padding(padding:const EdgeInsets.only(bottom:15),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Icon(m.$5,color:green,size:22),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(m.$1,style:h(17,weight:680)),const SizedBox(height:5),Text(m.$3,style:p(size:14)),
-      ])),
-    ])),
-  ]);
-  Widget benefit(String title,String body,IconData icon)=>shell(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Icon(icon,color:green,size:27),const SizedBox(height:18),Text(title,style:h(21)),const SizedBox(height:10),Text(body,style:p(size:14)),
-  ]),padding:const EdgeInsets.all(22));
+  Widget benefit(String title,String body,IconData icon,Color surface,Color accent)=>shell(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Container(width:48,height:48,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14)),
+      child:Icon(icon,color:accent,size:26)),
+    const SizedBox(height:18),Text(title,style:h(23)),const SizedBox(height:10),Text(body,style:p(size:14,color:ink)),
+  ]),color:surface,border:surface,padding:const EdgeInsets.all(24));
   Widget benefits()=>LayoutBuilder(builder:(context,c){
     final cols=c.maxWidth>=850?3:c.maxWidth>=550?2:1;
     final width=(c.maxWidth-14*(cols-1))/cols;
     return Wrap(spacing:14,runSpacing:14,children:[
       for(final item in const [
-        ('Less duplicated work','Keep project, billing and payment information connected instead of rebuilding records across spreadsheets.',Icons.layers_outlined),
-        ('Better financial visibility','See issued invoices, received payments and remaining balances together, without guessing which customer owes what.',Icons.insights_outlined),
-        ('More consistent documents','Use company-specific numbering, branding and reusable business details to prepare professional records.',Icons.description_outlined),
-      ])SizedBox(width:width,child:benefit(item.$1,item.$2,item.$3)),
+        ('Spend less time on paperwork','Turn an approved quotation into an invoice without starting over. Keep project details and billing records connected.',Icons.layers_outlined,Color(0xFFE5F2E9),Color(0xFF126A4B)),
+        ('Stay on top of cash flow','See what you invoiced, what customers paid and what’s still outstanding. Follow up with confidence.',Icons.insights_outlined,Color(0xFFF0F4DF),Color(0xFF526A16)),
+        ('Look professional on every job','Send branded quotations, invoices and statements with your own logo and business details.',Icons.description_outlined,Color(0xFFE9EFF6),Color(0xFF345D82)),
+      ])SizedBox(width:width,child:benefit(item.$1,item.$2,item.$3,item.$4,item.$5)),
     ]);
   });
-  Widget eStep(String n,String title,String body,IconData icon)=>Padding(padding:const EdgeInsets.only(bottom:20),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Widget eStep(String title,String body,IconData icon)=>Padding(padding:const EdgeInsets.only(bottom:20),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Container(width:42,height:42,decoration:BoxDecoration(color:pale,borderRadius:BorderRadius.circular(5)),child:Icon(icon,color:green,size:23)),
     const SizedBox(width:14),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('$n  /  $title',style:h(17,weight:700)),const SizedBox(height:6),Text(body,style:p(size:14)),
+      Text(title,style:h(17,weight:700)),const SizedBox(height:6),Text(body,style:p(size:14)),
     ])),
   ]));
   Widget eDiagram()=>shell(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     eyebrow('HOW THE UAE MODEL WORKS',dark:true),const SizedBox(height:20),
-    flowLine(1,'Your business','Prepare invoice data in InfitBooks',Icons.business_outlined),
-    flowLine(2,'Your accredited provider','Validate and convert to the required structured format',Icons.verified_outlined),
-    flowLine(3,'Buyer’s accredited provider','Receive and route the electronic invoice',Icons.sync_alt),
-    flowLine(4,'Your customer','Receive invoice data electronically',Icons.business_center_outlined,last:true),
+    flowLine('Your business','Prepare invoice data in InfitBooks',Icons.business_outlined),
+    flowLine('Your accredited provider','Validate and convert to the required structured format',Icons.verified_outlined),
+    flowLine('Buyer’s accredited provider','Receive and route the electronic invoice',Icons.sync_alt),
+    flowLine('Your customer','Receive invoice data electronically',Icons.business_center_outlined,last:true),
     const SizedBox(height:18),Container(height:1,color:const Color(0xFF496A5B)),const SizedBox(height:18),
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Icon(Icons.account_balance_outlined,color:lime,size:25),const SizedBox(width:12),
@@ -195,10 +294,10 @@ class _MarketingPageState extends State<MarketingPage>{
       'An electronic invoice is structured, machine-readable invoice data exchanged through accredited service providers. A PDF or an emailed tax invoice alone is not an e-invoice.'),
     const SizedBox(height:30),
     split(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      eStep('01','Connect your provider','Choose an eligible UAE Accredited Service Provider (ASP), complete its onboarding and connect supported access credentials securely.',Icons.link),
-      eStep('02','Create and review the invoice','Prepare your invoice in InfitBooks. Check customer and supplier details, amounts, VAT and required structured fields before sending.',Icons.fact_check_outlined),
-      eStep('03','Send through the ASP','After authorization, the planned integration submits structured invoice data to the connected provider, which handles exchange and required reporting.',Icons.send_outlined),
-      eStep('04','Track the result','Review available provider validation, delivery and rejection statuses. Correct issues and retain an auditable invoice history.',Icons.track_changes),
+      eStep('Connect your provider','Choose an eligible UAE Accredited Service Provider (ASP), complete its onboarding and connect supported access credentials securely.',Icons.link),
+      eStep('Create and review the invoice','Prepare your invoice in InfitBooks. Check customer and supplier details, amounts, VAT and required structured fields before sending.',Icons.fact_check_outlined),
+      eStep('Send through the ASP','After authorization, the planned integration submits structured invoice data to the connected provider, which handles exchange and required reporting.',Icons.send_outlined),
+      eStep('Track the result','Review available provider validation, delivery and rejection statuses. Correct issues and retain an auditable invoice history.',Icons.track_changes),
     ]),eDiagram(),gap:38),
     const SizedBox(height:20),
     shell(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -206,25 +305,58 @@ class _MarketingPageState extends State<MarketingPage>{
       check('Less re-entering invoice information into separate systems.'),
       check('Earlier visibility of missing fields and validation problems.'),
       check('A clearer trail of submission status, corrections and invoice records.'),
-      check('Better preparation for electronic exchange as your obligations become applicable.'),
-      const SizedBox(height:14),Text('Integration status: sandbox validation and production acceptance are in progress. InfitBooks is not an accredited service provider. Live exchange requires a supported accredited provider, completed onboarding and approved production access. Provider fees are separate. Using software alone does not guarantee tax compliance.',style:p(size:12)),
+      check('Practice invoice review, validation, submission and status tracking in a test environment before live onboarding.'),
+      const SizedBox(height:14),Text('Practice mode is for testing only. InfitBooks is not an accredited service provider. Live exchange requires a supported accredited provider, completed onboarding and approved production access. Commercial terms and provider fees are subject to confirmation. Software alone does not guarantee tax compliance.',style:p(size:12)),
       const SizedBox(height:8),const SelectableText('Official UAE guidance: mof.gov.ae/en/about-us/initiatives/einvoicing/',style:TextStyle(fontSize:12,color:green)),
     ]),color:paper),
   ]);
-  Widget plan()=>shell(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    eyebrow('STANDARD PLAN'),const SizedBox(height:14),
-    Text('Free trial',style:h(45)),const SizedBox(height:7),
-    Text('Explore the complete project management workspace before subscribing.',style:p(size:14)),
-    const SizedBox(height:18),const Divider(height:1,color:line),const SizedBox(height:17),
-    for(final m in modules)check(m.$1),
-    check('E-invoicing preparation and supported provider integration'),
-    const SizedBox(height:20),cta('Start free trial',widget.onTrial),
-    const SizedBox(height:13),Text('No payment or card required. Approved trial access only. Planned Standard subscription: AED 399 per company/month, VAT inclusive where applicable. ASP fees separate; billing is not active.',style:p(size:12)),
-  ]),padding:const EdgeInsets.all(26));
+  Widget tierCard({required bool complete})=>Container(
+    padding:const EdgeInsets.all(26),decoration:BoxDecoration(
+      color:complete?midnight:Colors.white,borderRadius:BorderRadius.circular(20),
+      border:Border.all(color:complete?midnight:line)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      eyebrow(complete?'COMPLETE PLAN':'STANDARD PLAN',dark:complete),
+      const SizedBox(height:15),
+      Text(complete?ProposedPricing.completeLabel:ProposedPricing.standardLabel,
+        style:h(44,color:complete?Colors.white:ink)),
+      const SizedBox(height:6),
+      Text('Per company / month · planned',style:p(size:13,color:complete?const Color(0xFFBBD0D4):muted)),
+      const SizedBox(height:16),
+      Text(complete?'For businesses preparing for live electronic invoicing.':'For managing projects, billing and collections in one place.',
+        style:p(size:15,color:complete?Colors.white:ink)),
+      const SizedBox(height:18),
+      Divider(height:1,color:complete?const Color(0xFF42606B):line),const SizedBox(height:12),
+      for(final item in (complete?const [
+        'Everything in Standard','Live e-invoicing with a supported ASP, after onboarding','Invoice validation and status tracking',
+      ]:const ['Quotations, projects and customers','Invoices, payments and expenses','Business reports and branded documents','E-invoicing practice mode']))
+        check(item,dark:complete),
+      if(complete)...[const SizedBox(height:10),Text('Subject to provider agreement and activation.',
+        style:p(size:12,color:const Color(0xFFBBD0D4)))],
+    ]),
+  );
+  Widget plan()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    LayoutBuilder(builder:(context,c)=>c.maxWidth>=700?Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Expanded(child:tierCard(complete:false)),const SizedBox(width:20),Expanded(child:tierCard(complete:true)),
+    ]):Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      tierCard(complete:false),const SizedBox(height:15),tierCard(complete:true),
+    ])),
+    const SizedBox(height:20),
+    shell(split(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('Free trial',style:h(32)),const SizedBox(height:8),
+      Text('Try the workspace with no card required and no automatic charges.',style:p(size:15)),
+      const SizedBox(height:8),
+      if(DateTime.now().toUtc().add(const Duration(hours:4)).isBefore(DateTime.utc(2027,1,11)))
+        Text('Launch offer: approved companies get free access through 10 January 2027 (UAE time).',style:p(size:13,color:forest))
+      else Text('Newly approved companies receive 14 days free.',style:p(size:13,color:forest)),
+    ]),Align(alignment:Alignment.centerRight,child:cta('Start free trial',widget.onTrial)),gap:20,a:3,b:1),
+      color:mint,border:mint,padding:const EdgeInsets.all(24)),
+    const SizedBox(height:15),
+    Text('Approved trial access only. Paid subscriptions are not active. Planned prices are VAT inclusive where applicable. Complete plan document allowance and provider fees are not finalized.',style:p(size:12)),
+  ]);
   Widget questions()=>Column(children:[
     for(final q in const [
       ('Who is InfitBooks designed for?','Interior fit-out, construction, contracting and specialist project-based companies.'),
-      ('How do I start my free trial?','Create an account, verify your email and submit your company details. Access begins after administrator approval. No payment or card is required. Trial duration is confirmed on activation.'),
+      ('How do I start my free trial?','Create an account, verify your email and submit your company details. Access begins after administrator approval. No payment or card is required. Approved launch customers can use the trial through January 10, 2027 (UAE time). New approvals from January 11 receive 14 days free.'),
       ('Can I use my own company logo and document format?','Yes. Company profiles, numbering, document branding and customizable layouts support your own business identity.'),
       ('Is a PDF tax invoice an e-invoice?','No. UAE electronic invoicing uses structured data exchanged through accredited service providers. A PDF is a human-readable document, not a substitute for that exchange.'),
       ('Do I need an accredited provider?','For live electronic invoice exchange, you need an eligible provider, completed onboarding and a supported connection. InfitBooks is the business management application, not the provider.'),
@@ -237,32 +369,47 @@ class _MarketingPageState extends State<MarketingPage>{
     final base=Theme.of(context);
     final theme=base.copyWith(colorScheme:ColorScheme.fromSeed(seedColor:forest,primary:forest,secondary:green),
       textTheme:base.textTheme.apply(fontFamily:'PlusJakartaSans',bodyColor:ink,displayColor:ink));
-    return Theme(data:theme,child:Scaffold(backgroundColor:Colors.white,
-      body:SafeArea(child:SingleChildScrollView(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1260),
-        child:Padding(padding:const EdgeInsets.symmetric(horizontal:22,vertical:22),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          nav(),const SizedBox(height:50),hero(),const SizedBox(height:35),industries(),
-          const SizedBox(height:76),
-          KeyedSubtree(key:features,child:section('01 / PRODUCT','Everything you need to manage the work.','Explore each module and see how InfitBooks connects the commercial, project and financial sides of your business.')),
-          const SizedBox(height:28),moduleSection(),const SizedBox(height:26),
-          ExpansionTile(title:Text('View every feature in detail',style:h(17)),tilePadding:EdgeInsets.zero,children:[allModules()]),
-          const SizedBox(height:72),
-          KeyedSubtree(key:solutions,child:section('02 / SOLUTIONS','Stop running your business across disconnected files.','From the first enquiry to the final collection, organize the day-to-day workflow of a growing project business.')),
-          const SizedBox(height:24),benefits(),const SizedBox(height:76),
-          KeyedSubtree(key:einvoice,child:eSection()),const SizedBox(height:76),
-          KeyedSubtree(key:pricing,child:split(section('03 / PRICING','One straightforward plan.','Start with a free trial and get to know the complete workspace. No complicated plan comparison and no active subscription checkout.'),plan(),gap:48)),
-          const SizedBox(height:76),
-          KeyedSubtree(key:faq,child:section('04 / QUESTIONS','Frequently asked questions.','Understand the product, trial and electronic invoicing before getting started.')),
-          const SizedBox(height:16),questions(),const SizedBox(height:36),
-          shell(split(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            eyebrow('GET STARTED',dark:true),const SizedBox(height:12),
-            Text('Make your next project more organized.',style:h(36,color:Colors.white)),
-            const SizedBox(height:10),Text('Start your InfitBooks journey with a free trial.',style:p(color:const Color(0xFFD4E5D9))),
-          ]),Align(alignment:Alignment.centerRight,child:cta('Start free trial',widget.onTrial,dark:true)),gap:20,a:3,b:1),color:forest,border:forest),
-          const SizedBox(height:34),const InfitWordmark(size:23),const SizedBox(height:12),
+    return Theme(data:theme,child:Scaffold(backgroundColor:cream,
+      body:SafeArea(child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        band(nav(),color:Colors.white,vertical:16),
+        band(hero(),key:const ValueKey('marketing-hero-v2'),gradient:const LinearGradient(
+          colors:[midnight,navy,Color(0xFF20594F)],begin:Alignment.topLeft,end:Alignment.bottomRight),vertical:66),
+        band(industries(),color:mint,vertical:33),
+        band(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          section('WHY INFITBOOKS','Make every working day easier.','Spend more time running your business and less time sorting paperwork.'),
+          const SizedBox(height:26),benefits(),
+        ]),key:solutions,color:cream),
+        band(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          section('PRODUCT','From the first quote to the final payment.','Explore the tools that connect your projects, customers and finances.'),
+          const SizedBox(height:32),moduleSection(),
+        ]),key:features,color:const Color(0xFFEAF1EF)),
+        band(eSection(),key:einvoice,color:Colors.white),
+        band(onboarding(),color:mint,vertical:50),
+        band(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          section('PRICING','Start free. Choose what fits.','Simple plans for project-based businesses. Paid subscriptions are planned for after commercial activation.'),
+          const SizedBox(height:30),plan(),
+        ]),key:pricing,color:cream),
+        band(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          section('QUESTIONS','Frequently asked questions.','Understand the product, trial and electronic invoicing before getting started.'),
+          const SizedBox(height:20),questions(),
+        ]),key:faq,color:Colors.white,vertical:60),
+        band(split(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('Your next project starts here.',style:h(42,color:Colors.white)),
+          const SizedBox(height:12),Text('Give your business a clearer way to manage work, invoices and collections.',style:p(color:const Color(0xFFD4E5D9))),
+        ]),Align(alignment:Alignment.centerRight,child:cta('Start free trial',widget.onTrial,dark:true)),gap:28,a:3,b:1),
+          gradient:const LinearGradient(colors:[midnight,navy]),vertical:55),
+        band(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const InfitWordmark(size:24),const SizedBox(height:12),
           Text('Project-based business management. From projects to payments.',style:p(size:13)),
-          const SizedBox(height:9),Text('Prelaunch website. No payments are collected. Trial registration and live e-invoicing require separate approved environments. Commercial naming and launch remain subject to clearance.',style:p(size:11)),
-          const SizedBox(height:12),
-        ])))))),
+          const SizedBox(height:10),
+          Text('Prelaunch website. No payments are collected. Trial registration and live e-invoicing require separate approved environments. Commercial naming and launch remain subject to clearance.',style:p(size:11)),
+          Wrap(spacing:8,children:[
+            TextButton(onPressed:()=>MarketingPolicies.show(context,'Privacy information',MarketingPolicies.privacy),child:const Text('Privacy')),
+            TextButton(onPressed:()=>MarketingPolicies.show(context,'Trial terms',MarketingPolicies.terms),child:const Text('Terms')),
+            TextButton(onPressed:()=>MarketingPolicies.show(context,'Support',MarketingPolicies.contact),child:const Text('Support')),
+          ]),
+        ]),color:Colors.white,vertical:30),
+      ]))),
     ));
   }
 }

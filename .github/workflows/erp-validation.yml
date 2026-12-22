@@ -1,7 +1,7 @@
 name: ERP validation
 on:
   push:
-    branches: [main]
+    branches: [main, feature/m35-launch-readiness]
   pull_request:
     branches: [main, feature/einvoicing-mode-workspaces]
   workflow_dispatch:
@@ -24,6 +24,8 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/m24_repair_review.py --base "$BASE_SHA" --head "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: M35 offline ASP pricing contract tests
+        run: python3 -B -m unittest discover -s scripts -p 'test_m35_*.py'
       - name: M25 hosting package contract tests
         run: python3 -m unittest discover -s scripts -p 'test_m25_*.py'
       - name: M30 private staging access contract tests
@@ -43,9 +45,11 @@ jobs:
       - name: Wafeq sandbox OAuth unit tests
         run: python3 -m unittest discover -s scripts -p test_wafeq_sandbox_oauth.py
       - name: E-invoice conversion fixture tests
-        run: node --test supabase/functions/wafeq-sandbox-connect/customer_sandbox_workflow.test.mjs supabase/functions/wafeq-sandbox-connect/percentage_mapper_test.mjs supabase/functions/wafeq-sandbox-connect/contract_reconciliation_test.mjs supabase/functions/wafeq-sandbox-connect/erp_invoice_preview_test.mjs supabase/functions/wafeq-sandbox-connect/erp_invoice_guide_test.mjs supabase/functions/wafeq-sandbox-connect/synthetic_erp_draft_test.mjs supabase/functions/wafeq-sandbox-connect/submission_recovery_test.mjs supabase/functions/wafeq-sandbox-webhook/webhook_security_test.mjs supabase/functions/wafeq-live-connect/live_identity_test.mjs supabase/functions/wafeq-live-connect/live_preflight_test.mjs supabase/functions/wafeq-live-connect/live_submission_machine_test.mjs supabase/functions/wafeq-live-connect/live_provider_test.mjs supabase/functions/wafeq-live-connect/live_tracking_test.mjs supabase/functions/wafeq-live-tracking-worker/worker_test.mjs supabase/functions/wafeq-live-connect/live_workflow_test.mjs supabase/functions/wafeq-live-connect/credit_note_candidate_test.mjs supabase/functions/wafeq-live-connect/incoming_reader_test.mjs
+        run: node --test supabase/functions/wafeq-sandbox-connect/customer_sandbox_workflow.test.mjs supabase/functions/wafeq-sandbox-connect/percentage_mapper_test.mjs supabase/functions/wafeq-sandbox-connect/contract_reconciliation_test.mjs supabase/functions/wafeq-sandbox-connect/erp_invoice_preview_test.mjs supabase/functions/wafeq-sandbox-connect/erp_invoice_guide_test.mjs supabase/functions/wafeq-sandbox-connect/synthetic_erp_draft_test.mjs supabase/functions/wafeq-sandbox-connect/submission_recovery_test.mjs supabase/functions/wafeq-sandbox-webhook/webhook_security_test.mjs supabase/functions/wafeq-live-connect/live_identity_test.mjs supabase/functions/wafeq-live-connect/live_preflight_test.mjs supabase/functions/wafeq-live-connect/live_submission_machine_test.mjs supabase/functions/wafeq-live-connect/live_provider_test.mjs supabase/functions/wafeq-live-connect/live_tracking_test.mjs supabase/functions/wafeq-live-tracking-worker/worker_test.mjs supabase/functions/wafeq-live-connect/live_workflow_test.mjs supabase/functions/wafeq-live-connect/live_billing_test.mjs supabase/functions/wafeq-live-connect/credit_note_candidate_test.mjs supabase/functions/wafeq-live-connect/incoming_reader_test.mjs
       - name: M18 server file inspection contract tests
         run: python3 -m unittest discover -s scripts -p test_m18_file_inspection.py
+      - name: Founder incident feed privacy and status contract tests
+        run: node --test supabase/functions/founder-incidents/feed.test.mjs
       - name: M29 private backend incident reporting tests
         run: node --test supabase/functions/_shared/edge_incident_test.mjs
       - name: Sandbox API session security tests

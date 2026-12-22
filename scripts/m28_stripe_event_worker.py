@@ -100,8 +100,8 @@ def accept(conn, sdk, body, signature, secret):
 def lookup_local(config, customer):
     args = local_stack(config) + ["-v", "customer=" + identifier(customer, "cus_")]
     sql = """select json_build_object('company',company_id,'customer',customer_id,
-        'subscription',subscription_id,'price',price_id)
-        from erp_private.stripe_test_bindings where customer_id=:'customer';"""
+        'subscription',subscription_id,'price',price_id,'amount_fils',coalesce((to_jsonb(b)->>'amount_fils')::int,39900))
+        from erp_private.stripe_test_bindings b where customer_id=:'customer';"""
     result = subprocess.run(args, input=sql, text=True, capture_output=True, timeout=30)
     if result.returncode:
         raise RuntimeError("Local binding lookup unavailable")
@@ -178,8 +178,13 @@ def process(conn, api, retrieve_event, lookup, post, *, limit=100, now=None):
                     if blocked:
                         state = "retry"
                     else:
-                        evidence = canonical_payment(api, oid, customer,
-                            binding["subscription"], binding["price"])
+                        amount=binding.get("amount_fils",39900)
+                        if type(amount) is not int or amount not in (39900,44900):
+                            raise ValueError("Unapproved binding amount")
+                        if amount==44900:
+                            evidence=canonical_payment(api,oid,customer,binding["subscription"],binding["price"],expected_amount=amount)
+                        else:
+                            evidence=canonical_payment(api,oid,customer,binding["subscription"],binding["price"])
                         state = post(eid, evidence)
                         if state not in ("posted","duplicate"):
                             raise RuntimeError("Ledger did not confirm write")

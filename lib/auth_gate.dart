@@ -12,6 +12,7 @@ import 'project_viewer_page.dart';
 import 'operations_page.dart';
 import 'founder_page.dart';
 import 'registration_pages.dart';
+import 'marketing_handoff.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -39,11 +40,14 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   static const founderPreview=bool.fromEnvironment('ERP_FOUNDER_PREVIEW');
   static const operatorConsole=bool.fromEnvironment('ERP_OPERATOR_CONSOLE');
   bool signingOut = false;
+  bool trialEntryAvailable=false;
   bool needsMfa=false;
   Map<String,String> mfaFactors={};
   @override
   void initState() {
     super.initState();
+    trialEntryAvailable=client.auth.currentSession==null&&wantsTrialEntry(Uri.base,
+      registrationEnabled:commercialRegistration,operatorConsole:operatorConsole);
     WidgetsBinding.instance.addObserver(this);
     subscription = client.auth.onAuthStateChange.listen((state) {
       // Password setup stays on the same restricted screen after saving.
@@ -189,7 +193,11 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (client.auth.currentSession == null && error == null) return const LoginPage();
+    if (client.auth.currentSession == null && error == null) {
+      final startTrial=trialEntryAvailable;
+      trialEntryAvailable=false;
+      return LoginPage(initialSignup:startTrial);
+    }
     if(needsMfa){return MfaChallenge(key:ValueKey(client.auth.currentUser?.id),factors:mfaFactors,signOut:signOut,verify:(factor,code)async{
       final identity=client.auth.currentUser?.id;
       if(identity==null||!mfaFactors.containsKey(factor))throw StateError('Session changed');
@@ -244,6 +252,17 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           });
       }
       return OperationsPage(overview:operationsOverview!,onRefresh:()=>refresh(),
+        onRuntimeIncidents:(environment) async {
+          final identity=verifiedUserId;
+          void guard(){
+            if(identity==null||identity!=client.auth.currentUser?.id||identity!=verifiedUserId||signingOut||operationsOverview==null)throw StateError('Operator session changed');
+          }
+          guard();
+          final result=await client.functions.invoke('founder-incidents',body:{'environment':environment});
+          guard();
+          if(result.status!=200||result.data is! Map)throw StateError('Monitoring unavailable');
+          return Map<String,dynamic>.from(result.data as Map);
+        },
         onFounder:founderPreview? (section)=>setState(()=>founderSection=section):null,
         onRegistration:commercialRegistration?()=>setState(()=>reviewQueue=true):null,
         onSignOut:signOut,onCommand:(company,action,revision,reason,reference) async {
@@ -324,7 +343,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
 }
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key,this.initialSignup=false});
+  final bool initialSignup;
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
@@ -332,7 +352,19 @@ class _LoginPageState extends State<LoginPage> {
   final email = TextEditingController(), password = TextEditingController();
   final form = GlobalKey<FormState>();
   bool busy = false, hidden = true;
+  static const registrationEnabled=bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION')&&!bool.fromEnvironment('ERP_OPERATOR_CONSOLE');
+  late bool showSignup;
   String? message;
+  @override
+  void initState(){super.initState();showSignup=widget.initialSignup&&registrationEnabled;}
+  Future<void> register(String email,String password) async {
+    final client=Supabase.instance.client;
+    final result=await client.auth.signUp(email:email,password:password);
+    if(result.session!=null){
+      await client.auth.signOut();
+      throw StateError('Email confirmation must be enabled');
+    }
+  }
   Future<void> login() async {
     if (busy || !(form.currentState?.validate() ?? false)) return;
     setState(() { busy = true; message = null; });
@@ -366,18 +398,11 @@ class _LoginPageState extends State<LoginPage> {
     FilledButton(onPressed:busy?null:login,child:Text(busy?'Signing in…':'Sign in')),
     if(busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
     const SizedBox(height:20),
-    if(const bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION') && !const bool.fromEnvironment('ERP_OPERATOR_CONSOLE'))
-      TextButton(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>RegistrationSignup(signUp:(email,password)async{
-        final client=Supabase.instance.client;
-        final result=await client.auth.signUp(email:email,password:password);
-        if(result.session!=null){
-          await client.auth.signOut();
-          throw StateError('Email confirmation must be enabled');
-        }
-      }))),child:const Text('Create an account'))
+    if(registrationEnabled)
+      TextButton(onPressed:busy?null:()=>setState(()=>showSignup=true),child:const Text('Create an account'))
     else Text('Need an account? Contact your company administrator.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
   ])));
-  Widget brandPanel()=>Container(color:ErpStyle.sidebar,padding:const EdgeInsets.all(48),child:Center(child:SingleChildScrollView(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Widget brandPanel()=>Container(decoration:const BoxDecoration(gradient:ErpStyle.banner),padding:const EdgeInsets.all(48),child:Center(child:SingleChildScrollView(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
     const InfitWordmark(dark:true,size:30),
     const SizedBox(height:18),const Text('From projects\nto payments.',style:TextStyle(color:Colors.white,fontSize:40,fontWeight:FontWeight.w800,height:1.15)),
     const SizedBox(height:18),const Text('Manage quotations, project billing, payments and expenses in your company workspace.',style:TextStyle(color:Color(0xFFDAE7E0),fontSize:17,height:1.5)),
@@ -385,9 +410,14 @@ class _LoginPageState extends State<LoginPage> {
     for(final item in [(Icons.folder_open_outlined,'Project documents'),(Icons.receipt_long_outlined,'Invoices & payments'),(Icons.lock_outline,'Company-specific access')])Padding(padding:const EdgeInsets.only(bottom:18),child:Row(children:[Icon(item.$1,color:const Color(0xFFDAE7E0)),const SizedBox(width:14),Expanded(child:Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:15)))])),
   ])))));
   @override
-  Widget build(BuildContext context)=>Scaffold(body:LayoutBuilder(builder:(context,c){
+  Widget build(BuildContext context)=>showSignup&&registrationEnabled
+    ? RegistrationSignup(signUp:register,onBack:()=>setState(()=>showSignup=false))
+    : Scaffold(body:LayoutBuilder(builder:(context,c){
     final wide=c.maxWidth>=900;
-    final formArea=Center(child:SingleChildScrollView(padding:EdgeInsets.all(wide?40:24),child:loginForm(context)));
+    final formArea=Center(child:SingleChildScrollView(padding:EdgeInsets.all(wide?40:16),child:Container(
+      padding:EdgeInsets.all(wide?30:22),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),
+        border:Border.all(color:ErpStyle.line),boxShadow:const [BoxShadow(color:Color(0x10102B36),blurRadius:24,offset:Offset(0,8))]),
+      child:loginForm(context))));
     return wide?Row(children:[Expanded(child:brandPanel()),Expanded(child:formArea)]):formArea;
   }));
 }

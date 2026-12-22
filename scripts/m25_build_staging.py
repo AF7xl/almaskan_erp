@@ -56,6 +56,7 @@ def staging_defines(env, commit, *, operator=False):
         "ERP_COMMERCIAL_REGISTRATION": "false" if reused else "true",
         "ERP_EXISTING_STAGING_APPROVED": "true" if reused else "false",
         "ERP_OPERATOR_CONSOLE": "true" if operator else "false",
+        "ERP_FOUNDER_PREVIEW": "true" if operator else "false",
         "ERP_LOCAL_DIAGNOSTICS": "false",
         "ERP_SENTRY_TEST": "false",
         "ERP_RECOVERY_LAB": "false",

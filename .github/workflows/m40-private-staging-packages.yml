@@ -1,0 +1,56 @@
+name: M40 private staging packages (no deployment)
+on:
+  push:
+    branches: [feature/m35-launch-readiness]
+    paths:
+      - '.github/workflows/m40-private-staging-packages.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/feature/m35-launch-readiness'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        audience: [customer, operator]
+    env:
+      INFIT_APPROVED_COMMIT: ${{ github.sha }}
+      INFIT_STAGING_REF: njzotqunubczpvhzmysb
+      INFIT_EXISTING_STAGING_APPROVED: 'true'
+      INFIT_STAGING_SENTRY_DSN: ${{ vars.INFIT_STAGING_SENTRY_DSN }}
+      PYTHONDONTWRITEBYTECODE: '1'
+      AUDIENCE: ${{ matrix.audience }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build private staging bundle from existing public client configuration
+        run: |
+          set -euo pipefail
+          # This project was explicitly approved for staging only. Read the
+          # existing checked-in publishable client key; no secret or service
+          # credential is used, and no backend or hosting change is performed.
+          export INFIT_STAGING_PUBLIC_KEY="$(python3 -c 'import re; from pathlib import Path; s=Path("lib/erp_environment.dart").read_text(); m=re.search(r"static const internalKey=\x27(sb_publishable_[A-Za-z0-9_-]{20,})\x27;",s); assert m; print(m.group(1))')"
+          case "$AUDIENCE" in
+            customer) target=staging; python3 -B scripts/m25_build_staging.py ;;
+            operator) target=staging-operator; python3 -B scripts/m25_build_staging.py --operator ;;
+            *) exit 1 ;;
+          esac
+          python3 -B scripts/m25_verify_web_release.py build/web "$target" "$GITHUB_SHA"
+          export PACKAGE_TARGET="$target"
+          python3 -c 'import os, shutil; from pathlib import Path; output=Path(os.environ["RUNNER_TEMP"])/("infitbooks-"+os.environ["PACKAGE_TARGET"]); shutil.make_archive(str(output),"zip","build/web")'
+          echo "Verified private staging package. Requires Cloudflare Access and owner approval before upload. Never deploy to production." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload verified staging ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: infitbooks-private-staging-${{ matrix.audience }}
+          path: ${{ runner.temp }}/infitbooks-staging*.zip
+          if-no-files-found: error
+          retention-days: 7

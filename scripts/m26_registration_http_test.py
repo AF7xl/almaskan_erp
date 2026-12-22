@@ -288,3 +288,77 @@ if os.environ.get("M34_FOUNDER_TEST")=="1":
     assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'c'::integer;",{"c":bank_company})=="1"
     assert call("/rest/v1/erp_company?select=id",bank_token,method="GET")==[{"id":bank_company}]
     print("M34_BANK_PAYMENT_ATTESTATION_AND_NO_DUPLICATE_PASS")
+
+if os.environ.get("M36_COMPLETE_TEST")=="1":
+    assert rpc("erp_my_subscription",bank_token)["live_billing_eligible"] is False
+    complete_owner=owner()
+    complete_token=login(complete_owner)
+    complete_company=int(provision(str(uuid.uuid4()),complete_owner,legal="CI Complete test",short="CI Complete"))
+    complete_request=str(uuid.uuid4())
+    complete_payload={"company":complete_company,"reference":"CI Complete receipt"}
+    denied(lambda:founder("record_complete_bank_payment",complete_payload,complete_request,token=complete_token))
+    assert founder("record_complete_bank_payment",complete_payload,complete_request)=={"recorded":True}
+    assert founder("record_complete_bank_payment",complete_payload,complete_request)=={"recorded":True}
+    denied(lambda:founder("record_bank_payment",complete_payload,complete_request))
+    denied(lambda:founder("record_complete_bank_payment",complete_payload))
+    entitlement=rpc("erp_my_subscription",complete_token)
+    assert entitlement["state"]=="active" and entitlement["plan_code"]=="complete"
+    assert entitlement["company_id"]==complete_company and entitlement["amount_fils"]==44900
+    assert entitlement["live_billing_eligible"] is True
+    assert snapshot()["income_fils"]==124700
+    assert sql("select count(*) from erp_private.saas_complete_periods where request_id=:'r'::uuid and addon_fils=5000;",{"r":complete_request})=="1"
+    rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":complete_company,"p_action":"hold","p_revision":0,"p_reason":"customer_request","p_reference":"CI Complete hold"})
+    held=rpc("erp_my_subscription",complete_token)
+    assert held["state"]=="billing_review" and held["live_billing_eligible"] is False
+    rpc("erp_saas_operator_command",strong,{"p_request":str(uuid.uuid4()),"p_company":complete_company,"p_action":"release_hold","p_revision":1,"p_reason":"review_resolved","p_reference":"CI Complete restoration"})
+    assert rpc("erp_my_subscription",complete_token)["live_billing_eligible"] is True
+    print("M36_COMPLETE_PAYMENT_ENTITLEMENT_HOLD_AND_REPLAY_PASS")
+
+if os.environ.get("M37_STRIPE_COMPLETE_TEST")=="1":
+    stripe_owner=owner()
+    stripe_token=login(stripe_owner)
+    stripe_company=int(provision(str(uuid.uuid4()),stripe_owner,legal="CI Stripe Complete",short="CI Stripe"))
+    sql("insert into erp_private.stripe_test_bindings(company_id,customer_id,subscription_id,price_id,amount_fils) values(:'c'::int,'cus_completefixture','sub_completefixture','price_completefixture',44900);",{"c":stripe_company})
+    command="""select erp_private.apply_stripe_test_invoice('evt_completefixture','in_completefixture',
+    'cus_completefixture','sub_completefixture','price_completefixture','ch_completefixture',:'amount'::bigint,'aed',
+    :'today'::date,(:'today'::date+interval '1 month')::date,false);"""
+    sql(command,{"amount":39900,"today":str(today)},expected=False)
+    assert sql(command,{"amount":44900,"today":str(today)})=="posted"
+    assert sql(command,{"amount":44900,"today":str(today)})=="duplicate"
+    assert rpc("erp_my_subscription",stripe_token)["plan_code"]=="complete"
+    assert rpc("erp_my_subscription",stripe_token)["amount_fils"]==44900
+    assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'c'::int;",{"c":stripe_company})=="1"
+    print("M37_STRIPE_COMPLETE_LOCAL_LEDGER_EXACT_AMOUNT_AND_REPLAY_PASS")
+
+if os.environ.get("M38_FOUNDER_TOTALS_TEST")=="1":
+    totals=rpc("erp_saas_operations_overview",strong,{})
+    assert totals["summary"]["active_complete"]==2
+    assert totals["summary"]["active_standard"]==2
+    assert totals["active_plan_value_fils"]==2*39900+2*44900, totals
+    assert totals["recorded_paid_periods_fils"]==2*39900+2*44900, totals
+    assert snapshot()["income_fils"]==124700 # Stripe settlement is not yet recorded in cash entries.
+    print("M38_FOUNDER_PLAN_TOTALS_AND_CASH_SEPARATION_PASS")
+
+if sql("select to_regclass('erp_private.launch_pilot_gate') is not null;")=="t":
+    assert sql("select enabled::text||':'||launch_ends_before::text from erp_private.launch_pilot_gate;")=="false:2027-01-11"
+    sql("update erp_private.registration_gate set enabled=true;")
+    # Exercise both policy windows using disposable dates, independent of CI date.
+    for offset,days in [(5,5),(0,14)]:
+        sql("update erp_private.launch_pilot_gate set enabled=true,launch_ends_before=(statement_timestamp() at time zone 'Asia/Dubai')::date+:'offset'::int;",{"offset":offset})
+        applicant=owner()
+        token=login(applicant)
+        assert rpc("erp_request_registration",token,details)=={"state":"pending"}
+        req=rpc("erp_registration_queue",strong)[0]["request_id"]
+        command={"p_request":req,"p_decision":"approved","p_reference":"CI automatic trial"}
+        denied(lambda:rpc("erp_review_registration",token,command))
+        approved=rpc("erp_review_registration",strong,command)
+        assert rpc("erp_review_registration",strong,command)==approved
+        c=approved["company_id"]
+        ent=rpc("erp_my_subscription",token)
+        assert ent["state"]=="complimentary" and ent["live_billing_eligible"] is False,ent
+        assert sql("select count(*) from erp_private.founder_access_events where company_id=:'c'::int and ends_before-starts_on=:'days'::int;",{"c":c,"days":days})=="1"
+        assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'c'::int;",{"c":c})=="0"
+        assert sql("select count(*) from erp_private.founder_cash_entries where company_id=:'c'::int;",{"c":c})=="0"
+        assert sql("select erp_private.saas_entitlement(company_id,ends_before)->>'state' from erp_private.founder_access_events where company_id=:'c'::int;",{"c":c})=="unsubscribed"
+    sql("update erp_private.launch_pilot_gate set enabled=false,launch_ends_before=date '2027-01-11'; update erp_private.registration_gate set enabled=false;")
+    print("M44_LAUNCH_AND_14_DAY_TRIAL_NO_CHARGE_REPLAY_EXPIRY_PASS")
