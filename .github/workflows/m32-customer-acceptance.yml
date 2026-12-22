@@ -1,7 +1,7 @@
 name: M32 isolated signup and customer acceptance
 on:
   push:
-    branches: [main, feature/m32-isolated-customer-acceptance, feature/m35-launch-readiness]
+    branches: [main, feature/m32-isolated-customer-acceptance, feature/m35-launch-readiness, qa/m51-onboarding]
   pull_request:
     branches: [feature/controlled-automation-gates]
     paths:
