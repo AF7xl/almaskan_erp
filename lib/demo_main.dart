@@ -25,7 +25,8 @@ class ErpDemoApp extends StatelessWidget {
     if(localTrial&&!staging&&!launchApproved){
       destination=marketingDestination(audience:WebsiteAudience.local,trial:trial);
     } else if(staging&&!localTrial&&!launchApproved){
-      destination=marketingDestination(audience:WebsiteAudience.staging,trial:trial);
+      destination=marketingDestination(audience:WebsiteAudience.staging,trial:trial,
+        privateSignupApproved:const bool.fromEnvironment('INFIT_STAGING_SIGNUP_APPROVED'));
     } else if(launchApproved&&!localTrial&&!staging&&MarketingPolicies.ready){
       destination=marketingDestination(audience:WebsiteAudience.commercial,
         trial:trial,approvedOrigin:approvedOrigin);
