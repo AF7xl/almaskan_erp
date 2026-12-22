@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'maintenance_page.dart';
 import 'infit_brand.dart';
+import 'erp_theme.dart';
 
 typedef OperationsCommand = Future<void> Function(
   int company, String action, int revision, String reason, String reference);
@@ -157,18 +158,16 @@ class _OperationsPageState extends State<OperationsPage> {
   }
   Widget panel(Widget child,{EdgeInsetsGeometry padding=const EdgeInsets.all(20)}) => Container(
     decoration:BoxDecoration(color:Colors.white,border:Border.all(color:InfitBrand.line),
-      borderRadius:BorderRadius.circular(14)),padding:padding,child:child);
-  Widget heading(String title,String subtitle) => Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(title,style:Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w800)),
-    const SizedBox(height:4),Text(subtitle,style:const TextStyle(color:InfitBrand.muted)),
-  ]);
+      borderRadius:BorderRadius.circular(ErpStyle.radius),boxShadow:const [BoxShadow(color:Color(0x08102B36),blurRadius:14,offset:Offset(0,4))]),padding:padding,child:child);
+  Widget heading(String title,String subtitle) => ErpPageBanner(title:title,description:subtitle,
+    icon:section=='overview'?Icons.dashboard_outlined:section=='billing'?Icons.credit_card_outlined:Icons.business_outlined);
   Widget metric(String title,String value,IconData icon,Color color,{VoidCallback? onTap,String? note}) {
     final content=Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[Container(padding:const EdgeInsets.all(9),
         decoration:BoxDecoration(color:color.withAlpha(20),borderRadius:BorderRadius.circular(10)),
         child:Icon(icon,color:color,size:22)),const Spacer(),
         if(onTap!=null)const Icon(Icons.arrow_outward,size:17,color:InfitBrand.muted)]),
-      const SizedBox(height:15),Text(value,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w800,letterSpacing:-.7)),
+      const SizedBox(height:15),FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(value,style:TextStyle(fontSize:28,fontWeight:FontWeight.w800,letterSpacing:-.7,color:color))),
       const SizedBox(height:3),Text(title,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w600,color:InfitBrand.muted)),
       if(note!=null)...[const SizedBox(height:5),Text(note,style:const TextStyle(fontSize:11,color:InfitBrand.muted))],
     ]);
@@ -183,7 +182,7 @@ class _OperationsPageState extends State<OperationsPage> {
     ]);
   });
 
-  Widget navigation({bool drawer=false}) => Container(color:InfitBrand.forest,
+  Widget navigation({bool drawer=false}) => Container(decoration:const BoxDecoration(gradient:LinearGradient(colors:[ErpStyle.sidebar,ErpStyle.navy],begin:Alignment.topCenter,end:Alignment.bottomCenter)),
     width:drawer?290:248,child:SafeArea(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Padding(padding:EdgeInsets.fromLTRB(22,26,22,8),child:InfitWordmark(dark:true)),
       const Padding(padding:EdgeInsets.fromLTRB(24,0,22,24),
@@ -194,14 +193,14 @@ class _OperationsPageState extends State<OperationsPage> {
             Padding(padding:const EdgeInsets.only(bottom:5),child:ListTile(
               key:ValueKey('admin-nav-$id'),
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
-              selected:section==id,selectedTileColor:const Color(0xFF285346),
+              selected:section==id,selectedTileColor:ErpStyle.selected,
               textColor:const Color(0xFFD5E5DC),iconColor:const Color(0xFFD5E5DC),
               selectedColor:InfitBrand.lime,leading:Icon(_icons[id],size:21),
               title:Text(_titles[id]!,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w600)),
               onTap:busy?null:(){if(drawer)Navigator.pop(context);navigate(id);},
             )),
       ])),
-      const Divider(color:Color(0xFF3A594D),height:1),
+      const Divider(color:Color(0xFF41636B),height:1),
       Padding(padding:const EdgeInsets.all(14),child:ListTile(
         leading:const Icon(Icons.logout,color:Colors.white70),
         title:const Text('Sign out',style:TextStyle(color:Colors.white)),
@@ -305,9 +304,10 @@ class _OperationsPageState extends State<OperationsPage> {
       metric('Billing reviews','${count('billing_review')}',Icons.flag_outlined,const Color(0xFF996300),onTap:()=>navigate('subscriptions',status:'billing_review')),
     ]),const SizedBox(height:20),
     panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('Payment reconciliation',style:Theme.of(context).textTheme.titleLarge),
+      Row(children:[Container(width:42,height:42,decoration:BoxDecoration(color:ErpStyle.mint,borderRadius:BorderRadius.circular(12)),child:const Icon(Icons.fact_check_outlined,color:ErpStyle.brand)),const SizedBox(width:12),Expanded(child:Text('Payment reconciliation',style:Theme.of(context).textTheme.titleLarge))]),
       const SizedBox(height:8),
       const Text('These are recorded subscription amounts, not Stripe payouts, net revenue or bank balances. Payment recording and refunds require separately verified provider evidence; this screen does not collect or refund money.'),
+      const SizedBox(height:10),Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:ErpStyle.cool,borderRadius:BorderRadius.circular(12)),child:const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(Icons.lock_outline,color:ErpStyle.brand,size:20),SizedBox(width:10),Expanded(child:Text('Stripe payment verification is separate from this ledger. Only confirmed billing records should affect customer access.'))])),
       const SizedBox(height:12),
       OutlinedButton.icon(onPressed:busy?null:()=>navigate('subscriptions',status:'billing_review'),
         icon:const Icon(Icons.flag_outlined),label:const Text('Review billing exceptions')),
@@ -355,7 +355,7 @@ class _OperationsPageState extends State<OperationsPage> {
     return panel(SizedBox(width:c.maxWidth,child:DataTable(
       horizontalMargin:12,columnSpacing:14,showBottomBorder:false,
       dataRowMinHeight:64,dataRowMaxHeight:112,
-      headingRowColor:const WidgetStatePropertyAll(Color(0xFFF2F6F2)),
+      headingRowColor:const WidgetStatePropertyAll(ErpStyle.cool),
       columns:const [DataColumn(label:Text('Company')),DataColumn(label:Text('Status')),
         DataColumn(label:Text('Members'),numeric:true),DataColumn(label:Text('Access ends before')),
         DataColumn(label:Text('Actions'))],
@@ -416,6 +416,7 @@ class _OperationsPageState extends State<OperationsPage> {
   Widget build(BuildContext context) {
     final wide=MediaQuery.sizeOf(context).width>=1050;
     return Scaffold(
+      backgroundColor:ErpStyle.canvas,
       drawer:wide?null:Drawer(child:navigation(drawer:true)),
       body:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(wide)navigation(),
