@@ -2,13 +2,13 @@ name: M50 controlled QA repair
 on:
   push:
     branches: [qa/m50-controlled-repair]
-    paths: ['.github/workflows/m50-controlled-repair.yml', 'scripts/m50_repair.py', 'scripts/test_m50_repair.py', 'test_driver/m50_browser_driver.dart', 'integration_test/m50_credit_browser_test.dart', 'lib/maintenance_page.dart', 'test/maintenance_page_test.dart']
+    paths: ['.github/workflows/m50-controlled-repair.yml', 'scripts/m50_repair.py', 'scripts/test_m50_repair.py', 'test_driver/m50_browser_driver.dart', 'lib/maintenance_page.dart', 'test/maintenance_page_test.dart']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: m50-controlled-repair
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   triage:
     if: github.ref == 'refs/heads/qa/m50-controlled-repair' && github.repository == 'AF7xl/almaskan_erp'
@@ -197,8 +197,20 @@ jobs:
           p.write_text(s.replace("dev_dependencies:", "dev_dependencies:\n  integration_test:\n    sdk: flutter"))
           PY
           flutter pub get
-          flutter analyze integration_test/m50_credit_browser_test.dart test/einvoice_credit_workspace_test.dart
           flutter test test/einvoice_credit_workspace_test.dart
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path("test/einvoice_credit_workspace_test.dart").read_text()
+          assert src.count("void main(){")==1
+          assert src.count("bytes!.take(5)")==2
+          assert src.count("timeout:const Timeout(Duration(seconds:30))")==2
+          # Flutter's web compiler resolves relative paths under the target
+          # directory. Derive the entrypoint from the exact same test source.
+          src="import 'package:integration_test/integration_test.dart';\n"+src
+          src=src.replace("void main(){","void main(){\n  IntegrationTestWidgetsFlutterBinding.ensureInitialized();",1)
+          Path("integration_test/m50_generated_credit_browser_test.dart").write_text(src)
+          PY
+          flutter analyze integration_test/m50_generated_credit_browser_test.dart test/einvoice_credit_workspace_test.dart
           chromedriver --port=4444 > "$RUNNER_TEMP/m50-credit-driver.log" 2>&1 &
           driver=$!
           trap 'kill "$driver" 2>/dev/null || true' EXIT
@@ -207,7 +219,7 @@ jobs:
             sleep 1
           done
           curl --silent --fail http://localhost:4444/status >/dev/null
-          flutter drive --driver=test_driver/m49_browser_driver.dart --target=integration_test/m50_credit_browser_test.dart -d web-server --web-port=3001
+          flutter drive --driver=test_driver/m49_browser_driver.dart --target=integration_test/m50_generated_credit_browser_test.dart -d web-server --web-port=3001
       - name: PDF rendering and content regression
         run: |
           command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
