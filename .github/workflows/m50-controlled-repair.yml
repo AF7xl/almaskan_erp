@@ -2,7 +2,7 @@ name: M50 controlled QA repair
 on:
   push:
     branches: [qa/m50-controlled-repair]
-    paths: ['.github/workflows/m50-controlled-repair.yml']
+    paths: ['.github/workflows/m50-controlled-repair.yml', 'scripts/m50_repair.py', 'scripts/test_m50_repair.py', 'test_driver/m50_browser_driver.dart']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,7 +27,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify repair guards
-        run: python3 -B -m unittest discover -s scripts -p test_m50_repair.py
+        run: |
+          python3 -B -m unittest discover -s scripts -p test_m50_repair.py
+          python3 -B -m unittest discover -s scripts -p test_m24_ci_triage.py
+          python3 -B -m unittest discover -s scripts -p test_m50_qa_seer_bridge.py
       - name: Read trusted failed QA run and open sanitized incident
         id: route
         env:
