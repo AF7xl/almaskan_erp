@@ -3,9 +3,17 @@ import json
 import re
 import sys
 
-WORKFLOWS={"ERP validation":"application","ERP local database validation":"database"}
-JOBS={"validate":"application","windows-release":"windows","integration":"database"}
+WORKFLOWS={"ERP validation":"application","ERP local database validation":"database","M49 browser customer acceptance":"qa_browser","M50 controlled QA repair":"qa_repair"}
+JOBS={"validate":"application","windows-release":"windows","integration":"database","chrome-customer-journey":"qa_customer_journey","chrome-component-regression":"qa_components","triage":"qa_triage","publish-candidate":"qa_candidate","report":"qa_report"}
 STEPS={
+ "Chrome UI through registration, estimation, quote, invoice, payment and reports":"qa_browser_journey",
+ "Chrome component interaction regression (provider fixtures, no real sends)":"qa_browser_components",
+ "PDF rendering and content regression":"qa_pdf_render",
+ "Validate browser test code":"qa_analysis",
+ "Founder QA status parser and UI regression":"qa_founder_status",
+ "Apply approved narrow recipe":"qa_recipe",
+ "Read trusted failed QA run and open sanitized incident":"qa_intake",
+ "Publish only the verified QA test repair, never main":"qa_draft_candidate",
  "Analyze":"flutter_analysis","Test":"flutter_tests","Build web":"web_build",
  "Build Windows release":"windows_build",
  "Compile separate operator web console":"operator_build",
