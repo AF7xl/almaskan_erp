@@ -11,10 +11,17 @@ void main() {
       {'number':6,'title':'[ERP CI] Run 456 attempt 1','state':'open','user':{'login':'external'}},
     ];
     expect(parseMaintenanceIssues(payload),[
-      (number:3,title:'[ERP CI] Run 123 attempt 1',state:'open'),
-      (number:4,title:'[ERP CI] Run 123 attempt 2',state:'not_planned'),
+      (number:3,title:'[ERP CI] Run 123 attempt 1',state:'open',qa:null),
+      (number:4,title:'[ERP CI] Run 123 attempt 2',state:'not_planned',qa:null),
     ]);
     expect(parseMaintenanceIssues(payload).toString(),isNot(contains('PRIVATE TEST STRING')));
+  });
+  test('QA counts distinguish successful retests from unresolved cases',(){
+    const cases='["draft-pdf-timeout", "verified-pdf-timeout", "statement-selector"]';
+    expect(parseQaCounts('QA only: known failure signatures: $cases. Candidate verification is pending.'),(detected:3,verified:0,waiting:3,review:0));
+    expect(parseQaCounts('QA only. Detected signatures: $cases. Browser journey verification: success. Component and PDF verification: failure. Draft QA candidate publication: skipped.'),(detected:3,verified:1,waiting:0,review:2));
+    expect(parseQaCounts('QA only. Detected signatures: ["other"].'),isNull);
+    expect(parseQaCounts('private customer data'),isNull);
   });
   testWidgets('Unavailable feed does not display false healthy state',(tester)async{
     await tester.pumpWidget(MaterialApp(home:MaintenancePage(load:()async=>throw StateError('offline'))));
