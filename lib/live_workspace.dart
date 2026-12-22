@@ -178,7 +178,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           child:Padding(padding:EdgeInsets.symmetric(horizontal:compact?0:12,vertical:14),child:Row(
             mainAxisAlignment:compact?MainAxisAlignment.center:MainAxisAlignment.start,
             children:[
-              Icon(icon,size:21,color:active?Colors.white:const Color(0xFFD1E2D7)),
+              Icon(icon,size:21,color:active?InfitBrand.lime:const Color(0xFFD1E2D7)),
               if(!compact)...[const SizedBox(width:12),Expanded(child:Text(title,style:TextStyle(color:active?Colors.white:const Color(0xFFE4EEE8),fontWeight:active?FontWeight.w700:FontWeight.w400,fontSize:14)))],
             ],
           )),
@@ -187,7 +187,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     ));
   }
   Widget navigation(BuildContext context,{bool close=false,bool compact=false}){
-    return ColoredBox(color:ErpStyle.sidebar,child:SafeArea(child:LayoutBuilder(builder:(context,c){
+    return Container(decoration:const BoxDecoration(gradient:LinearGradient(colors:[ErpStyle.sidebar,ErpStyle.navy],begin:Alignment.topCenter,end:Alignment.bottomCenter)),child:SafeArea(child:LayoutBuilder(builder:(context,c){
       return SingleChildScrollView(child:ConstrainedBox(
         constraints:BoxConstraints(minHeight:c.maxHeight),
         child:IntrinsicHeight(child:Padding(padding:const EdgeInsets.fromLTRB(12,20,12,12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -202,10 +202,10 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           }),
           const Spacer(),
           const SizedBox(height:24),
-          const Divider(color:Color(0xFF416554)),
+          const Divider(color:Color(0xFF41636B)),
           const SizedBox(height:10),
           if(!compact)Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:8),child:Row(children:[
-            const CircleAvatar(radius:18,backgroundColor:Color(0xFF285346),foregroundColor:Colors.white,child:Icon(Icons.person_outline,size:20)),
+            const CircleAvatar(radius:18,backgroundColor:ErpStyle.selected,foregroundColor:Colors.white,child:Icon(Icons.person_outline,size:20)),
             const SizedBox(width:10),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(widget.displayName,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700)),
@@ -236,9 +236,9 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
   }
   Widget companySwitcher()=>ConstrainedBox(key:_companyTourKey,constraints:const BoxConstraints(maxWidth:288),child:Container(
     padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
-    decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(10)),
+    decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(14)),
     child:Row(children:[
-      const Icon(Icons.business_outlined,color:ErpStyle.brand,size:20),
+      Container(width:34,height:34,decoration:BoxDecoration(color:ErpStyle.mint,borderRadius:BorderRadius.circular(10)),child:const Icon(Icons.business_outlined,color:ErpStyle.brand,size:20)),
       const SizedBox(width:10),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
         const Text('ACTIVE COMPANY',style:TextStyle(fontSize:9,fontWeight:FontWeight.w700,letterSpacing:0.8,color:ErpStyle.muted)),
@@ -314,11 +314,9 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
             key:ValueKey('workspace-scroll-$companyId-${selected.name}'),
             padding:EdgeInsets.fromLTRB(wide?ErpStyle.s32:ErpStyle.s16,ErpStyle.s24,wide?ErpStyle.s32:ErpStyle.s16,ErpStyle.s32),
             child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:ErpStyle.pageWidth),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              Text(selected.label,style:Theme.of(context).textTheme.headlineLarge),
-              const SizedBox(height:6),
-              Text(description,style:Theme.of(context).textTheme.bodyMedium?.copyWith(color:ErpStyle.muted)),
-              const SizedBox(height:6),
-              Text(company['legal_name'] as String,key:const ValueKey('active-company-name'),style:Theme.of(context).textTheme.bodySmall),
+              ErpPageBanner(title:selected.label,description:description,icon:selected.icon,
+                detail:Text(company['legal_name'] as String,key:const ValueKey('active-company-name'),
+                  style:const TextStyle(color:InfitBrand.lime,fontSize:12,fontWeight:FontWeight.w600))),
               const SizedBox(height:ErpStyle.s24),
               moduleContent(),
             ]))),
