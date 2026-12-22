@@ -3,12 +3,31 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import 'infit_brand.dart';
-import 'erp_theme.dart';
 
 const _repository = 'AF7xl/almaskan_erp';
 final _reportTitle = RegExp(r'^\[ERP CI\] Run [0-9]+ attempt [0-9]+$');
 
-typedef CiReport = ({int number, String title, String state});
+typedef QaCounts = ({int detected, int verified, int waiting, int review});
+typedef CiReport = ({int number, String title, String state, QaCounts? qa});
+
+// Only accept the narrow, fixed bot report protocol; never expose its raw body.
+QaCounts? parseQaCounts(Object? body) {
+  if (body is! String || body.length > 4096) return null;
+  final match = RegExp(r'^QA only(?:: known failure signatures:|\. Detected signatures:) (\[[^\n]{0,100}\])\.').firstMatch(body);
+  if (match == null) return null;
+  try {
+    final values = jsonDecode(match.group(1)!);
+    const known = {'draft-pdf-timeout','verified-pdf-timeout','statement-selector'};
+    if (values is! List || values.any((v)=>v is! String || !known.contains(v)) || values.toSet().length != values.length) return null;
+    if (body.startsWith('QA only:')) {
+      return (detected:values.length,verified:0,waiting:values.length,review:0);
+    }
+    final status = RegExp(r'Browser journey verification: (success|failure|cancelled|skipped)\. Component and PDF verification: (success|failure|cancelled|skipped)\. Draft QA candidate publication: (success|failure|cancelled|skipped)\.').firstMatch(body);
+    if (status == null) return null;
+    final verified = values.where((v)=>v=='statement-selector' ? status.group(1)=='success' : status.group(2)=='success').length;
+    return (detected:values.length,verified:verified,waiting:0,review:values.length-verified);
+  } on FormatException { return null; }
+}
 typedef RuntimeLoader = Future<Map<String, dynamic>> Function(String environment);
 
 /// Keep fixed-format bot reports only, including closed reports.
@@ -20,13 +39,13 @@ List<CiReport> parseMaintenanceIssues(Object? payload) {
     final title = item['title'], number = item['number'], user = item['user'];
     if (title is! String || !_reportTitle.hasMatch(title) ||
         number is! int || number <= 0 || user is! Map ||
-        user['login'] != 'github-actions[bot]') { continue; }
+        user['login'] != 'github-actions[bot]') continue;
     final state = switch (item['state']) {
       'open' => 'open',
       'closed' => item['state_reason'] == 'not_planned' ? 'not_planned' : 'closed',
       _ => 'unknown',
     };
-    result.add((number: number, title: title, state: state));
+    result.add((number: number, title: title, state: state, qa: parseQaCounts(item['body'])));
   }
   return result;
 }
@@ -85,10 +104,8 @@ class _MaintenancePageState extends State<MaintenancePage> {
     try {
       if (!await launchUrl(uri, mode:LaunchMode.externalApplication)) throw StateError('Unavailable');
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content:Text('Unable to open the report. Check your browser.')));
-      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content:Text('Unable to open the report. Check your browser.')));
     }
   }
 
@@ -101,7 +118,7 @@ class _MaintenancePageState extends State<MaintenancePage> {
   Widget panel(Widget child) => Container(
     padding:const EdgeInsets.all(16),
     decoration:BoxDecoration(color:Colors.white,border:Border.all(color:InfitBrand.line),
-      borderRadius:BorderRadius.circular(ErpStyle.radius),boxShadow:const [BoxShadow(color:Color(0x08102B36),blurRadius:14,offset:Offset(0,4))]),child:child);
+      borderRadius:BorderRadius.circular(14)),child:child);
 
   Widget metric(String name, String value, String note, Color color, {VoidCallback? onTap}) =>
     InkWell(onTap:onTap,borderRadius:BorderRadius.circular(14),child:panel(
@@ -151,12 +168,12 @@ class _MaintenancePageState extends State<MaintenancePage> {
     _ => orange,
   };
   String nextAction(String state) => switch(state) {
-    'resolved' || 'reported' => 'Check that the tested fix is available to customers.',
-    'proposed' => 'A possible solution is ready. Let the technical team review and test it.',
-    'blocked' => 'Ask the technical team to investigate. Do not retry blindly.',
-    'investigated' => 'The cause is known. A solution still needs to be prepared.',
+    'resolved' || 'reported' => 'Confirm the fix passed tests and is deployed.',
+    'proposed' => 'Review the proposed repair and test results.',
+    'blocked' => 'A repair blocker was reported. Developer attention required.',
+    'investigated' => 'Review the cause and proposed next steps.',
     'archived' => 'Review why the issue was deferred.',
-    _ => 'The technical team needs to find the cause.',
+    _ => 'Review the issue and determine the cause.',
   };
   String operationLabel(Object? operation) {
     if (operation is! String || operation.isEmpty) return 'Application error';
@@ -175,10 +192,10 @@ class _MaintenancePageState extends State<MaintenancePage> {
     child:Text(label,style:TextStyle(color:color,fontSize:12,fontWeight:FontWeight.w600)));
 
   Widget runtimeDashboard(Map<String,dynamic> data) {
-    if (data['state'] != 'available') { return panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    if (data['state'] != 'available') return panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       badge('Not connected',orange),const SizedBox(height:8),
       const Text('Customer error statistics are not connected yet. Open Sentry to see actual reports. No counts are estimated.'),
-    ])); }
+    ]));
     if (data['environment'] != environment || data['issues'] is! List) {
       return panel(const Text('Customer error statistics are unavailable. Refresh to try again.'));
     }
@@ -186,32 +203,22 @@ class _MaintenancePageState extends State<MaintenancePage> {
     int count(String s) => reports.where((r)=>runtimeState(r)==s).length;
     final occurrencesKnown = reports.every((r)=>r['occurrences'] is int);
     final occurrences = reports.fold<int>(0,(sum,r)=>sum+(r['occurrences'] is int ? r['occurrences'] as int : 0));
-    final verification = data['verification'];
-    final verified = verification is Map && verification['state']=='available' && verification['ids'] is List
-        ? (verification['ids'] as List).whereType<String>().toSet() : null;
     final open = reports.where((r)=>r['state']=='open').length;
     final shown = reports.where((r)=>status=='all'||runtimeState(r)==status).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('Last refreshed: ${date(data['fetched_at'])} · Last 14 days · up to 100 reported problems',
+      Text('Last refreshed: ${date(data['fetched_at'])} · Last 14 days, latest 100 matching issue groups',
         style:const TextStyle(color:InfitBrand.muted,fontSize:12)),
-      const SizedBox(height:12),
-      panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(count('blocked')>0?'Developer attention needed':open>0?'Repairs still pending':'No open problems reported',style:Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height:6),
-        Text(count('blocked')>0?'${count('blocked')} reported repair blockers. Ask the technical team to review these first.':open>0?'$open open problems. Review the progress below.':'No open problems in this monitoring snapshot; this does not guarantee the software is bug-free.'),
-      ])),
       const SizedBox(height:12),
       tiles([
         metric('Issues detected','${reports.length}','Distinct reported problems',blue,onTap:()=>setState(()=>status='all')),
-        metric('Error occurrences',occurrencesKnown?'$occurrences':'—','Times these problems were reported',blue),
-        metric('Marked resolved','${count('resolved')}','Marked resolved by monitoring; not yet proof of deployment',green,onTap:()=>setState(()=>status='resolved')),
+        metric('Error occurrences',occurrencesKnown?'$occurrences':'—','Provider counts for displayed issues',blue),
+        metric('Marked resolved','${count('resolved')}','Deployment verification separate',green,onTap:()=>setState(()=>status='resolved')),
         metric('Still open','$open','Includes proposed fixes and blocked repairs',orange),
-        metric('Fix proposed','${count('proposed')}','A possible solution is ready for review',blue,onTap:()=>setState(()=>status='proposed')),
-        metric('Repair blocked','${count('blocked')}','A developer needs to help',red,onTap:()=>setState(()=>status='blocked')),
+        metric('Fix proposed','${count('proposed')}','Open repair pull request',blue,onTap:()=>setState(()=>status='proposed')),
+        metric('Repair blocked','${count('blocked')}','Reported blocker; needs developer',red,onTap:()=>setState(()=>status='blocked')),
         metric('Cause identified','${count('investigated')}','Investigation progress',blue,onTap:()=>setState(()=>status='investigated')),
         metric('Archived / deferred','${count('archived')}','Not proof of a fix',orange,onTap:()=>setState(()=>status='archived')),
-        metric('Verified deployed fixes',verified==null?'—':'${reports.where((r)=>verified.contains(r['id'])).length}',
-          verified==null?'Not measured yet':'Owner-linked resolved issues with exact release and successful CI evidence',verified==null?InfitBrand.muted:green),
+        metric('Verified deployed fixes','—','No deployment evidence connected',InfitBrand.muted),
       ]),
       const SizedBox(height:10),
       const Text('A reported blocker is not proof a bug is impossible to fix. Counts reflect Sentry’s returned reports, not all possible errors. Occurrence counts may include earlier events.'),
@@ -227,7 +234,6 @@ class _MaintenancePageState extends State<MaintenancePage> {
         Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Wrap(spacing:8,runSpacing:5,crossAxisAlignment:WrapCrossAlignment.center,children:[
             badge(stateLabel(runtimeState(r)),stateColor(runtimeState(r))),
-            if(verified?.contains(r['id'])==true)badge('Deployment verified',green),
             Text('Priority: ${r['priority']??'unknown'}'),
           ]),
           const SizedBox(height:8),
@@ -244,6 +250,8 @@ class _MaintenancePageState extends State<MaintenancePage> {
   Widget ciDashboard(List<CiReport> reports) {
     int count(String s)=>reports.where((r)=>r.state==s).length;
     final shown=reports.where((r)=>ciStatus=='all'||r.state==ciStatus);
+    final qa=reports.map((r)=>r.qa).whereType<QaCounts>().toList();
+    int total(int Function(QaCounts) pick)=>qa.fold(0,(sum,value)=>sum+pick(value));
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Text('Recognized reports within the latest 100 public GitHub issues (open and closed). A report may cover multiple test failures.'),
       const SizedBox(height:12),
@@ -253,6 +261,17 @@ class _MaintenancePageState extends State<MaintenancePage> {
         metric('Closed reports','${count('closed')+count('not_planned')}','Closure does not confirm a repair',green),
         metric('Closed without repair','${count('not_planned')}','Marked not planned',red,onTap:()=>setState(()=>ciStatus='not_planned')),
       ]),
+      if (qa.isNotEmpty) ...[
+        const SizedBox(height:16),
+        const Text('Automated QA repair results'),
+        const Text('Counts are reported test cases, not unique production bugs. A successful retest is not a deployed fix.'),
+        tiles([
+          metric('Detected test failures','${total((q)=>q.detected)}','Known failure signatures',blue),
+          metric('Retest verified','${total((q)=>q.verified)}','Passed correction checks',green),
+          metric('Waiting for retest','${total((q)=>q.waiting)}','Verification in progress',orange),
+          metric('Needs investigation','${total((q)=>q.review)}','Not verified as repaired',red),
+        ]),
+      ],
       const SizedBox(height:12),
       Wrap(spacing:8,runSpacing:8,children:[
         for(final s in ['all','open','closed','not_planned','unknown'])
@@ -269,13 +288,15 @@ class _MaintenancePageState extends State<MaintenancePage> {
 
   @override
   Widget build(BuildContext context)=>Scaffold(
-    backgroundColor:ErpStyle.canvas,
+    backgroundColor:const Color(0xfff4f7f4),
     appBar:AppBar(title:const Text('Bugs & errors'),actions:[
       IconButton(tooltip:'Refresh reports',onPressed:refresh,icon:const Icon(Icons.refresh)),
     ]),
     body:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1120),
       child:ListView(padding:const EdgeInsets.all(20),children:[
-        const ErpPageBanner(title:'Software health',description:'See detected problems, repair progress and what still needs attention.',icon:Icons.monitor_heart_outlined),
+        Text('Software health',style:Theme.of(context).textTheme.headlineMedium),
+        const SizedBox(height:6),
+        const Text('See detected problems, repair progress and what still needs attention.'),
         const SizedBox(height:24),
         Text('Customer and application errors',style:Theme.of(context).textTheme.titleLarge),
         const SizedBox(height:8),
