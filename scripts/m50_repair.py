@@ -56,6 +56,13 @@ def repair(root, cases, target):
         if s.count('bytes.take(5)') != 2:
             raise ValueError('Unexpected assertion structure')
         s = s.replace("expect(String.fromCharCodes(bytes.take(5))", "expect(bytes,isNotNull);\n    expect(String.fromCharCodes(bytes!.take(5))")
+        # Widget tests otherwise have a different default timeout. Preserve
+        # the original 30-second regression threshold.
+        close = "expect(String.fromCharCodes(bytes!.take(5)),'%PDF-');\n  });"
+        if s.count(close) != 2:
+            raise ValueError('Unexpected PDF test endings')
+        s = s.replace(close, "expect(String.fromCharCodes(bytes!.take(5)),'%PDF-');\n  },timeout:const Timeout(Duration(seconds:30)));")
+
     else:
         s = replace_once(s, "await tap(t,find.text('Generate statement'));",
                          "await tap(t,find.widgetWithText(FilledButton,'Generate statement'));")
