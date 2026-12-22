@@ -14,6 +14,9 @@ void main(){
     expect(find.textContaining('From projects'),findsWidgets);
     expect(find.text('Try interactive demo'),findsNothing);
     expect(find.text('Open the demo'),findsNothing);
+    expect(find.text('View every feature in detail'),findsNothing);
+    expect(find.text('Spend less time on paperwork'),findsOneWidget);
+    expect(find.text('Stay on top of cash flow'),findsOneWidget);
     await tester.tap(find.text('Features'));
     await tester.pumpAndSettle();
     final billing=find.byKey(const ValueKey('module-2'));
