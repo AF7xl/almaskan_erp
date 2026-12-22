@@ -57,7 +57,8 @@ class EditorPanel extends StatelessWidget{
   @override
   Widget build(BuildContext context)=>Container(
     padding:EdgeInsets.all(MediaQuery.sizeOf(context).width<400?16:20),
-    decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(ErpStyle.radius)),
+    decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(ErpStyle.radius),
+      boxShadow:const [BoxShadow(color:Color(0x08102B36),blurRadius:14,offset:Offset(0,4))]),
     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(title,style:Theme.of(context).textTheme.titleLarge),
       if(description.isNotEmpty)...[const SizedBox(height:6),Text(description,style:Theme.of(context).textTheme.bodySmall)],
