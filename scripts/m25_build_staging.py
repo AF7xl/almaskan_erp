@@ -43,6 +43,9 @@ def staging_defines(env, commit, *, operator=False):
             or staging == production or production in RESERVED_REFS
             or (staging in RESERVED_REFS and not reused)):
         raise ValueError("Staging and planned production must be distinct commercial project references")
+    signup = env.get("INFIT_STAGING_SIGNUP_APPROVED", "")
+    if signup not in {"", "true"} or (signup == "true" and not reused):
+        raise ValueError("Private signup requires the explicitly approved existing staging project")
     if not re.fullmatch(KEY, key):
         raise ValueError("A staging publishable key is required; secret and service-role keys are refused")
     if dsn and not re.fullmatch(DSN, dsn):
@@ -53,7 +56,8 @@ def staging_defines(env, commit, *, operator=False):
         "ERP_BACKEND_PUBLIC_KEY": key,
         "ERP_PROJECT_REF": staging,
         "ERP_OTHER_HOSTED_REF": production,
-        "ERP_COMMERCIAL_REGISTRATION": "false" if reused else "true",
+        "ERP_COMMERCIAL_REGISTRATION": "false" if reused and signup != "true" else "true",
+        "ERP_STAGING_SIGNUP_APPROVED": "true" if signup == "true" else "false",
         "ERP_EXISTING_STAGING_APPROVED": "true" if reused else "false",
         "ERP_OPERATOR_CONSOLE": "true" if operator else "false",
         "ERP_FOUNDER_PREVIEW": "true" if operator else "false",
