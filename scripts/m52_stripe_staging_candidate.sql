@@ -33,20 +33,20 @@ declare a erp_private.stage_checkout%rowtype; c integer; u uuid; plan text;
 begin
  if p_action='prepare' then
    u:=(p_data->>'user')::uuid; plan:=p_data->>'plan';
-   if plan not in ('standard','complete') or coalesce(p_data->>'price','') !~ '^price_[A-Za-z0-9]+$' then raise exception 'Invalid plan';end if;
+   if plan is null or plan not in ('standard','complete') or coalesce(p_data->>'price','') !~ '^price_[A-Za-z0-9]+$' then raise exception 'Invalid plan';end if;
    select t.company_id into strict c from erp_private.tenant_onboarding_requests t
    join erp_private.registration_requests r on r.company_id=t.company_id and r.applicant=t.owner_id and r.state='approved'
-   join auth.users au on au.id=t.owner_id and au.email_confirmed_at is not null and au.deleted_at is null and coalesce(au.is_anonymous,false)=false
+   join auth.users au on au.id=t.owner_id and au.email_confirmed_at is not null and au.deleted_at is null and coalesce(au.is_anonymous,false)=false and (au.banned_until is null or au.banned_until<=now())
    join public.erp_members m on m.user_id=t.owner_id and m.active and m.role='admin'
    join public.erp_company_access ca on ca.user_id=t.owner_id and ca.company_id=t.company_id
    where t.owner_id=u;
    perform 1 from erp_private.tenant_onboarding_requests where company_id=c for update;
+   if coalesce(erp_private.saas_entitlement(c,(now() at time zone 'Asia/Dubai')::date)->>'state','unknown') not in ('trial','complimentary','expired','unsubscribed') then raise exception 'Not eligible';end if;
    select * into a from erp_private.stage_checkout where company_id=c for update;
    if found then
      if a.plan is distinct from plan or a.price_id is distinct from p_data->>'price' or a.subscription_id is not null or a.created_at<now()-interval '23 hours' then raise exception 'Existing attempt requires review';end if;
      return to_jsonb(a);
    end if;
-   if (erp_private.saas_entitlement(c,(now() at time zone 'Asia/Dubai')::date)->>'state') not in ('trial','complimentary','expired','unsubscribed') then raise exception 'Not eligible';end if;
    insert into erp_private.stage_checkout(company_id,owner_id,plan,price_id,amount_fils)
    values(c,u,plan,p_data->>'price',case when plan='standard' then 39900 else 44900 end) returning * into a;
    return to_jsonb(a);
@@ -61,8 +61,9 @@ begin
    return to_jsonb(a);
  elsif p_action in ('payment','hold') then
    if coalesce(p_data->>'event','') !~ '^evt_[A-Za-z0-9]+$' or coalesce(p_data->>'object','')='' then raise exception 'Invalid event';end if;
-   select * into strict a from erp_private.stage_checkout where attempt=(p_data->>'attempt')::uuid for update;
-   perform 1 from erp_private.tenant_onboarding_requests where company_id=a.company_id for update;
+   select company_id into strict c from erp_private.stage_checkout where attempt=(p_data->>'attempt')::uuid;
+   perform 1 from erp_private.tenant_onboarding_requests where company_id=c for update;
+   select * into strict a from erp_private.stage_checkout where company_id=c for update;
    select * into prior from erp_private.stage_stripe_events where event_id=p_data->>'event';
    if found then
      if (prior.company_id,prior.object_id,prior.kind) is distinct from (a.company_id,p_data->>'object',p_action) then raise exception 'Conflicting event';end if;
@@ -105,4 +106,29 @@ create function public.erp_stage_stripe_command(p_action text,p_data jsonb) retu
 return erp_private.stage_stripe_command(p_action,p_data);
 revoke all on function public.erp_stage_stripe_command(text,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.erp_stage_stripe_command(text,jsonb) to service_role;
+-- A sandbox receipt may activate ERP Complete but never authorizes real e-invoice sending.
+create or replace function erp_private.saas_entitlement(p_company integer,p_date date)
+returns jsonb language plpgsql stable security invoker set search_path=pg_catalog as $
+declare base jsonb; grant_row erp_private.founder_access_events%rowtype;
+begin
+ base:=erp_private.saas_entitlement_without_hold(p_company,p_date);
+ if base is null then return null;end if;
+ base:=base||jsonb_build_object('company_id',p_company,'plan_code','standard','live_billing_eligible',false);
+ if coalesce((select held from erp_private.saas_billing_hold_events where company_id=p_company order by revision desc limit 1),false) then
+  return base||jsonb_build_object('state','billing_review','access_ends_before',null);
+ end if;
+ if base->>'state'='active' then
+   if exists(select 1 from erp_private.saas_subscription_periods p
+       join erp_private.saas_complete_periods a on a.request_id=p.request_id
+       where p.company_id=p_company and p.starts_on<=p_date and p.ends_before>p_date) then
+     return base||jsonb_build_object('plan_code','complete','amount_fils',44900,'live_billing_eligible',not exists(select 1 from erp_private.stage_stripe_receipts r where r.company_id=p_company and r.starts_on<=p_date and r.ends_before>p_date));
+   end if;
+   return base;
+ end if;
+ select * into grant_row from erp_private.founder_access_events where company_id=p_company and starts_on<=p_date order by revision desc limit 1;
+ if found and grant_row.granted and (grant_row.ends_before is null or p_date<grant_row.ends_before) then
+   return base||jsonb_build_object('state','complimentary','access_ends_before',grant_row.ends_before);
+ end if;
+ return base;
+end $;
 commit;
