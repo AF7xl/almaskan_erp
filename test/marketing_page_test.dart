@@ -36,7 +36,7 @@ void main(){
     expect(find.textContaining('not an accredited service provider'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
-  testWidgets('Narrow website only offers Standard free trial and safe login gating',(tester)async{
+  testWidgets('Narrow website opens plan selection but closed registration stays gated',(tester)async{
     tester.view.physicalSize=const Size(390,844);
     tester.view.devicePixelRatio=1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -50,6 +50,14 @@ void main(){
     final trial=find.text('Start free trial').at(2);
     await tester.ensureVisible(trial);
     await tester.tap(trial);
+    await tester.pumpAndSettle();
+    expect(find.text('Find the right plan for your business'),findsOneWidget);
+    expect(find.text('Standard'),findsOneWidget);
+    expect(find.text('Complete'),findsOneWidget);
+    expect(find.byType(TextField),findsNothing);
+    final continueTrial=find.widgetWithText(FilledButton,'Start free trial');
+    await tester.ensureVisible(continueTrial);
+    await tester.tap(continueTrial);
     await tester.pumpAndSettle();
     expect(find.text('Start your free trial'),findsOneWidget);
     expect(find.textContaining('No personal details or payments are collected'),findsOneWidget);
