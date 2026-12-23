@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'proposed_pricing.dart';
 import 'erp_theme.dart';
+import 'customer_journey.dart';
+import 'infit_brand.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Access decisions come only from server-side entitlement.
 class SubscriptionPage extends StatelessWidget {
   const SubscriptionPage({super.key, required this.status, required this.onRefresh,
-    this.onSignOut});
+    this.onSignOut,this.welcome=false,this.onContinue,this.preferredPlan,this.paymentResult});
+  final bool welcome;
+  final String? preferredPlan,paymentResult;
+  final VoidCallback? onContinue;
   final Map<String, dynamic> status;
   final Future<void> Function() onRefresh;
   final Future<void> Function()? onSignOut;
@@ -17,7 +22,7 @@ class SubscriptionPage extends StatelessWidget {
     final state = status['state'];
     const sandboxCheckout=bool.fromEnvironment('ERP_STAGING_SIGNUP_APPROVED') &&
       String.fromEnvironment('ERP_ENV')=='staging' && !bool.fromEnvironment('ERP_OPERATOR_CONSOLE');
-    final canCheckout=sandboxCheckout && {'trial','complimentary','expired','unsubscribed'}.contains(state);
+    final canCheckout=sandboxCheckout && paymentResult!='return' && {'trial','complimentary','expired','unsubscribed'}.contains(state);
     final complete = state=='active' && status['plan_code']=='complete' && status['amount_fils']==44900;
     final title = switch (state) {
       'trial' => 'Trial active',
@@ -35,7 +40,7 @@ class SubscriptionPage extends StatelessWidget {
     final label = lastDay == null ? null :
       '${lastDay.day.toString().padLeft(2, '0')}/${lastDay.month.toString().padLeft(2, '0')}/${lastDay.year}';
     final free=state=='trial'||state=='complimentary';
-    final price=free?'No subscription charge':complete?'AED 449 / month':'${ProposedPricing.standardLabel} / month';
+    final price=free?'No subscription charge':complete?'AED 449 / month':state=='active'&&status['plan_code']!='standard'?'See billing records':'${ProposedPricing.standardLabel} / month';
     final guidance=switch (state) {
       'active' => 'Your workspace is available.',
       'complimentary' => 'Your company has complimentary access. Contact support if you need help.',
@@ -48,11 +53,21 @@ class SubscriptionPage extends StatelessWidget {
       state=='billing_review'||state=='grace'?Icons.info_outline:Icons.lock_outline;
     return Scaffold(
       backgroundColor:ErpStyle.canvas,
-      appBar:AppBar(title:const Text('Subscription')),
+      appBar:AppBar(title:const Text('Plans & subscription')),
       body:Center(child:SingleChildScrollView(
         padding:const EdgeInsets.all(20),
-        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),
+        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:920),
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            if(welcome)...[
+              const InfitWordmark(size:28),const SizedBox(height:18),
+              Text('Your company is ready',style:Theme.of(context).textTheme.headlineMedium),
+              const Text('Review your access and choose how to get started.'),const SizedBox(height:16),
+            ],
+            if(paymentResult=='return')Card(child:Padding(padding:const EdgeInsets.all(18),child:Row(children:[
+              Icon(state=='active'?Icons.check_circle_outline:Icons.hourglass_top,color:ErpStyle.brand),const SizedBox(width:12),
+              Expanded(child:Text(state=='active'?'Subscription active — your access is confirmed.':'Checkout returned. We have not confirmed payment yet. Check subscription or contact support before trying again.')),
+            ]))),
+            if(paymentResult=='cancel')const Card(child:Padding(padding:EdgeInsets.all(18),child:Text('Checkout was closed. Check your subscription before trying again.'))),
             ErpPageBanner(title:title,description:guidance,icon:statusIcon),
             const SizedBox(height:16),
             Card(child:Padding(padding:const EdgeInsets.all(22),
@@ -79,10 +94,14 @@ class SubscriptionPage extends StatelessWidget {
                     ])),
                 ],
                 const SizedBox(height:20),FilledButton.icon(onPressed:onRefresh,icon:const Icon(Icons.refresh),label:const Text('Check subscription')),
+                if(welcome&&onContinue!=null&&{'trial','active','grace','complimentary'}.contains(state))...[
+                  const SizedBox(height:10),FilledButton.icon(onPressed:onContinue,icon:const Icon(Icons.arrow_forward),label:Text(free?'Continue with free access':'Open my workspace')),
+                ],
+                if(state=='active')const Padding(padding:EdgeInsets.only(top:12),child:Text('Manage renewal or cancellation through support. The access date above reflects confirmed access.')),
                 if(onSignOut!=null)TextButton(onPressed:onSignOut,child:const Text('Sign out')),
               ]),
             )),
-            if(canCheckout)...[const SizedBox(height:12),const _SandboxCheckout()],
+            if(canCheckout)...[const SizedBox(height:12),_SandboxCheckout(preferredPlan:preferredPlan)],
             const SizedBox(height:12),
             const Card(child:Padding(padding:EdgeInsets.all(16),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Icon(Icons.lock_outline,color:ErpStyle.brand,size:22),SizedBox(width:12),
@@ -96,12 +115,14 @@ class SubscriptionPage extends StatelessWidget {
 }
 
 class _SandboxCheckout extends StatefulWidget {
-  const _SandboxCheckout();
+  const _SandboxCheckout({this.preferredPlan});
+  final String? preferredPlan;
   @override
   State<_SandboxCheckout> createState()=>_SandboxCheckoutState();
 }
 class _SandboxCheckoutState extends State<_SandboxCheckout>{
   String? busy,error;
+  late String selected=customerPlan(widget.preferredPlan)??'standard';
   Future<void> open(String plan) async{
     if(busy!=null)return;
     setState((){busy=plan;error=null;});
@@ -124,10 +145,23 @@ class _SandboxCheckoutState extends State<_SandboxCheckout>{
       const SizedBox(height:8),
       const Text('Sandbox only. Use a Stripe test card. No real money will be collected. Your free access is unchanged until payment is verified.'),
       const SizedBox(height:16),
-      for(final option in [('standard','Standard — AED 399 / month','Projects, quotations, invoices, expenses and reports.'),('complete','Complete — AED 449 / month','Standard plus live e-invoicing eligibility; provider activation is separate.')])...[
-        Text(option.$2,style:Theme.of(context).textTheme.titleMedium),
-        Text(option.$3),const SizedBox(height:8),
-        OutlinedButton(onPressed:busy==null?()=>open(option.$1):null,child:Text(busy==option.$1?'Opening secure checkout…':'Choose ${option.$1}')),
+      // The server resolves and verifies the actual Stripe price.
+      ...[
+        PlanOptions(selected:selected,onSelect:busy==null?(value)=>setState(()=>selected=value):null),
+        const SizedBox(height:20),
+        Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:ErpStyle.cool,borderRadius:BorderRadius.circular(14)),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Text('Order summary',style:Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height:12),
+            Text('${planName(selected)} · Monthly subscription'),
+            const Divider(height:24),
+            Text('${planPrice(selected)} / month',style:Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height:8),
+            const Text('Test recurring subscription. No real charge. Verify the amount in Stripe before confirming.'),
+            const SizedBox(height:16),
+            FilledButton.icon(onPressed:busy==null?()=>open(selected):null,icon:const Icon(Icons.lock_outline),
+              label:Text(busy!=null?'Opening secure checkout…':'Continue to secure checkout')),
+          ])),
         const SizedBox(height:12),
       ],
       if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),

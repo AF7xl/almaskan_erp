@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+import 'infit_brand.dart';
+import 'proposed_pricing.dart';
+
+String? customerPlan(Object? value) =>
+    value == 'standard' || value == 'complete' ? value as String : null;
+String planName(String plan) => plan == 'complete' ? 'Complete' : 'Standard';
+String planPrice(String plan) => plan == 'complete'
+    ? ProposedPricing.completeLabel : ProposedPricing.standardLabel;
+
+class JourneyLoading extends StatelessWidget {
+  const JourneyLoading({super.key, this.title = 'Preparing your workspace'});
+  final String title;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: InfitBrand.paper,
+    body: Center(child: Padding(padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 340),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const InfitWordmark(size: 32),
+          const SizedBox(height: 36),
+          Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 10),
+          const Text('One moment while we get everything ready.', textAlign: TextAlign.center),
+          const SizedBox(height: 24),
+          const LinearProgressIndicator(borderRadius: BorderRadius.all(Radius.circular(8))),
+        ])))));
+}
+
+class PlanOptions extends StatelessWidget {
+  const PlanOptions({super.key, required this.selected, required this.onSelect});
+  final String selected;
+  final ValueChanged<String>? onSelect;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+    final width = c.maxWidth >= 620 ? (c.maxWidth - 16) / 2 : c.maxWidth;
+    return Wrap(spacing: 16, runSpacing: 16, children: [
+      for (final plan in ['standard', 'complete'])
+        SizedBox(width: width, child: Semantics(selected: selected == plan, button: true,
+          child: Material(color: selected == plan ? const Color(0xFFEAF5E9) : Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: selected == plan ? InfitBrand.green : InfitBrand.line, width: 2)),
+            child: InkWell(borderRadius: BorderRadius.circular(18),
+              onTap: onSelect == null ? null : () => onSelect!(plan),
+              child: Padding(padding: const EdgeInsets.all(20), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text(planName(plan), style: Theme.of(context).textTheme.titleLarge)),
+                    Icon(selected == plan ? Icons.check_circle : Icons.radio_button_unchecked, color: InfitBrand.green),
+                  ]),
+                  const SizedBox(height: 16),
+                  Text(planPrice(plan), style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
+                  const Text('per company / month'),
+                  const Divider(height: 28),
+                  for (final feature in [
+                    'Projects, quotations and estimates',
+                    'Invoices, expenses and reports',
+                    if (plan == 'complete') 'Live e-invoicing eligibility',
+                    if (plan == 'complete') 'Separate provider activation required',
+                  ]) Padding(padding: const EdgeInsets.only(bottom: 10), child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Icon(Icons.check_circle_outline, size: 18, color: InfitBrand.green),
+                      const SizedBox(width: 8), Expanded(child: Text(feature)),
+                    ])),
+                ])))))),
+    ]);
+  });
+}
+
+class PlanSelectionPage extends StatefulWidget {
+  const PlanSelectionPage({super.key, required this.onContinue});
+  final void Function(String plan, bool subscribe) onContinue;
+  @override
+  State<PlanSelectionPage> createState() => _PlanSelectionPageState();
+}
+class _PlanSelectionPageState extends State<PlanSelectionPage> {
+  String selected = 'standard';
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: InfitBrand.paper,
+    appBar: AppBar(title: const InfitWordmark()),
+    body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 900), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Find the right plan for your business', style: Theme.of(context).textTheme.headlineLarge),
+          const SizedBox(height: 10),
+          const Text('Choose how you want to get started. No card is required to create your account.'),
+          const SizedBox(height: 24),
+          PlanOptions(selected: selected, onSelect: (value) => setState(() => selected = value)),
+          const SizedBox(height: 24),
+          Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('${planName(selected)} · ${planPrice(selected)} / month',
+                style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              const Text('Create and verify your account, set up your company, then choose free access or checkout. Paid access starts only after payment confirmation.'),
+              const SizedBox(height: 18),
+              FilledButton(onPressed: () => widget.onContinue(selected, false),
+                child: const Text('Start free trial')),
+              const SizedBox(height: 8),
+              OutlinedButton(onPressed: () => widget.onContinue(selected, true),
+                child: const Text('Continue to subscription')),
+            ]))),
+        ])))));
+}

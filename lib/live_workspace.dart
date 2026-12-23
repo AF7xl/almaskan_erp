@@ -258,6 +258,16 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       ])),
     ]),
   ));
+  void openSubscription(){
+    final status=widget.subscriptionStatus;
+    if(status==null)return;
+    Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SubscriptionPage(
+      status:status,onRefresh:()async{
+        Navigator.of(context).pop();
+        await widget.onRefreshAccess();
+      },
+    )));
+  }
   Widget header(bool wide)=>Container(
     decoration:const BoxDecoration(color:Colors.white,border:Border(bottom:BorderSide(color:ErpStyle.line))),
     padding:EdgeInsets.symmetric(horizontal:wide?24:16,vertical:12),
@@ -265,6 +275,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       IconButton(tooltip:collapsed?'Expand sidebar':'Collapse sidebar',onPressed:()=>setState(()=>collapsed=!collapsed),icon:Icon(collapsed?Icons.menu_open:Icons.menu)),
       const SizedBox(width:8),
       Expanded(child:Text('Workspace / ${selected.label}',style:const TextStyle(color:ErpStyle.muted,fontSize:13))),
+      if(widget.subscriptionStatus!=null)OutlinedButton.icon(onPressed:openSubscription,icon:const Icon(Icons.workspace_premium_outlined),label:const Text('Manage plan')),
       const SizedBox(width:16),companySwitcher(),
     ]):Align(alignment:Alignment.centerLeft,child:companySwitcher()),
   );
@@ -297,6 +308,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       ExcludeFocus(excluding:_tourIndex!=null,child:ExcludeSemantics(excluding:_tourIndex!=null,child:Scaffold(
       key:_scaffoldKey,
       appBar:wide?null:AppBar(title:const InfitWordmark(size:22),
+        actions:[if(widget.subscriptionStatus!=null)IconButton(tooltip:'Manage plan',onPressed:openSubscription,icon:const Icon(Icons.workspace_premium_outlined))],
         leading:Builder(builder:(context)=>IconButton(
           key:_menuTourKey,
           tooltip:MaterialLocalizations.of(context).openAppDrawerTooltip,

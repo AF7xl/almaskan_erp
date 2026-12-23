@@ -100,3 +100,22 @@ String checkedTime(Object? raw) {
   String two(int i) => i.toString().padLeft(2,'0');
   return '${two(time.day)}/${two(time.month)}/${time.year} · ${two(time.hour)}:${two(time.minute)} UAE';
 }
+
+enum PracticeBucket { draft, pending, delivered, failed, review, reportOnly, viewOnly }
+
+/// Mutually exclusive outcome groups. Unconfirmed is not failed.
+PracticeBucket practiceBucket(Map row) {
+  if(row['connection_matches']!=true)return PracticeBucket.viewOnly;
+  final state=row['status'];
+  if(state=='accepted' && (row['submission_status']=='failed' ||
+    row['provider_document_status']=='failed' ||
+    const ['rejected','failed'].contains(row['delivery_status']) ||
+    row['tax_observation']=='simulated_rejected'))return PracticeBucket.failed;
+  final summary=practiceSummary(row,currentValidation:row['validation_current']==true&&
+    row['validation_contract_version']==2&&row['revision'] is int&&row['scenario']!='directory_unavailable');
+  if(summary.tone==InvoiceTone.attention)return PracticeBucket.review;
+  if(state!='accepted')return PracticeBucket.draft;
+  if(summary.title=='Delivered'||summary.title=='Forwarded')return PracticeBucket.delivered;
+  if(summary.title=='Report only')return PracticeBucket.reportOnly;
+  return PracticeBucket.pending;
+}

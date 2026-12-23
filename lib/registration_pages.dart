@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'erp_theme.dart';
 
 import 'infit_brand.dart';
+import 'customer_journey.dart';
 
 /// Shared layout for the customer journey; keeps every form reachable on mobile.
 class _OnboardingFrame extends StatelessWidget {
@@ -65,7 +66,9 @@ class _OnboardingNotice extends StatelessWidget {
 
 /// No payment collection; Auth provider sends confirmation email.
 class RegistrationSignup extends StatefulWidget {
-  const RegistrationSignup({super.key,required this.signUp,this.onBack});
+  const RegistrationSignup({super.key,required this.signUp,this.onBack,this.plan,this.subscribe=false});
+  final String? plan;
+  final bool subscribe;
   final VoidCallback? onBack;
   final Future<void> Function(String,String) signUp;
   @override
@@ -100,6 +103,10 @@ class _RegistrationSignupState extends State<RegistrationSignup>{
       Text('Create your account',style:Theme.of(context).textTheme.headlineMedium),
       const SizedBox(height:8),
       const Text('Start with your email. Verify it, add your company details and request access. No card is needed to sign up.'),
+      if(customerPlan(widget.plan)!=null)...[
+        const SizedBox(height:12),
+        _OnboardingNotice('${planName(widget.plan!)} · ${widget.subscribe?'Subscription selected':'Free trial selected'} — payment is not collected at signup.',success:true),
+      ],
       const SizedBox(height:24),
       TextField(controller:email,enabled:!busy,keyboardType:TextInputType.emailAddress,textInputAction:TextInputAction.next,decoration:const InputDecoration(labelText:'Company email',prefixIcon:Icon(Icons.mail_outline))),
       const SizedBox(height:16),

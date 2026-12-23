@@ -13,6 +13,8 @@ import 'operations_page.dart';
 import 'founder_page.dart';
 import 'registration_pages.dart';
 import 'marketing_handoff.dart';
+import 'customer_journey.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -41,6 +43,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   static const operatorConsole=bool.fromEnvironment('ERP_OPERATOR_CONSOLE');
   bool signingOut = false;
   bool trialEntryAvailable=false;
+  String? get billingReturn=>Uri.base.queryParametersAll['billing']?.length==1?Uri.base.queryParameters['billing']:null;
+  bool billingReturnHandled=false;
   bool needsMfa=false;
   Map<String,String> mfaFactors={};
   @override
@@ -192,11 +196,11 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   }
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (loading) return const JourneyLoading();
     if (client.auth.currentSession == null && error == null) {
       final startTrial=trialEntryAvailable;
       trialEntryAvailable=false;
-      return LoginPage(initialSignup:startTrial);
+      return LoginPage(initialSignup:startTrial,initialPlan:customerPlan(Uri.base.queryParametersAll['plan']?.length==1?Uri.base.queryParameters['plan']:null),initialSubscribe:Uri.base.queryParameters['preference']=='subscribe');
     }
     if(needsMfa){return MfaChallenge(key:ValueKey(client.auth.currentUser?.id),factors:mfaFactors,signOut:signOut,verify:(factor,code)async{
       final identity=client.auth.currentUser?.id;
@@ -288,7 +292,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     final profile = member;
     final billing = subscriptionStatus;
     if (profile == null && billing != null && error == null) {
-      return SubscriptionPage(status: billing, onRefresh: () => refresh(), onSignOut: signOut);
+      return SubscriptionPage(status: billing, onRefresh: () => refresh(), onSignOut: signOut,paymentResult:billingReturn);
     }
     final viewer = viewerWorkspace;
     if (profile == null && viewer != null && error == null) {
@@ -330,7 +334,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         ],
       ))));
     }
-    return LiveWorkspace(
+    final workspace = LiveWorkspace(
       key: ValueKey('${client.auth.currentUser?.id}:${companies.map((c) => c['id']).join(',')}'),
       displayName: profile['display_name'] as String,
       tourUserId: client.auth.currentUser?.id,
@@ -339,12 +343,56 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       onSignOut: signOut,
       onRefreshAccess: () => refresh(),
     );
+    if(!commercialRegistration || billing==null) return workspace;
+    final user=client.auth.currentUser!;
+    return _FirstWorkspaceGate(key:ValueKey('welcome:${user.id}:${companies.map((c)=>c['id']).join(',')}'),
+      storageKey:'infit.welcome.v1.${user.id}.${companies.map((c)=>c['id']).join(',')}',
+      workspace:workspace,status:billing,preferredPlan:customerPlan(user.userMetadata?['onboarding_plan']),
+      paymentResult:billingReturnHandled?null:billingReturn,onContinue:()=>billingReturnHandled=true,
+      onRefresh:()=>refresh(preserve:true),onSignOut:signOut);
+  }
+}
+
+// Local preference affects presentation only, never access.
+class _FirstWorkspaceGate extends StatefulWidget {
+  const _FirstWorkspaceGate({super.key,required this.storageKey,required this.workspace,required this.status,
+    required this.preferredPlan,required this.paymentResult,required this.onContinue,required this.onRefresh,required this.onSignOut});
+  final String storageKey;
+  final Widget workspace;
+  final Map<String,dynamic> status;
+  final String? preferredPlan,paymentResult;
+  final VoidCallback onContinue;
+  final Future<void> Function() onRefresh,onSignOut;
+  @override
+  State<_FirstWorkspaceGate> createState()=>_FirstWorkspaceGateState();
+}
+class _FirstWorkspaceGateState extends State<_FirstWorkspaceGate>{
+  bool? finished;
+  @override
+  void initState(){super.initState();read();}
+  Future<void> read()async{
+    bool seen=false;
+    try{seen=(await SharedPreferences.getInstance()).getBool(widget.storageKey)??false;}catch(_){}
+    if(mounted)setState(()=>finished=seen&&!{'return','cancel'}.contains(widget.paymentResult));
+  }
+  Future<void> proceed()async{
+    widget.onContinue();
+    if(mounted)setState(()=>finished=true);
+    try{await (await SharedPreferences.getInstance()).setBool(widget.storageKey,true);}catch(_){}
+  }
+  @override
+  Widget build(BuildContext context){
+    if(finished==null)return const JourneyLoading(title:'Getting your company ready');
+    if(finished==true)return widget.workspace;
+    return SubscriptionPage(status:widget.status,onRefresh:widget.onRefresh,onSignOut:widget.onSignOut,
+      preferredPlan:widget.preferredPlan,welcome:true,onContinue:proceed,paymentResult:widget.paymentResult);
   }
 }
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key,this.initialSignup=false});
-  final bool initialSignup;
+  const LoginPage({super.key,this.initialSignup=false,this.initialPlan,this.initialSubscribe=false});
+  final bool initialSignup,initialSubscribe;
+  final String? initialPlan;
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
@@ -359,7 +407,7 @@ class _LoginPageState extends State<LoginPage> {
   void initState(){super.initState();showSignup=widget.initialSignup&&registrationEnabled;}
   Future<void> register(String email,String password) async {
     final client=Supabase.instance.client;
-    final result=await client.auth.signUp(email:email,password:password);
+    final result=await client.auth.signUp(email:email,password:password,data:{if(customerPlan(widget.initialPlan)!=null)'onboarding_plan':widget.initialPlan});
     if(result.session!=null){
       await client.auth.signOut();
       throw StateError('Email confirmation must be enabled');
@@ -415,7 +463,7 @@ class _LoginPageState extends State<LoginPage> {
   ])))));
   @override
   Widget build(BuildContext context)=>showSignup&&registrationEnabled
-    ? RegistrationSignup(signUp:register,onBack:()=>setState(()=>showSignup=false))
+    ? RegistrationSignup(signUp:register,plan:widget.initialPlan,subscribe:widget.initialSubscribe,onBack:()=>setState(()=>showSignup=false))
     : Scaffold(body:LayoutBuilder(builder:(context,c){
     final wide=c.maxWidth>=900;
     final formArea=Center(child:SingleChildScrollView(padding:EdgeInsets.all(wide?40:16),child:Container(

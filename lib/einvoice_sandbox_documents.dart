@@ -3,6 +3,7 @@ import 'einvoice_provider.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'commercial_document_format.dart';
+import 'erp_theme.dart';
 import 'wafeq_sandbox_connection.dart';
 
 typedef SandboxDocumentCall=Future<Map<String,dynamic>> Function(int company,String action,Map<String,dynamic> fields);
@@ -31,6 +32,8 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
   bool busy=false,ready=false,truncated=false;
   String? message;
   String scenario='delivery';
+  String dashboardFilter='all';
+  String documentQuery='';
   Timer? _statusCheck;
   String? _checkingId;
 
@@ -244,15 +247,60 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
     ])));
   }
 
+  bool matchesDashboard(Map row,String key)=>switch(key){
+    'all'=>true,
+    'submitted'=>row['status']=='accepted',
+    _=>practiceBucket(row).name==key,
+  };
+  Widget dashboard(List<Map<String,dynamic>> rows){
+    final items=[
+      ('all','Total documents',Icons.receipt_long_outlined,ErpStyle.brand),
+      ('submitted','Submitted',Icons.send_outlined,const Color(0xFF3455A4)),
+      ('delivered','Forwarded / delivered',Icons.check_circle_outline,const Color(0xFF167548)),
+      ('failed','Failed',Icons.error_outline,const Color(0xFFB42318)),
+      ('pending','Awaiting update',Icons.schedule,const Color(0xFF996000)),
+      ('review','Needs review',Icons.warning_amber_outlined,const Color(0xFF996000)),
+    ];
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const Text('Test activity',style:TextStyle(fontSize:18,fontWeight:FontWeight.w700)),
+      const SizedBox(height:4),
+      Text(truncated?'Latest 100 test documents only.':'Based on saved test records in this company.'),
+      const SizedBox(height:12),
+      LayoutBuilder(builder:(context,c){
+        final cols=c.maxWidth>=900?3:c.maxWidth>=440?2:1;
+        final width=(c.maxWidth-(cols-1)*10)/cols;
+        return Wrap(spacing:10,runSpacing:10,children:[
+          for(final item in items)SizedBox(width:width,child:Semantics(button:true,selected:dashboardFilter==item.$1,child:Material(
+            color:item.$4.withValues(alpha:.07),
+            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:BorderSide(color:dashboardFilter==item.$1?item.$4:ErpStyle.line,width:dashboardFilter==item.$1?2:1)),
+            child:InkWell(borderRadius:BorderRadius.circular(14),onTap:()=>setState(()=>dashboardFilter=item.$1),
+              child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Icon(item.$3,color:item.$4),const SizedBox(height:8),
+                Text('${rows.where((row)=>matchesDashboard(row,item.$1)).length}',style:Theme.of(context).textTheme.headlineMedium),
+                Text(item.$2,style:const TextStyle(fontWeight:FontWeight.w600)),
+              ])))))),
+        ]);
+      }),
+      const SizedBox(height:10),
+      const Text('Submitted includes later outcomes. Forwarded does not mean buyer receipt. No real tax reporting.',style:TextStyle(color:ErpStyle.muted,fontSize:12)),
+      const SizedBox(height:12),
+      TextFormField(initialValue:documentQuery,onChanged:(value)=>setState(()=>documentQuery=value),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Find a test document')),
+      const SizedBox(height:10),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final history = widget.registerOnly;
-    final shown = documents?.where((r)=>!history || const ['accepted','submitting','uncertain'].contains(r['status'])).toList();
+    final base = documents;
+    final shown = base?.where((row)=>matchesDashboard(row,dashboardFilter)&&
+      '${row['source_invoice_number']??''} ${row['invoice_number']??''} ${row['source_kind']=='practice'?'sample invoice':''}'.toLowerCase().contains(documentQuery.trim().toLowerCase())).toList();
     return Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        Text(history?'Submission status':'Practice invoices',style:Theme.of(context).textTheme.titleLarge),
+        Text(history?'Submission dashboard':'Practice invoices',style:Theme.of(context).textTheme.titleLarge),
         IconButton(tooltip:'Refresh list',onPressed:busy?null:()=>refresh(),icon:const Icon(Icons.refresh)),
       ]),
+      if(base!=null)dashboard(base),
       if(documents!=null && !ready)...[
         const Text('Connect your test business to start practising.'),
         const SizedBox(height:10),
@@ -285,7 +333,7 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
       ],
       if(shown!=null)...[
         if(truncated)const Text('Only the latest 100 practice documents are included.'),
-        if(shown.isEmpty && history) const Text('No test submissions to show.'),
+        if(shown.isEmpty) Text(base!.isEmpty?'No test documents to show.':'No test documents match your filter.'),
         for(final row in shown)document(row),
       ],
     ])));

@@ -5,6 +5,7 @@ import 'marketing_page.dart';
 import 'marketing_handoff.dart';
 import 'marketing_policies.dart';
 import 'infit_brand.dart';
+import 'customer_journey.dart';
 
 void main(){
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,7 +19,7 @@ class ErpDemoApp extends StatelessWidget {
   static const launchApproved=bool.fromEnvironment('INFIT_MARKETING_LAUNCH_APPROVED');
   static const approvedOrigin=String.fromEnvironment('INFIT_MARKETING_ERP_ORIGIN');
 
-  Future<void> access(BuildContext context,{required bool trial}) async{
+  Future<void> access(BuildContext context,{required bool trial,String? plan,bool subscribe=false}) async{
     // Branches are compile-time gated so the closed public artifact contains
     // neither staging nor localhost destinations.
     Uri? destination;
@@ -32,6 +33,9 @@ class ErpDemoApp extends StatelessWidget {
         trial:trial,approvedOrigin:approvedOrigin);
     }
     if(destination!=null){
+      if(trial && customerPlan(plan)!=null){
+        destination=destination.replace(queryParameters:{...destination.queryParameters,'plan':plan!,'preference':subscribe?'subscribe':'trial'});
+      }
       try{
         if(await launchUrl(destination,webOnlyWindowName:'_self')){
           return;
@@ -58,6 +62,6 @@ class ErpDemoApp extends StatelessWidget {
     theme:ThemeData(useMaterial3:true,fontFamily:'PlusJakartaSans',
       colorScheme:ColorScheme.fromSeed(seedColor:InfitBrand.forest,primary:InfitBrand.forest,secondary:InfitBrand.green),
       scaffoldBackgroundColor:Colors.white),
-    home:Builder(builder:(context)=>MarketingPage(onTrial:()=>access(context,trial:true),onLogin:()=>access(context,trial:false))),
+    home:Builder(builder:(context)=>MarketingPage(onTrial:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlanSelectionPage(onContinue:(plan,subscribe)=>access(context,trial:true,plan:plan,subscribe:subscribe)))),onLogin:()=>access(context,trial:false))),
   );
 }

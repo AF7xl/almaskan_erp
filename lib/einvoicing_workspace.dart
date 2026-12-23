@@ -338,7 +338,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     panel(Wrap(spacing:8,runSpacing:8,children:[
       if(!liveMode)...[
         tabButton(9,'Practice',Icons.receipt_long_outlined,'einvoice-sandbox-outgoing-tab'),
-        tabButton(10,'Status',Icons.track_changes_outlined,'einvoice-sandbox-submissions-tab'),
+        tabButton(10,'Dashboard',Icons.track_changes_outlined,'einvoice-sandbox-submissions-tab'),
         tabButton(1,'Connection',Icons.link,'einvoice-connection-tab'),
         if(widget.showDiagnostics)tabButton(0,'Test overview',Icons.dashboard_outlined,'einvoice-dashboard-tab'),
         if(widget.showDiagnostics)tabButton(6,'Advanced tests',Icons.science_outlined,'einvoice-diagnostics-tab'),
