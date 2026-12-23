@@ -34,12 +34,13 @@ begin
  if p_action='prepare' then
    u:=(p_data->>'user')::uuid; plan:=p_data->>'plan';
    if plan is null or plan not in ('standard','complete') or coalesce(p_data->>'price','') !~ '^price_[A-Za-z0-9]+$' then raise exception 'Invalid plan';end if;
-   select t.company_id into strict c from erp_private.tenant_onboarding_requests t
+   select t.company_id into c from erp_private.tenant_onboarding_requests t
    join erp_private.registration_requests r on r.company_id=t.company_id and r.applicant=t.owner_id and r.state='approved'
    join auth.users au on au.id=t.owner_id and au.email_confirmed_at is not null and au.deleted_at is null and coalesce(au.is_anonymous,false)=false and (au.banned_until is null or au.banned_until<=now())
    join public.erp_members m on m.user_id=t.owner_id and m.active and m.role='admin'
    join public.erp_company_access ca on ca.user_id=t.owner_id and ca.company_id=t.company_id
    where t.owner_id=u;
+   if not found then raise exception 'Not an approved company owner';end if;
    perform 1 from erp_private.tenant_onboarding_requests where company_id=c for update;
    if coalesce(erp_private.saas_entitlement(c,(now() at time zone 'Asia/Dubai')::date)->>'state','unknown') not in ('trial','complimentary','expired','unsubscribed') then raise exception 'Not eligible';end if;
    select * into a from erp_private.stage_checkout where company_id=c for update;
