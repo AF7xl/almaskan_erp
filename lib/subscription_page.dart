@@ -9,8 +9,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// Access decisions come only from server-side entitlement.
 class SubscriptionPage extends StatelessWidget {
   const SubscriptionPage({super.key, required this.status, required this.onRefresh,
-    this.onSignOut,this.welcome=false,this.onContinue,this.preferredPlan,this.paymentResult});
-  final bool welcome;
+    this.onSignOut,this.welcome=false,this.onContinue,this.preferredPlan,this.paymentResult,this.checkoutFirst=false});
+  final bool welcome,checkoutFirst;
   final String? preferredPlan,paymentResult;
   final VoidCallback? onContinue;
   final Map<String, dynamic> status;
@@ -60,14 +60,15 @@ class SubscriptionPage extends StatelessWidget {
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             if(welcome)...[
               const InfitWordmark(size:28),const SizedBox(height:18),
-              Text('Your company is ready',style:Theme.of(context).textTheme.headlineMedium),
-              const Text('Review your access and choose how to get started.'),const SizedBox(height:16),
+              Text(checkoutFirst?'Complete your subscription':'Your company is ready',style:Theme.of(context).textTheme.headlineMedium),
+              Text(checkoutFirst?'Review your plan and continue to secure payment.':'Review your access and choose how to get started.'),const SizedBox(height:16),
             ],
             if(paymentResult=='return')Card(child:Padding(padding:const EdgeInsets.all(18),child:Row(children:[
               Icon(state=='active'?Icons.check_circle_outline:Icons.hourglass_top,color:ErpStyle.brand),const SizedBox(width:12),
               Expanded(child:Text(state=='active'?'Subscription active — your access is confirmed.':'Checkout returned. We have not confirmed payment yet. Check subscription or contact support before trying again.')),
             ]))),
             if(paymentResult=='cancel')const Card(child:Padding(padding:EdgeInsets.all(18),child:Text('Checkout was closed. Check your subscription before trying again.'))),
+            if(canCheckout&&checkoutFirst)...[_SandboxCheckout(preferredPlan:preferredPlan),const SizedBox(height:16)],
             ErpPageBanner(title:title,description:guidance,icon:statusIcon),
             const SizedBox(height:16),
             Card(child:Padding(padding:const EdgeInsets.all(22),
@@ -95,13 +96,13 @@ class SubscriptionPage extends StatelessWidget {
                 ],
                 const SizedBox(height:20),FilledButton.icon(onPressed:onRefresh,icon:const Icon(Icons.refresh),label:const Text('Check subscription')),
                 if(welcome&&onContinue!=null&&{'trial','active','grace','complimentary'}.contains(state))...[
-                  const SizedBox(height:10),FilledButton.icon(onPressed:onContinue,icon:const Icon(Icons.arrow_forward),label:Text(free?'Continue with free access':'Open my workspace')),
+                  const SizedBox(height:10),OutlinedButton.icon(onPressed:onContinue,icon:const Icon(Icons.arrow_forward),label:Text(free?'Continue with free access':'Open my workspace')),
                 ],
                 if(state=='active')const Padding(padding:EdgeInsets.only(top:12),child:Text('Manage renewal or cancellation through support. The access date above reflects confirmed access.')),
                 if(onSignOut!=null)TextButton(onPressed:onSignOut,child:const Text('Sign out')),
               ]),
             )),
-            if(canCheckout)...[const SizedBox(height:12),_SandboxCheckout(preferredPlan:preferredPlan)],
+            if(canCheckout&&!checkoutFirst)...[const SizedBox(height:12),_SandboxCheckout(preferredPlan:preferredPlan)],
             const SizedBox(height:12),
             const Card(child:Padding(padding:EdgeInsets.all(16),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Icon(Icons.lock_outline,color:ErpStyle.brand,size:22),SizedBox(width:12),

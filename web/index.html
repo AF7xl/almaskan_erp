@@ -29,10 +29,42 @@
   <!-- Favicon -->
 
 
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>InfitBooks</title>
+  <style>
+    #infit-start { position:fixed; inset:0; z-index:10000; display:grid; place-items:center; background:#f5f7fa; font-family:system-ui,sans-serif; color:#102b36; padding:24px; box-sizing:border-box; }
+    #infit-start .startup-card { background:white; border:1px solid #dfe5eb; border-radius:24px; box-shadow:0 12px 40px #102b3610; width:min(100%,420px); box-sizing:border-box; padding:36px 28px; text-align:center; }
+    #infit-start .wordmark { font-size:30px; font-weight:800; letter-spacing:-1.2px; }
+    #infit-start .wordmark span { color:#147a5b; }
+    #infit-start h1 { font-size:20px; margin:28px 0 8px; }
+    #infit-start p { font-size:14px; color:#536775; line-height:1.5; margin:0; }
+    #infit-start .track { height:5px; background:#e2ede8; border-radius:6px; overflow:hidden; margin:26px 0 18px; }
+    #infit-start .bar { width:40%; height:100%; background:#157555; border-radius:6px; animation:infit-progress 1.6s ease-in-out infinite; }
+    @keyframes infit-progress { from { transform:translateX(-100%); } to { transform:translateX(350%); } }
+    @media (prefers-reduced-motion:reduce) { #infit-start .bar { animation:none; width:100%; } }
+  </style>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <div id="infit-start" role="status" aria-live="polite">
+    <div class="startup-card">
+      <div class="wordmark"><span>Infit</span>Books</div>
+      <h1>Preparing your workspace</h1>
+      <p id="infit-start-message">Opening your secure business workspace.</p>
+      <div class="track" aria-hidden="true"><div class="bar"></div></div>
+      <p>Secure access</p>
+      <noscript>JavaScript is needed to open InfitBooks.</noscript>
+    </div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      document.getElementById('infit-start')?.remove();
+    }, {once:true});
+    window.setTimeout(function () {
+      const message=document.getElementById('infit-start-message');
+      if(message) message.textContent='Still connecting. Check your connection or reload if this takes too long.';
+    }, 20000);
+  </script>
   <script src="pdf_save.js"></script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

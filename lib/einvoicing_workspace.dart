@@ -37,7 +37,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   final search=TextEditingController();
   bool liveMode=false;
   bool sandboxLoaded=false;
-  int tab=9;
+  int tab=10;
   int invoicePage=0;
   static const invoicePageSize=50;
   String filter='all';
@@ -55,7 +55,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   void didUpdateWidget(covariant EInvoicingWorkspace oldWidget){
     super.didUpdateWidget(oldWidget);
     if(oldWidget.companyId!=widget.companyId||oldWidget.connectionCall!=widget.connectionCall){
-      connection.dispose();liveMode=false;tab=9;invoicePage=0;search.clear();filter='all';dates=null;selectedInvoices.clear();setup();
+      connection.dispose();liveMode=false;tab=10;invoicePage=0;search.clear();filter='all';dates=null;selectedInvoices.clear();setup();
     }else if(oldWidget.loader!=widget.loader){invoicePage=0;selectedInvoices.clear();future=liveMode&&tab==2?widget.loader(widget.companyId):Future.value(<Map<String,dynamic>>[]);}
   }
   @override
@@ -65,7 +65,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     if(live && const bool.fromEnvironment('ERP_STAGING_SIGNUP_APPROVED'))return;
     if(liveMode==live)return;
     setState((){
-      liveMode=live;tab=live?7:9;invoicePage=0;selectedInvoices.clear();
+      liveMode=live;tab=live?7:10;invoicePage=0;selectedInvoices.clear();
       search.clear();filter='all';dates=null;future=Future.value(<Map<String,dynamic>>[]);
     });
   }
@@ -316,7 +316,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     }),
   ]));
   Widget modeSelector()=>panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text('E-invoicing',style:Theme.of(context).textTheme.titleMedium),
+    Row(children:[const Icon(Icons.fact_check_outlined,color:ErpStyle.brand),const SizedBox(width:10),Expanded(child:Text('Electronic invoicing',style:Theme.of(context).textTheme.titleLarge))]),
     const SizedBox(height:12),
     Wrap(spacing:10,runSpacing:8,children:[
       ChoiceChip(key:const ValueKey('einvoice-sandbox-mode'),selected:!liveMode,
@@ -337,8 +337,8 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     const SizedBox(height:12),
     panel(Wrap(spacing:8,runSpacing:8,children:[
       if(!liveMode)...[
-        tabButton(9,'Practice',Icons.receipt_long_outlined,'einvoice-sandbox-outgoing-tab'),
-        tabButton(10,'Dashboard',Icons.track_changes_outlined,'einvoice-sandbox-submissions-tab'),
+        tabButton(10,'Dashboard',Icons.dashboard_outlined,'einvoice-sandbox-submissions-tab'),
+        tabButton(9,'Create test invoice',Icons.add_circle_outline,'einvoice-sandbox-outgoing-tab'),
         tabButton(1,'Connection',Icons.link,'einvoice-connection-tab'),
         if(widget.showDiagnostics)tabButton(0,'Test overview',Icons.dashboard_outlined,'einvoice-dashboard-tab'),
         if(widget.showDiagnostics)tabButton(6,'Advanced tests',Icons.science_outlined,'einvoice-diagnostics-tab'),
@@ -353,7 +353,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     ])),
     const SizedBox(height:12),
     if(!liveMode)...[
-      if(tab==9||tab==10)EInvoiceSandboxDocuments(key:ValueKey('sandbox-documents-${widget.companyId}-$tab'),companyId:widget.companyId,loader:widget.loader,connection:connection,openConnection:()=>selectTab(1),call:widget.sandboxDocumentCall,registerOnly:tab==10)
+      if(tab==9||tab==10)EInvoiceSandboxDocuments(key:ValueKey('sandbox-documents-${widget.companyId}-$tab'),companyId:widget.companyId,loader:widget.loader,connection:connection,openConnection:()=>selectTab(1),call:widget.sandboxDocumentCall,registerOnly:tab==10,onCreate:()=>selectTab(9))
       else if(widget.showDiagnostics&&tab==0)overview()
       else if(tab==1)WafeqSandboxConnection(controller:connection,onContinue:()=>selectTab(9))
       else if(widget.showDiagnostics&&tab==6)...[

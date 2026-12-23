@@ -7,7 +7,7 @@ abstract final class ErpStyle {
   static const sidebar = Color(0xFF102B36);
   static const navy = Color(0xFF183E4B);
   static const selected = Color(0xFF285463);
-  static const canvas = Color(0xFFF8F5ED);
+  static const canvas = Color(0xFFF3F6F9);
   static const mint = Color(0xFFD9F2DE);
   static const cool = Color(0xFFEAF1EF);
   static const banner = LinearGradient(colors:[sidebar,navy,Color(0xFF20594F)],
@@ -15,7 +15,7 @@ abstract final class ErpStyle {
   static const ink = InfitBrand.ink;
   static const muted = InfitBrand.muted;
   static const line = Color(0xFFDDE5E3);
-  static const radius = 16.0;
+  static const radius = 12.0;
   static const pageWidth = 1680.0;
   static const sidebarWidth = 244.0;
   static const railWidth = 76.0;

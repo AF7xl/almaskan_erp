@@ -215,7 +215,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           if(widget.subscriptionStatus!=null)navAction(title:'Subscription',icon:Icons.workspace_premium_outlined,compact:compact,onTap:(){
             if(close)Navigator.pop(context);
             Navigator.of(this.context).push<void>(MaterialPageRoute(builder:(_)=>SubscriptionPage(
-              status:widget.subscriptionStatus!,onRefresh:()async{
+              status:widget.subscriptionStatus!,checkoutFirst:true,onRefresh:()async{
                 Navigator.of(this.context).pop();
                 await widget.onRefreshAccess();
               },
@@ -262,7 +262,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     final status=widget.subscriptionStatus;
     if(status==null)return;
     Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SubscriptionPage(
-      status:status,onRefresh:()async{
+      status:status,checkoutFirst:true,onRefresh:()async{
         Navigator.of(context).pop();
         await widget.onRefreshAccess();
       },
@@ -275,7 +275,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       IconButton(tooltip:collapsed?'Expand sidebar':'Collapse sidebar',onPressed:()=>setState(()=>collapsed=!collapsed),icon:Icon(collapsed?Icons.menu_open:Icons.menu)),
       const SizedBox(width:8),
       Expanded(child:Text('Workspace / ${selected.label}',style:const TextStyle(color:ErpStyle.muted,fontSize:13))),
-      if(widget.subscriptionStatus!=null)OutlinedButton.icon(onPressed:openSubscription,icon:const Icon(Icons.workspace_premium_outlined),label:const Text('Manage plan')),
+      if(widget.subscriptionStatus!=null)OutlinedButton.icon(onPressed:openSubscription,icon:const Icon(Icons.workspace_premium_outlined),label:const Text('Plans & billing')),
       const SizedBox(width:16),companySwitcher(),
     ]):Align(alignment:Alignment.centerLeft,child:companySwitcher()),
   );

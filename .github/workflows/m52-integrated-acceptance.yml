@@ -81,8 +81,9 @@ jobs:
           flutter-version: '3.29.3'
           channel: stable
       - run: flutter pub get --enforce-lockfile
-      - run: flutter analyze lib/customer_journey.dart lib/einvoice_outcome.dart lib/einvoice_sandbox_documents.dart lib/subscription_page.dart lib/marketing_handoff.dart lib/demo_main.dart lib/registration_pages.dart lib/einvoicing_workspace.dart
+      - run: flutter analyze lib/main.dart lib/auth_gate.dart lib/live_workspace.dart lib/report_workspace.dart lib/records_workspace.dart lib/payments_workspace.dart lib/expenses_workspace.dart lib/company_settings.dart lib/customer_journey.dart lib/einvoice_outcome.dart lib/einvoice_sandbox_documents.dart lib/subscription_page.dart lib/marketing_handoff.dart lib/demo_main.dart lib/registration_pages.dart lib/einvoicing_workspace.dart
       - run: flutter test test/customer_journey_test.dart test/registration_pages_test.dart test/marketing_handoff_test.dart test/marketing_page_test.dart
+      - run: flutter test --dart-define=ERP_STAGING_SIGNUP_APPROVED=true --dart-define=ERP_ENV=staging test/customer_journey_test.dart
       - name: Type-check Stripe staging functions
         run: npx --yes deno@2.6.5 check supabase/functions/stripe-staging-checkout/index.ts supabase/functions/stripe-staging-webhook/index.ts
 

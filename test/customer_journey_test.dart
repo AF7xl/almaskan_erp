@@ -1,10 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:almaskan_erp/marketing_handoff.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:almaskan_erp/customer_journey.dart';
 import 'package:almaskan_erp/einvoice_outcome.dart';
+import 'package:almaskan_erp/einvoice_sandbox_documents.dart';
+import 'package:almaskan_erp/wafeq_sandbox_connection.dart';
 import 'package:almaskan_erp/subscription_page.dart';
 
 void main(){
+  test('Returning customer can deliberately reopen checkout despite completed onboarding',(){
+    final uri=Uri.parse('https://infitbooks-staging.pages.dev/?intent=trial&plan=complete&preference=subscribe');
+    final requested=wantsSubscriptionEntry(uri,registrationEnabled:true,operatorConsole:false);
+    expect(requested,isTrue);
+    expect(shouldShowWorkspaceWelcome(seen:true,checkoutRequested:requested),isTrue);
+    expect(shouldShowWorkspaceWelcome(seen:true,checkoutRequested:false),isFalse);
+    expect(wantsSubscriptionEntry(uri,registrationEnabled:false,operatorConsole:false),isFalse);
+    expect(wantsSubscriptionEntry(uri,registrationEnabled:true,operatorConsole:true),isFalse);
+    expect(wantsSubscriptionEntry(Uri.parse('${uri.toString()}&preference=trial'),registrationEnabled:true,operatorConsole:false),isFalse);
+  });
+  testWidgets('Requested paid route places checkout before free access',(tester)async{
+    await tester.pumpWidget(MaterialApp(home:SubscriptionPage(
+      status:const {'state':'trial'},preferredPlan:'complete',checkoutFirst:true,
+      welcome:true,onContinue:(){},onRefresh:()async{})));
+    expect(find.text('Complete your subscription'),findsOneWidget);
+    expect(find.text('Continue to secure checkout'),findsOneWidget);
+    expect(find.text('Complete · Monthly subscription'),findsOneWidget);
+    expect(find.text('Continue with free access'),findsOneWidget);
+  },skip:const bool.fromEnvironment('ERP_STAGING_SIGNUP_APPROVED')==false);
+
   testWidgets('Selecting Complete carries preference, not entitlement',(tester)async{
     final calls=<String>[];
     await tester.pumpWidget(MaterialApp(home:PlanSelectionPage(
@@ -22,6 +45,37 @@ void main(){
       status:const {'state':'trial'},paymentResult:'return',onRefresh:()async{})));
     expect(find.textContaining('not confirmed payment'),findsOneWidget);
     expect(find.text('Subscription active'),findsNothing);
+  });
+  testWidgets('Sandbox register filters real rows and opens document details',(tester)async{
+    tester.view.physicalSize=const Size(1280,1000);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final connection=WafeqSandboxController(companyId:1,call:(_,__)async=>{});
+    addTearDown(connection.dispose);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:EInvoiceSandboxDocuments(
+      companyId:1,loader:(_)async=>[],connection:connection,openConnection:(){},registerOnly:true,
+      call:(_,action,fields)async=>{'environment':'sandbox','send_enabled':false,'operation_status':'listed',
+        'connection_ready':true,'documents':[
+          {'id':'a','company_id':1,'source_invoice_number':'TEST-001','status':'accepted','connection_matches':true,
+            'total_fils':105000,'tracking_state':'verified','amount_status':'total_matched','delivery_status':'delivered_confirmed'},
+          {'id':'b','company_id':1,'source_invoice_number':'TEST-002','status':'accepted','connection_matches':true,
+            'total_fils':88200,'delivery_status':'failed'},
+        ]},
+    )))));
+    await tester.pumpAndSettle();
+    expect(find.text('TEST-001'),findsOneWidget);
+    expect(find.text('TEST-002'),findsOneWidget);
+    await tester.ensureVisible(find.text('Failed').first);
+    await tester.tap(find.text('Failed').first);
+    await tester.pumpAndSettle();
+    expect(find.text('TEST-001'),findsNothing);
+    expect(find.text('TEST-002'),findsOneWidget);
+    await tester.ensureVisible(find.text('View'));
+    await tester.tap(find.text('View'));
+    await tester.pumpAndSettle();
+    expect(find.text('Check status'),findsOneWidget);
+    expect(tester.takeException(),isNull);
   });
   test('Practice outcomes distinguish explicit failures and pending checks',(){
     final record={'status':'accepted','connection_matches':true};

@@ -1,6 +1,7 @@
 import 'incident_monitor.dart';
 import 'record_actions.dart';
 import 'package:flutter/material.dart';
+import 'customer_journey.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'private_files.dart';
 import 'service_catalog.dart';
@@ -273,7 +274,7 @@ class _CompanySettingsState extends State<CompanySettings> {
   ]));
   @override
   Widget build(BuildContext context){
-    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(loading)return const WorkspaceLoadingPanel(title:'Loading company settings');
     if(!ready)return EditorPanel(title:'Settings unavailable',child:Column(children:[Text(message??'Settings unavailable'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       EditorPanel(title:'Company settings',description:'Changes apply only to the active company.',child:Wrap(spacing:10,runSpacing:8,children:[

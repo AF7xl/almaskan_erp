@@ -4,6 +4,7 @@ import 'record_actions.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'customer_journey.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'payment_pdf.dart';
@@ -194,7 +195,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
   });
   @override
   Widget build(BuildContext context){
-    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(loading)return const WorkspaceLoadingPanel(title:'Loading payments and receivables');
     if(!ready)return EditorPanel(title:'Finance unavailable',child:Column(children:[Text(message??'Could not load finance records.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final inv=shownInvoices,rec=shownReceipts;
     final removedOutstanding=inv.where((r)=>r['_removed']==true).fold<int>(0,(s,r)=>s+_f(r['outstanding_fils']));

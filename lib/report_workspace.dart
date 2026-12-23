@@ -1,6 +1,7 @@
 import 'incident_monitor.dart';
 import 'operation_recovery.dart';
 import 'package:flutter/material.dart';
+import 'customer_journey.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'report_export.dart';
@@ -344,7 +345,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
   @override
   Widget build(BuildContext context){
     final r=data;
-    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(loading)return const WorkspaceLoadingPanel(title:'Loading financial overview');
     if(r==null)return EditorPanel(title:'Report unavailable',child:Column(children:[Text(error??'Could not load report.'),const SizedBox(height:12),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final current=reportSection(r,'current'),period=reportSection(r,'period');
     final projects=reportRows(r,'projects'),customers=reportRows(r,'customers');

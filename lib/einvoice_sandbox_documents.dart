@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'commercial_document_format.dart';
 import 'erp_theme.dart';
+import 'customer_journey.dart';
 import 'wafeq_sandbox_connection.dart';
 
 typedef SandboxDocumentCall=Future<Map<String,dynamic>> Function(int company,String action,Map<String,dynamic> fields);
@@ -16,7 +17,8 @@ Future<Map<String,dynamic>> callSandboxDocument(int company,String action,Map<St
 }
 
 class EInvoiceSandboxDocuments extends StatefulWidget{
-  const EInvoiceSandboxDocuments({super.key,required this.companyId,required this.loader,required this.connection,required this.openConnection,this.call=callSandboxDocument,this.registerOnly=false});
+  const EInvoiceSandboxDocuments({super.key,required this.companyId,required this.loader,required this.connection,required this.openConnection,this.call=callSandboxDocument,this.registerOnly=false,this.onCreate});
+  final VoidCallback? onCreate;
   final int companyId;
   final SandboxInvoiceLoader loader;
   final WafeqSandboxController connection;
@@ -34,6 +36,7 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
   String scenario='delivery';
   String dashboardFilter='all';
   String documentQuery='';
+  String? selectedDocumentId;
   Timer? _statusCheck;
   String? _checkingId;
 
@@ -131,6 +134,7 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
       if(!mounted)return;
       setState((){
         message=outcome(r['operation_status']);
+        if(fields['sandbox_id'] is String)selectedDocumentId=fields['sandbox_id'] as String;
         if(const ['prepared','already_prepared'].contains(r['operation_status'])){
           invoices=null;
           search.clear();
@@ -254,38 +258,121 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
   };
   Widget dashboard(List<Map<String,dynamic>> rows){
     final items=[
-      ('all','Total documents',Icons.receipt_long_outlined,ErpStyle.brand),
+      ('all','Test documents',Icons.receipt_long_outlined,ErpStyle.brand),
       ('submitted','Submitted',Icons.send_outlined,const Color(0xFF3455A4)),
       ('delivered','Forwarded / delivered',Icons.check_circle_outline,const Color(0xFF167548)),
       ('failed','Failed',Icons.error_outline,const Color(0xFFB42318)),
-      ('pending','Awaiting update',Icons.schedule,const Color(0xFF996000)),
+      ('pending','Processing',Icons.schedule,const Color(0xFF996000)),
       ('review','Needs review',Icons.warning_amber_outlined,const Color(0xFF996000)),
     ];
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      const Text('Test activity',style:TextStyle(fontSize:18,fontWeight:FontWeight.w700)),
+      Text('Invoice overview',style:Theme.of(context).textTheme.titleLarge),
       const SizedBox(height:4),
       Text(truncated?'Latest 100 test documents only.':'Based on saved test records in this company.'),
       const SizedBox(height:12),
       LayoutBuilder(builder:(context,c){
-        final cols=c.maxWidth>=900?3:c.maxWidth>=440?2:1;
+        final cols=c.maxWidth>=1080?6:c.maxWidth>=700?3:2;
         final width=(c.maxWidth-(cols-1)*10)/cols;
         return Wrap(spacing:10,runSpacing:10,children:[
           for(final item in items)SizedBox(width:width,child:Semantics(button:true,selected:dashboardFilter==item.$1,child:Material(
-            color:item.$4.withValues(alpha:.07),
-            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14),side:BorderSide(color:dashboardFilter==item.$1?item.$4:ErpStyle.line,width:dashboardFilter==item.$1?2:1)),
+            color:Colors.white,
+            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:BorderSide(color:dashboardFilter==item.$1?item.$4:ErpStyle.line,width:dashboardFilter==item.$1?2:1)),
             child:InkWell(borderRadius:BorderRadius.circular(14),onTap:()=>setState(()=>dashboardFilter=item.$1),
               child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Icon(item.$3,color:item.$4),const SizedBox(height:8),
+                Container(padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:item.$4.withValues(alpha:.09),borderRadius:BorderRadius.circular(8)),child:Icon(item.$3,color:item.$4,size:20)),const SizedBox(height:12),
                 Text('${rows.where((row)=>matchesDashboard(row,item.$1)).length}',style:Theme.of(context).textTheme.headlineMedium),
                 Text(item.$2,style:const TextStyle(fontWeight:FontWeight.w600)),
               ])))))),
         ]);
       }),
-      const SizedBox(height:10),
+      const SizedBox(height:14),
+      distribution(rows),
+      const SizedBox(height:8),
       const Text('Submitted includes later outcomes. Forwarded does not mean buyer receipt. No real tax reporting.',style:TextStyle(color:ErpStyle.muted,fontSize:12)),
       const SizedBox(height:12),
       TextFormField(initialValue:documentQuery,onChanged:(value)=>setState(()=>documentQuery=value),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Find a test document')),
       const SizedBox(height:10),
+    ]);
+  }
+
+  Widget distribution(List<Map<String,dynamic>> rows){
+    final groups=[
+      (PracticeBucket.delivered,'Forwarded / delivered',const Color(0xFF19815A)),
+      (PracticeBucket.pending,'Processing',const Color(0xFF4B78BB)),
+      (PracticeBucket.failed,'Failed',const Color(0xFFC43F3F)),
+      (PracticeBucket.review,'Needs review',const Color(0xFFC88A28)),
+      (PracticeBucket.draft,'Draft',const Color(0xFF94A3B8)),
+      (PracticeBucket.reportOnly,'Report only',const Color(0xFF795FA6)),
+      (PracticeBucket.viewOnly,'View only',const Color(0xFFCBD5E1)),
+    ];
+    final counts=groups.map((g)=>rows.where((row)=>practiceBucket(row)==g.$1).length).toList();
+    return Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(12)),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('Document status breakdown',style:Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height:12),
+      if(rows.isEmpty)const Text('No test documents yet.')
+      else ...[
+        ClipRRect(borderRadius:BorderRadius.circular(6),child:Row(children:[
+          for(var n=0;n<groups.length;n++)if(counts[n]>0)Expanded(flex:counts[n],child:Container(height:12,color:groups[n].$3)),
+        ])),
+        const SizedBox(height:12),
+        Wrap(spacing:14,runSpacing:8,children:[
+          for(var n=0;n<groups.length;n++)if(counts[n]>0)Row(mainAxisSize:MainAxisSize.min,children:[
+            Container(width:10,height:10,decoration:BoxDecoration(color:groups[n].$3,shape:BoxShape.circle)),
+            const SizedBox(width:6),Text('${groups[n].$2} ${counts[n]}',style:const TextStyle(fontSize:12)),
+          ]),
+        ]),
+      ],
+    ]));
+  }
+
+  InvoiceSummary rowSummary(Map<String,dynamic> row)=>practiceSummary(row,currentValidation:row['validation_current']==true&&row['validation_contract_version']==2&&row['revision'] is int&&row['scenario']!='directory_unavailable');
+  String rowTitle(Map row)=>row['source_kind']=='practice'?'Sample invoice':(row['source_invoice_number']??'Practice invoice').toString();
+  void chooseDocument(Map<String,dynamic> row)=>setState(()=>selectedDocumentId=selectedDocumentId==row['id']?null:row['id']?.toString());
+  Widget register(List<Map<String,dynamic>> rows){
+    final selected=rows.where((row)=>row['id']==selectedDocumentId).firstOrNull;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
+        Text('Document register',style:Theme.of(context).textTheme.titleMedium),
+        Text('${rows.length} documents',style:const TextStyle(color:ErpStyle.muted,fontSize:12)),
+      ]),
+      const SizedBox(height:8),
+      if(rows.isEmpty)Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(color:ErpStyle.canvas,borderRadius:BorderRadius.circular(12)),child:const Column(children:[
+        Icon(Icons.receipt_long_outlined,size:32,color:ErpStyle.muted),SizedBox(height:8),Text('No documents match this view'),
+      ]))
+      else Container(decoration:BoxDecoration(border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(12),color:Colors.white),clipBehavior:Clip.antiAlias,child:LayoutBuilder(builder:(context,c){
+        if(c.maxWidth<620)return Column(children:[
+          for(final row in rows)...[
+            InkWell(onTap:()=>chooseDocument(row),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Row(children:[Expanded(child:Text(rowTitle(row),style:const TextStyle(fontWeight:FontWeight.w700))),Text(amount(row['total_fils'])),const SizedBox(width:8),Icon(selectedDocumentId==row['id']?Icons.expand_less:Icons.expand_more,size:18)]),
+              const SizedBox(height:8),Wrap(spacing:6,runSpacing:6,children:[badge(rowSummary(row)),Text(row['document_kind']=='credit_note'?'Credit note':'Invoice',style:const TextStyle(color:ErpStyle.muted))]),
+            ]))),
+            if(selectedDocumentId==row['id'])document(row),
+            const Divider(),
+          ],
+        ]);
+        return Column(children:[
+          Container(color:ErpStyle.canvas,padding:const EdgeInsets.symmetric(horizontal:16,vertical:12),child:const Row(children:[
+            Expanded(flex:3,child:Text('Document',style:TextStyle(fontWeight:FontWeight.w700,fontSize:12))),
+            Expanded(flex:2,child:Text('Total (AED)',style:TextStyle(fontWeight:FontWeight.w700,fontSize:12))),
+            Expanded(flex:3,child:Text('Status',style:TextStyle(fontWeight:FontWeight.w700,fontSize:12))),
+            SizedBox(width:76,child:Text('Details',style:TextStyle(fontWeight:FontWeight.w700,fontSize:12))),
+          ])),
+          for(final row in rows)...[
+            InkWell(onTap:()=>chooseDocument(row),child:Container(color:selectedDocumentId==row['id']?ErpStyle.cool:null,padding:const EdgeInsets.symmetric(horizontal:16,vertical:12),child:Row(children:[
+              Expanded(flex:3,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(rowTitle(row),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
+                Text(row['document_kind']=='credit_note'?'Credit note':'Tax invoice',style:const TextStyle(fontSize:12,color:ErpStyle.muted)),
+              ])),
+              Expanded(flex:2,child:Text(amount(row['total_fils']))),
+              Expanded(flex:3,child:Align(alignment:Alignment.centerLeft,child:badge(rowSummary(row)))),
+              SizedBox(width:76,child:TextButton(onPressed:()=>chooseDocument(row),child:Text(selectedDocumentId==row['id']?'Close':'View'))),
+            ]))),
+            if(selectedDocumentId==row['id'])Padding(padding:const EdgeInsets.all(10),child:document(row)),
+            const Divider(),
+          ],
+        ]);
+      })),
+      if(selected!=null)const SizedBox(height:4),
     ]);
   }
 
@@ -297,10 +384,12 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
       '${row['source_invoice_number']??''} ${row['invoice_number']??''} ${row['source_kind']=='practice'?'sample invoice':''}'.toLowerCase().contains(documentQuery.trim().toLowerCase())).toList();
     return Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        Text(history?'Submission dashboard':'Practice invoices',style:Theme.of(context).textTheme.titleLarge),
+        Text(history?'E-invoice dashboard':'Create a test invoice',style:Theme.of(context).textTheme.titleLarge),
+        if(history&&ready&&widget.onCreate!=null)FilledButton.icon(onPressed:busy?null:widget.onCreate,icon:const Icon(Icons.add),label:const Text('New test invoice')),
         IconButton(tooltip:'Refresh list',onPressed:busy?null:()=>refresh(),icon:const Icon(Icons.refresh)),
       ]),
-      if(base!=null)dashboard(base),
+      if(base==null&&busy)const WorkspaceLoadingPanel(title:'Loading e-invoices'),
+      if(base!=null&&history)dashboard(base),
       if(documents!=null && !ready)...[
         const Text('Connect your test business to start practising.'),
         const SizedBox(height:10),
@@ -333,8 +422,7 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
       ],
       if(shown!=null)...[
         if(truncated)const Text('Only the latest 100 practice documents are included.'),
-        if(shown.isEmpty) Text(base!.isEmpty?'No test documents to show.':'No test documents match your filter.'),
-        for(final row in shown)document(row),
+        register(shown),
       ],
     ])));
   }

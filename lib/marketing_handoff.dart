@@ -31,3 +31,9 @@ Uri? marketingDestination({required WebsiteAudience audience,required bool trial
 bool wantsTrialEntry(Uri uri,{required bool registrationEnabled,required bool operatorConsole}) =>
     registrationEnabled&&!operatorConsole&&
       uri.queryParametersAll['intent']?.length==1&&uri.queryParameters['intent']=='trial';
+
+/// Navigation preference only, never an entitlement or authorization.
+bool wantsSubscriptionEntry(Uri uri,{required bool registrationEnabled,required bool operatorConsole}) =>
+    wantsTrialEntry(uri,registrationEnabled:registrationEnabled,operatorConsole:operatorConsole)&&
+    uri.queryParametersAll['preference']?.length==1&&uri.queryParameters['preference']=='subscribe'&&
+    uri.queryParametersAll['plan']?.length==1&&{'standard','complete'}.contains(uri.queryParameters['plan']);

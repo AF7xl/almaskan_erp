@@ -3,6 +3,7 @@ import 'operation_recovery.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'customer_journey.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'expense_export.dart';
@@ -230,7 +231,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
   }
   @override
   Widget build(BuildContext context){
-    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(loading)return const WorkspaceLoadingPanel(title:'Loading expenses');
     if(!ready)return EditorPanel(title:'Expenses unavailable',child:Column(children:[Text(message??'Could not load expenses.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final query=search.text.trim().toLowerCase();
     final filtered=visible.where((r)=>(!unallocatedOnly||admin||projectMode||_f(r['unallocated_net_fils'])>0)&&rowText(r).join(' ').toLowerCase().contains(query)).toList();

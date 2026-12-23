@@ -1,6 +1,7 @@
 import 'incident_monitor.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'customer_journey.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'private_files.dart';
 import 'quotations_workspace.dart';
@@ -370,7 +371,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   }
   @override
   Widget build(BuildContext context){
-    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(loading)return const WorkspaceLoadingPanel(title:'Loading company records');
     if(error!=null)return Column(children:[Text(error!),OutlinedButton(onPressed:load,child:const Text('Retry'))]);
     final project=widget.projectsMode;
     final row=selected;

@@ -45,6 +45,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   bool trialEntryAvailable=false;
   String? get billingReturn=>Uri.base.queryParametersAll['billing']?.length==1?Uri.base.queryParameters['billing']:null;
   bool billingReturnHandled=false;
+  bool get requestedSubscription=>!billingReturnHandled&&wantsSubscriptionEntry(Uri.base,registrationEnabled:commercialRegistration,operatorConsole:operatorConsole);
+  String? get requestedPlan=>Uri.base.queryParametersAll['plan']?.length==1?customerPlan(Uri.base.queryParameters['plan']):null;
   bool needsMfa=false;
   Map<String,String> mfaFactors={};
   @override
@@ -292,7 +294,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     final profile = member;
     final billing = subscriptionStatus;
     if (profile == null && billing != null && error == null) {
-      return SubscriptionPage(status: billing, onRefresh: () => refresh(), onSignOut: signOut,paymentResult:billingReturn);
+      return SubscriptionPage(status: billing, onRefresh: () => refresh(), onSignOut: signOut,paymentResult:billingReturn,preferredPlan:requestedPlan,checkoutFirst:requestedSubscription);
     }
     final viewer = viewerWorkspace;
     if (profile == null && viewer != null && error == null) {
@@ -347,7 +349,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     final user=client.auth.currentUser!;
     return _FirstWorkspaceGate(key:ValueKey('welcome:${user.id}:${companies.map((c)=>c['id']).join(',')}'),
       storageKey:'infit.welcome.v1.${user.id}.${companies.map((c)=>c['id']).join(',')}',
-      workspace:workspace,status:billing,preferredPlan:customerPlan(user.userMetadata?['onboarding_plan']),
+      workspace:workspace,status:billing,preferredPlan:requestedSubscription?requestedPlan:customerPlan(user.userMetadata?['onboarding_plan']),
+      checkoutRequested:requestedSubscription,preferCheckout:requestedSubscription||user.userMetadata?['onboarding_preference']=='subscribe',
       paymentResult:billingReturnHandled?null:billingReturn,onContinue:()=>billingReturnHandled=true,
       onRefresh:()=>refresh(preserve:true),onSignOut:signOut);
   }
@@ -356,11 +359,12 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
 // Local preference affects presentation only, never access.
 class _FirstWorkspaceGate extends StatefulWidget {
   const _FirstWorkspaceGate({super.key,required this.storageKey,required this.workspace,required this.status,
-    required this.preferredPlan,required this.paymentResult,required this.onContinue,required this.onRefresh,required this.onSignOut});
+    required this.preferredPlan,required this.paymentResult,required this.checkoutRequested,required this.preferCheckout,required this.onContinue,required this.onRefresh,required this.onSignOut});
   final String storageKey;
   final Widget workspace;
   final Map<String,dynamic> status;
   final String? preferredPlan,paymentResult;
+  final bool checkoutRequested,preferCheckout;
   final VoidCallback onContinue;
   final Future<void> Function() onRefresh,onSignOut;
   @override
@@ -373,7 +377,7 @@ class _FirstWorkspaceGateState extends State<_FirstWorkspaceGate>{
   Future<void> read()async{
     bool seen=false;
     try{seen=(await SharedPreferences.getInstance()).getBool(widget.storageKey)??false;}catch(_){}
-    if(mounted)setState(()=>finished=seen&&!{'return','cancel'}.contains(widget.paymentResult));
+    if(mounted)setState(()=>finished=!shouldShowWorkspaceWelcome(seen:seen,checkoutRequested:widget.checkoutRequested,paymentResult:widget.paymentResult));
   }
   Future<void> proceed()async{
     widget.onContinue();
@@ -385,7 +389,7 @@ class _FirstWorkspaceGateState extends State<_FirstWorkspaceGate>{
     if(finished==null)return const JourneyLoading(title:'Getting your company ready');
     if(finished==true)return widget.workspace;
     return SubscriptionPage(status:widget.status,onRefresh:widget.onRefresh,onSignOut:widget.onSignOut,
-      preferredPlan:widget.preferredPlan,welcome:true,onContinue:proceed,paymentResult:widget.paymentResult);
+      preferredPlan:widget.preferredPlan,welcome:true,checkoutFirst:widget.preferCheckout,onContinue:proceed,paymentResult:widget.paymentResult);
   }
 }
 
@@ -407,7 +411,7 @@ class _LoginPageState extends State<LoginPage> {
   void initState(){super.initState();showSignup=widget.initialSignup&&registrationEnabled;}
   Future<void> register(String email,String password) async {
     final client=Supabase.instance.client;
-    final result=await client.auth.signUp(email:email,password:password,data:{if(customerPlan(widget.initialPlan)!=null)'onboarding_plan':widget.initialPlan});
+    final result=await client.auth.signUp(email:email,password:password,data:{if(customerPlan(widget.initialPlan)!=null)'onboarding_plan':widget.initialPlan,'onboarding_preference':widget.initialSubscribe?'subscribe':'trial'});
     if(result.session!=null){
       await client.auth.signOut();
       throw StateError('Email confirmation must be enabled');
