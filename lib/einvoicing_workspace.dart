@@ -62,6 +62,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   void dispose(){search.dispose();connection.dispose();super.dispose();}
   void refresh()=>setState((){invoicePage=0;selectedInvoices.clear();future=widget.loader(widget.companyId);});
   void selectMode(bool live){
+    if(live && const bool.fromEnvironment('ERP_STAGING_SIGNUP_APPROVED'))return;
     if(liveMode==live)return;
     setState((){
       liveMode=live;tab=live?7:9;invoicePage=0;selectedInvoices.clear();
@@ -321,9 +322,10 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
       ChoiceChip(key:const ValueKey('einvoice-sandbox-mode'),selected:!liveMode,
         avatar:const Icon(Icons.science_outlined),label:const Text('Sandbox'),onSelected:(_)=>selectMode(false)),
       ChoiceChip(key:const ValueKey('einvoice-live-mode'),selected:liveMode,
-        avatar:const Icon(Icons.verified_user_outlined),label:const Text('Live'),onSelected:(_)=>selectMode(true)),
+        avatar:const Icon(Icons.verified_user_outlined),label:const Text('Live'),onSelected:const bool.fromEnvironment('ERP_STAGING_SIGNUP_APPROVED')?null:(_)=>selectMode(true)),
     ]),
     const SizedBox(height:10),
+    if(const bool.fromEnvironment('ERP_STAGING_SIGNUP_APPROVED'))const Text('This private test environment is sandbox-only. Live sending is disabled.'),
     Text(liveMode
         ? 'Live uses your company records. You must confirm each invoice before sending.'
         : 'Practice only. Your accounts stay unchanged. Nothing goes to a real buyer or the FTA.',
