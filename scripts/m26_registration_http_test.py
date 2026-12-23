@@ -362,3 +362,35 @@ if sql("select to_regclass('erp_private.launch_pilot_gate') is not null;")=="t":
         assert sql("select erp_private.saas_entitlement(company_id,ends_before)->>'state' from erp_private.founder_access_events where company_id=:'c'::int;",{"c":c})=="unsubscribed"
     sql("update erp_private.launch_pilot_gate set enabled=false,launch_ends_before=date '2027-01-11'; update erp_private.registration_gate set enabled=false;")
     print("M44_LAUNCH_AND_14_DAY_TRIAL_NO_CHARGE_REPLAY_EXPIRY_PASS")
+
+if os.environ.get("M52_STRIPE_STAGE_TEST")=="1":
+    # The final M44 applicant is a distinct approved company with free access.
+    # Exercise the hosted ledger contract with synthetic verified evidence only.
+    def stage(action, payload):
+        return call("/rest/v1/rpc/erp_stage_stripe_command",data={"p_action":action,"p_data":payload},admin=True)
+    prepare={"user":applicant[0],"plan":"complete","price":"price_complete52"}
+    denied(lambda:rpc("erp_stage_stripe_command",token,{"p_action":"prepare","p_data":prepare}))
+    denied(lambda:rpc("erp_stage_stripe_command",None,{"p_action":"prepare","p_data":prepare}))
+    denied(lambda:stage("prepare",{**prepare,"user":other[0]}))
+    a=stage("prepare",prepare)
+    assert a["company_id"]==c and a["amount_fils"]==44900
+    assert stage("prepare",prepare)["attempt"]==a["attempt"]
+    denied(lambda:stage("prepare",{**prepare,"plan":"standard","price":"price_standard52"}))
+    stage("session",{"attempt":a["attempt"],"session":"cs_test_m52session"})
+    assert stage("lookup",{"session":"cs_test_m52session"})["attempt"]==a["attempt"]
+    payment={"attempt":a["attempt"],"event":"evt_m52paid","object":"in_m52paid","session":"cs_test_m52session","customer":"cus_m52","subscription":"sub_m52","price":"price_complete52","charge":"ch_m52paid","amount":44900,"currency":"aed","livemode":False,"start":str(today),"end":sql("select (:'d'::date+interval '1 month')::date;",{"d":str(today)})}
+    denied(lambda:stage("payment",{**payment,"amount":39900}))
+    denied(lambda:stage("payment",{**payment,"livemode":True}))
+    denied(lambda:stage("payment",{**payment,"session":"cs_test_other"}))
+    assert rpc("erp_my_subscription",token)["state"]=="complimentary"
+    assert stage("payment",payment)["status"]=="recorded"
+    assert stage("payment",payment)["status"]=="duplicate"
+    assert stage("payment",{**payment,"event":"evt_m52replay"})["status"]=="recorded"
+    ent=rpc("erp_my_subscription",token)
+    assert ent["state"]=="active" and ent["plan_code"]=="complete" and ent["amount_fils"]==44900 and ent["live_billing_eligible"] is False,ent
+    assert sql("select count(*) from erp_private.stage_stripe_receipts where company_id=:'c'::int;",{"c":c})=="1"
+    assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'c'::int;",{"c":c})=="1"
+    assert call("/rest/v1/erp_company?select=id",token,method="GET")==[{"id":c}]
+    stage("hold",{"attempt":a["attempt"],"event":"evt_m52refund","object":"ch_m52paid","reason":"refund_review"})
+    assert rpc("erp_my_subscription",token)["state"]=="billing_review"
+    print("M52_STAGE_STRIPE_AUTH_BINDING_EXACT_AMOUNT_REPLAY_AND_LIVE_LOCK_PASS")
