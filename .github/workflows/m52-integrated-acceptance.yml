@@ -1,0 +1,87 @@
+name: M52 integrated registration and ledger acceptance
+on:
+  push:
+    branches: [qa/m52-integrated-journey]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: m52-integrated-acceptance-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  synthetic-signup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check local confirmation parsing and origin guards
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_m32_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m39_schema_review.py'
+      - name: Enable signup only in this ephemeral runner config
+        run: |
+          python3 - <<'PY'
+          import pathlib, tomllib
+          p=pathlib.Path("supabase/config.toml")
+          s=p.read_text()
+          cfg=tomllib.loads(s)
+          assert cfg["project_id"]=="almaskan_erp_local"
+          assert cfg["auth"]["enable_signup"] is False
+          assert "email" not in cfg["auth"] and "local_smtp" not in cfg
+          assert s.count("enable_signup = false")==1
+          s=s.replace("enable_signup = false","enable_signup = true",1)
+          s+='\n[auth.email]\nenable_signup = true\nenable_confirmations = true\n\n[local_smtp]\nenabled = true\nport = 54324\n'
+          cfg=tomllib.loads(s)
+          assert cfg["auth"]["email"]["enable_confirmations"] is True
+          p.write_text(s)
+          PY
+      - name: Start disposable local database and Mailpit
+        run: npx --yes supabase@2.118.0 start
+      - name: Generate and install review-only commercial schema on disposable runner
+        run: |
+          npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
+          python3 -B scripts/m39_schema_review.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_stripe_to_erp_local.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m37_stripe_complete_candidate.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m52_stripe_staging_candidate.sql
+      - name: Real signup confirmation through local Mailpit then approval trial ERP and paid fixture
+        env:
+          M34_FOUNDER_TEST: '1'
+          M36_COMPLETE_TEST: '1'
+          M37_STRIPE_COMPLETE_TEST: '1'
+          M38_FOUNDER_TOTALS_TEST: '1'
+          M52_STRIPE_STAGE_TEST: '1'
+        run: |
+          set -o pipefail
+          npx --yes supabase@2.118.0 status -o json | python3 -B scripts/m26_registration_http_test.py --mailpit-signup
+      - name: Preserve tested review package (no deploy)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: commercial-schema-review-${{ github.sha }}
+          path: review-only/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stop disposable local stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop
+
+
+  client-and-edge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze lib/subscription_page.dart lib/marketing_handoff.dart lib/demo_main.dart lib/registration_pages.dart
+      - run: flutter test test/registration_pages_test.dart test/marketing_handoff_test.dart test/marketing_page_test.dart
+      - name: Type-check Stripe staging functions
+        run: npx --yes deno@2.6.5 check supabase/functions/stripe-staging-checkout/index.ts supabase/functions/stripe-staging-webhook/index.ts
