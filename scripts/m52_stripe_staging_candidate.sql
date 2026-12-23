@@ -108,7 +108,7 @@ revoke all on function public.erp_stage_stripe_command(text,jsonb) from public,a
 grant execute on function public.erp_stage_stripe_command(text,jsonb) to service_role;
 -- A sandbox receipt may activate ERP Complete but never authorizes real e-invoice sending.
 create or replace function erp_private.saas_entitlement(p_company integer,p_date date)
-returns jsonb language plpgsql stable security invoker set search_path=pg_catalog as $
+returns jsonb language plpgsql stable security invoker set search_path=pg_catalog as $$
 declare base jsonb; grant_row erp_private.founder_access_events%rowtype;
 begin
  base:=erp_private.saas_entitlement_without_hold(p_company,p_date);
@@ -130,5 +130,5 @@ begin
    return base||jsonb_build_object('state','complimentary','access_ends_before',grant_row.ends_before);
  end if;
  return base;
-end $;
+end $$;
 commit;
