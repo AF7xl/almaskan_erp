@@ -340,7 +340,8 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
         Icon(Icons.receipt_long_outlined,size:32,color:ErpStyle.muted),SizedBox(height:8),Text('No documents match this view'),
       ]))
       else Container(decoration:BoxDecoration(border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(12),color:Colors.white),clipBehavior:Clip.antiAlias,child:LayoutBuilder(builder:(context,c){
-        if(c.maxWidth<620)return Column(children:[
+        if(c.maxWidth<620){
+          return Column(children:[
           for(final row in rows)...[
             InkWell(onTap:()=>chooseDocument(row),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(children:[Expanded(child:Text(rowTitle(row),style:const TextStyle(fontWeight:FontWeight.w700))),Text(amount(row['total_fils'])),const SizedBox(width:8),Icon(selectedDocumentId==row['id']?Icons.expand_less:Icons.expand_more,size:18)]),
@@ -350,6 +351,7 @@ class _EInvoiceSandboxDocumentsState extends State<EInvoiceSandboxDocuments>{
             const Divider(),
           ],
         ]);
+        }
         return Column(children:[
           Container(color:ErpStyle.canvas,padding:const EdgeInsets.symmetric(horizontal:16,vertical:12),child:const Row(children:[
             Expanded(flex:3,child:Text('Document',style:TextStyle(fontWeight:FontWeight.w700,fontSize:12))),

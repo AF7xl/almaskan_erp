@@ -345,7 +345,18 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       onSignOut: signOut,
       onRefreshAccess: () => refresh(),
     );
-    if(!commercialRegistration || billing==null) return workspace;
+    if(!commercialRegistration) return workspace;
+    if(billing==null){
+      if(!requestedSubscription)return workspace;
+      return Scaffold(appBar:AppBar(title:const Text('Subscription setup')),body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:520),child:Card(child:Padding(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const Icon(Icons.info_outline,size:40,color:ErpStyle.brand),const SizedBox(height:16),
+        Text('No subscription is linked to this account',style:Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height:8),const Text('Stripe checkout requires an approved company with an eligible subscription record. Contact support or check again after company approval.'),
+        const SizedBox(height:18),FilledButton(onPressed:()=>refresh(),child:const Text('Check again')),
+        TextButton(onPressed:()=>setState(()=>billingReturnHandled=true),child:const Text('Return to workspace')),
+        TextButton(onPressed:signOut,child:const Text('Sign out')),
+      ])))))));
+    }
     final user=client.auth.currentUser!;
     return _FirstWorkspaceGate(key:ValueKey('welcome:${user.id}:${companies.map((c)=>c['id']).join(',')}'),
       storageKey:'infit.welcome.v1.${user.id}.${companies.map((c)=>c['id']).join(',')}',
