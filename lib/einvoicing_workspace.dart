@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'einvoice_selection.dart';
 import 'einvoice_draft_register.dart';
@@ -36,7 +37,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
   late WafeqSandboxController connection;
   final search=TextEditingController();
   bool liveMode=false;
-  bool sandboxLoaded=false;
+  Timer? connectionTimer;
   int tab=10;
   int invoicePage=0;
   static const invoicePageSize=50;
@@ -47,7 +48,8 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     // Load invoice history only when the outgoing tab is opened.
     future=Future.value(<Map<String,dynamic>>[]);
     connection=WafeqSandboxController(companyId:widget.companyId,call:widget.connectionCall);
-    sandboxLoaded=false;
+    connectionTimer?.cancel();
+    connectionTimer=null;
   }
   @override
   void initState(){super.initState();setup();}
@@ -59,11 +61,12 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     }else if(oldWidget.loader!=widget.loader){invoicePage=0;selectedInvoices.clear();future=liveMode&&tab==2?widget.loader(widget.companyId):Future.value(<Map<String,dynamic>>[]);}
   }
   @override
-  void dispose(){search.dispose();connection.dispose();super.dispose();}
+  void dispose(){connectionTimer?.cancel();search.dispose();connection.dispose();super.dispose();}
   void refresh()=>setState((){invoicePage=0;selectedInvoices.clear();future=widget.loader(widget.companyId);});
   void selectMode(bool live){
     if(live && const bool.fromEnvironment('ERP_STAGING_SIGNUP_APPROVED'))return;
     if(liveMode==live)return;
+    connectionTimer?.cancel();
     setState((){
       liveMode=live;tab=live?7:10;invoicePage=0;selectedInvoices.clear();
       search.clear();filter='all';dates=null;future=Future.value(<Map<String,dynamic>>[]);
@@ -73,9 +76,14 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     if(!widget.showDiagnostics && (value==0 || value==6))return;
     if(!(liveMode?const [7,2,5,8,3,4]:const [9,0,1,6,10]).contains(value))return;
     setState((){tab=value;invoicePage=0;selectedInvoices.clear();if(liveMode&&value==2)future=widget.loader(widget.companyId);});
-    if(!liveMode&&value!=9&&value!=10&&!sandboxLoaded){
-      sandboxLoaded=true;
-      connection.refresh();
+    connectionTimer?.cancel();
+    if(!liveMode&&value!=9&&value!=10){
+      unawaited(connection.refresh());
+      if(value==1){
+        connectionTimer=Timer.periodic(const Duration(seconds:30), (_){
+          if(mounted&&!liveMode&&tab==1) unawaited(connection.refresh(automatic:true));
+        });
+      }
     }
   }
   String invoiceId(EInvoiceReadiness row)=>EInvoiceReadiness.field(row.invoice,'id');

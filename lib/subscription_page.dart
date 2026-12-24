@@ -9,7 +9,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// Access decisions come only from server-side entitlement.
 class SubscriptionPage extends StatelessWidget {
   const SubscriptionPage({super.key, required this.status, required this.onRefresh,
-    this.onSignOut,this.welcome=false,this.onContinue,this.preferredPlan,this.paymentResult,this.checkoutFirst=false});
+    this.onSignOut,this.welcome=false,this.onContinue,this.preferredPlan,this.paymentResult,this.checkoutFirst=false,this.billingCall=callStagingBilling});
+  final BillingCall billingCall;
   final bool welcome,checkoutFirst;
   final String? preferredPlan,paymentResult;
   final VoidCallback? onContinue;
@@ -72,7 +73,11 @@ class SubscriptionPage extends StatelessWidget {
             if(paymentResult=='cancel')const Card(child:Padding(padding:EdgeInsets.all(18),child:Text('Checkout was closed. Check your subscription before trying again.'))),
             if(canCheckout&&checkoutFirst)...[_SandboxCheckout(preferredPlan:preferredPlan),const SizedBox(height:16)],
             if(state!='active')ErpPageBanner(title:title,description:guidance,icon:statusIcon)
-            else Text('Your subscription',style:Theme.of(context).textTheme.headlineMedium),
+            else ...[
+              Text('Subscription & billing',style:Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height:6),
+              const Text('Manage your company plan, access and renewal preferences.'),
+            ],
             const SizedBox(height:16),
             Card(child:Padding(padding:const EdgeInsets.all(22),
               child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
@@ -100,6 +105,8 @@ class SubscriptionPage extends StatelessWidget {
                       Expanded(child:Text('Access through $label (UAE time)',style:const TextStyle(fontWeight:FontWeight.w700))),
                     ])),
                 ],
+                const Divider(height:34),
+                Row(children:[const Icon(Icons.calendar_month_outlined,size:20,color:ErpStyle.muted),const SizedBox(width:10),const Expanded(child:Text('Billing cycle')),Text(state=='active'?'Monthly':free?'Free access':'Not active',style:const TextStyle(fontWeight:FontWeight.w700))]),
                 const SizedBox(height:20),
                 Wrap(spacing:12,runSpacing:10,alignment:WrapAlignment.start,children:[
                   OutlinedButton.icon(onPressed:onRefresh,icon:const Icon(Icons.refresh),label:const Text('Check subscription')),
@@ -113,10 +120,14 @@ class SubscriptionPage extends StatelessWidget {
                 if(welcome&&onContinue!=null&&{'trial','active','grace','complimentary'}.contains(state))...[
                   const SizedBox(height:10),OutlinedButton.icon(onPressed:onContinue,icon:const Icon(Icons.arrow_forward),label:Text(free?'Continue with free access':'Open my workspace')),
                 ],
-                if(state=='active')const Padding(padding:EdgeInsets.only(top:12),child:Text('Manage renewal or cancellation through support. The access date above reflects confirmed access.')),
+                if(state=='active'&&!sandboxCheckout)const Padding(padding:EdgeInsets.only(top:12),child:Text('Contact support to manage this subscription.')),
                 if(onSignOut!=null)TextButton(onPressed:onSignOut,child:const Text('Sign out')),
               ]),
             )),
+            if(state=='active'&&sandboxCheckout&&status['company_id'] is int)...[
+              const SizedBox(height:16),
+              _SubscriptionManagement(key:ValueKey(status['company_id']),companyId:status['company_id'] as int,call:billingCall),
+            ],
             if(canCheckout&&!checkoutFirst)...[const SizedBox(height:12),_SandboxCheckout(preferredPlan:preferredPlan)],
             const SizedBox(height:12),
             const Card(child:Padding(padding:EdgeInsets.all(16),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -185,3 +196,92 @@ class _SandboxCheckoutState extends State<_SandboxCheckout>{
     ])));
 }
 
+
+typedef BillingCall = Future<Map<String,dynamic>> Function(int companyId,String action,bool confirmed);
+Future<Map<String,dynamic>> callStagingBilling(int companyId,String action,bool confirmed) async {
+  final response=await Supabase.instance.client.functions.invoke('stripe-staging-checkout',body:{
+    'company_id':companyId,'action':action,'confirmed':confirmed,
+  });
+  if(response.status!=200||response.data is! Map) throw StateError('Billing unavailable');
+  return Map<String,dynamic>.from(response.data as Map);
+}
+
+class _SubscriptionManagement extends StatefulWidget {
+  const _SubscriptionManagement({super.key,required this.companyId,required this.call});
+  final int companyId;
+  final BillingCall call;
+  @override
+  State<_SubscriptionManagement> createState()=>_SubscriptionManagementState();
+}
+class _SubscriptionManagementState extends State<_SubscriptionManagement>{
+  Map<String,dynamic>? details;
+  bool busy=false;
+  String? error;
+  @override
+  void initState(){super.initState();load('subscription_status');}
+  Future<void> load(String action) async {
+    if(busy)return;
+    setState((){busy=true;error=null;});
+    try{
+      final result=await widget.call(widget.companyId,action,action!='subscription_status');
+      if(!mounted)return;
+      if(result['managed']!=true&&result['managed']!=false)throw StateError('Unverified billing response');
+      setState(()=>details=result);
+    }catch(_){
+      if(mounted)setState((){details=null;error='Billing status could not be confirmed. Check again before making changes.';});
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> change(bool cancel) async{
+    final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(cancel?'Cancel your plan?':'Resume automatic renewal?'),
+      content:Text(cancel?'Your subscription will not renew after the current paid period. You can continue using InfitBooks until your confirmed access ends. Your records will not be deleted.':'Your plan will renew automatically at the end of the current billing period.'),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(cancel?'Keep my plan':'Go back')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),style:cancel?FilledButton.styleFrom(backgroundColor:Theme.of(ctx).colorScheme.error):null,
+          child:Text(cancel?'Confirm cancellation':'Resume renewal')),
+      ],
+    ));
+    if(accepted==true&&mounted)await load(cancel?'cancel_plan':'resume_plan');
+  }
+  @override
+  Widget build(BuildContext context){
+    final t=Theme.of(context).textTheme;
+    final managed=details?['managed']==true;
+    final active=details?['status']=='active';
+    final cancel=details?['cancel_at_period_end']==true;
+    final raw=details?['period_end'];
+    final end=raw is int?DateTime.fromMillisecondsSinceEpoch(raw*1000,isUtc:true).add(const Duration(hours:4)):null;
+    final date=end==null?'Not confirmed':'${end.day.toString().padLeft(2,'0')}/${end.month.toString().padLeft(2,'0')}/${end.year} (UAE)';
+    return Card(child:Padding(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[
+        const Icon(Icons.credit_card_outlined,color:ErpStyle.brand),
+        const SizedBox(width:12),
+        Expanded(child:Text('Plan management',style:t.titleLarge)),
+        IconButton(onPressed:busy?null:()=>load('subscription_status'),tooltip:'Refresh billing status',icon:const Icon(Icons.refresh)),
+      ]),
+      if(busy)const LinearProgressIndicator(),
+      if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!)),
+      if(details?['managed']==false)const Padding(padding:EdgeInsets.only(top:12),child:Text('This plan is managed by InfitBooks support. Contact support for changes.')),
+      if(managed)...[
+        const SizedBox(height:14),
+        Row(children:[Expanded(child:Text('Renewal',style:t.bodyLarge)),Text(active?(cancel?'Cancelled at period end':'Automatic'):'Not active',style:const TextStyle(fontWeight:FontWeight.w700))]),
+        const Divider(height:26),
+        Row(children:[Expanded(child:Text(cancel?'Subscription ends':'Current period ends')),Text(date,style:const TextStyle(fontWeight:FontWeight.w700))]),
+        const Divider(height:30),
+        if(active)...[
+          Text(cancel?'Resume subscription':'Cancel plan',style:t.titleMedium),
+          const SizedBox(height:6),
+          Text(cancel?'Keep your subscription renewing automatically.':'Stop automatic renewal. Keep access for the remainder of your paid period.'),
+          const SizedBox(height:12),
+          Align(alignment:Alignment.centerLeft,child:OutlinedButton(
+            style:cancel?null:OutlinedButton.styleFrom(foregroundColor:Theme.of(context).colorScheme.error),
+            onPressed:busy?null:()=>change(!cancel),
+            child:Text(cancel?'Resume plan':'Cancel plan'),
+          )),
+        ],
+        const SizedBox(height:12),
+        const Text('Sandbox subscription · No real charges',style:TextStyle(color:ErpStyle.muted,fontSize:12)),
+      ],
+    ])));
+  }
+}

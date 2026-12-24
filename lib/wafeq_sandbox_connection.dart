@@ -30,7 +30,7 @@ Future<Map<String,dynamic>> callSandboxConnection(int companyId,String action) a
 }
 
 /// One controller per active company. Both tabs read the same status.
-/// "Connected" refers to the recorded sandbox authorization, not a live API probe.
+/// A connected badge requires a successful provider access check.
 class WafeqSandboxController extends ChangeNotifier {
   WafeqSandboxController({
     required this.companyId,
@@ -159,7 +159,7 @@ class WafeqSandboxController extends ChangeNotifier {
   String? get nextContract=>contract?['next_stage']?.toString();
   bool get canPrepareContract=>canValidateFixtures&&contract?['state']=='not_prepared';
   bool get canSendContract=>canValidateFixtures&&const ['advance','progress','final'].contains(nextContract);
-  bool get canTrackContract=>canProbe&&contract?['state']=='prepared'&&(contract?['rows'] as List? ?? []).any((r)=>r is Map&&r['status']=='accepted');
+  bool get canTrackContract=>connected&&canProbe&&contract?['state']=='prepared'&&(contract?['rows'] as List? ?? []).any((r)=>r is Map&&r['status']=='accepted');
   bool get canVerifyContractXml=>canTrackContract&&invoicePermission&&!upgradePending&&(contract?['rows'] as List? ?? []).any((r)=>r is Map&&r['status']=='accepted'&&(!const ['matched','mismatch'].contains(r['xml_status'])||r['xml_result'] is! Map||r['xml_result']['verifier_version']!=2));
   void readContract(Object? value){contract=value is Map?Map<String,dynamic>.from(value):null;}
   Future<void> contractOperation(String action) async{
@@ -184,7 +184,7 @@ class WafeqSandboxController extends ChangeNotifier {
     finally{if(!_disposed){busy=false;_changed();}}
   }
 
-  bool get canValidateFixtures=>canProbe&&invoicePermission&&!upgradePending;
+  bool get canValidateFixtures=>connected&&canProbe&&invoicePermission&&!upgradePending;
   Future<void> validateFixtures() async{
     if(!canValidateFixtures||_disposed)return;
     busy=true;fixtureResult=null;_changed();
@@ -193,8 +193,8 @@ class WafeqSandboxController extends ChangeNotifier {
     finally{if(!_disposed){busy=false;_changed();}}
   }
   String? get sampleState=>sample?['status']?.toString();
-  bool get canSend=>canProbe&&invoicePermission&&!upgradePending&&sampleState=='validated';
-  bool get canTrack=>canProbe&&invoicePermission&&!upgradePending&&sampleState=='accepted';
+  bool get canSend=>connected&&canProbe&&invoicePermission&&!upgradePending&&sampleState=='validated';
+  bool get canTrack=>connected&&canProbe&&invoicePermission&&!upgradePending&&sampleState=='accepted';
   void readSample(Object? value){sample=value is Map?Map<String,dynamic>.from(value):null;}
   String get sampleLabel=>switch(sampleState){
     'validated'=>'Validated — ready for sandbox submission',
@@ -206,8 +206,8 @@ class WafeqSandboxController extends ChangeNotifier {
   };
   bool get invoicePermission=>status?['invoice_permission']==true;
   bool get upgradePending=>const ['pending','exchanging'].contains(status?['upgrade_state']);
-  bool get canUpgrade=>canProbe&&!invoicePermission&&!upgradePending;
-  bool get canValidate=>canProbe&&invoicePermission&&!upgradePending&&sample==null;
+  bool get canUpgrade=>connected&&canProbe&&!invoicePermission&&!upgradePending;
+  bool get canValidate=>connected&&canProbe&&invoicePermission&&!upgradePending&&sample==null;
   String get validationLabel=>switch(validation?['validation_status']){
     'validated'=>'Sample invoice validated',
     'invalid'=>'Sample invoice has validation errors',
@@ -230,7 +230,7 @@ class WafeqSandboxController extends ChangeNotifier {
   };
   String? get state=>status?['state']?.toString();
   bool get configured=>status?['configured']==true;
-  bool get connected=>configured&&state=='authorized'&&!busy&&!const ['rejected','authorization_required','access_denied'].contains(apiStatus);
+  bool get connected=>configured&&state=='authorized'&&apiVerified;
   bool get canConnect=>!busy&&configured&&status?['provider_setup']?['api_key_ready']!=false&&['not_connected','retry'].contains(state);
   String get label=>busy?'Checking connection':switch(state){
     'authorized'=>!configured?'Authorization saved — setup required':connected?'Connected (Sandbox)':'Check connection',
@@ -242,7 +242,7 @@ class WafeqSandboxController extends ChangeNotifier {
   Color get statusColor=>connected?const Color(0xFF167548):busy?const Color(0xFF706B76):const Color(0xFF996000);
   void _changed(){if(!_disposed)notifyListeners();}
   Future<void> refresh({bool automatic = false}) async {
-    if (busy || _disposed || _polling || (automatic && !awaitingApproval)) return;
+    if (busy || _disposed || _polling || (automatic && !awaitingApproval && state != 'authorized' && state != 'retry')) return;
     _polling = true;
     if (!automatic) {
       busy = true;
@@ -266,6 +266,8 @@ class WafeqSandboxController extends ChangeNotifier {
         throw StateError('Unexpected provider environment');
       }
       status = result;
+      apiStatus = result['api_status']?.toString();
+      checkedAt = apiStatus == 'verified' ? result['checked_at']?.toString() : null;
       _updateWindow(result);
       if (!canReopen || message == _pollError) message = null;
       readSample(result['sample']);
@@ -298,7 +300,7 @@ class WafeqSandboxController extends ChangeNotifier {
         apiStatus=const ['verified','setup_required','rejected','authorization_required','access_denied','unavailable'].contains(value)?value as String:'unavailable';
         checkedAt=apiStatus=='verified'?result['checked_at']?.toString():null;
         if(apiStatus=='setup_required')message='Connection setup is incomplete. Contact your administrator.';
-        if(apiStatus=='rejected')message='Access could not be confirmed. Ask your administrator to check this connection.';
+        if(apiStatus=='rejected')message='Wafeq no longer confirms access. Refresh to reconnect if permission was removed.';
       }
     }catch(_){if(!_disposed){apiStatus='unavailable';message='Unable to check your connection. Try again.';}}
     finally{if(!_disposed){busy=false;_changed();}}
@@ -504,12 +506,14 @@ class WafeqSandboxConnection extends StatelessWidget {
         const SizedBox(height: 12),
         if (c.awaitingApproval) _ApprovalGuide(c)
         else if (setupMissing) const Text('Practice is unavailable. Contact InfitBooks support to finish setup.')
-        else if (c.state == 'retry') const Text('Approval expired or was cancelled. Select Connect $invoiceProviderName to try again.')
+        else if (c.state == 'retry') Text(c.apiStatus=='rejected'?'Access was refused by $invoiceProviderName. Select Connect to authorize your business again.':'Approval expired or was cancelled. Select Connect $invoiceProviderName to try again.')
         else if (ready) const Text('You can practise with a sample or a copy of your own invoice.')
+        else if (connected && !c.connected) const Text('We could not verify the connection. Refresh before sending invoices.')
         else if (connected && !c.invoicePermission) const Text('Approve invoice permissions to practise sending a test invoice.')
         else if (!connected && c.status != null) const Text('Choose a test business in the new tab and approve access. You only need to connect once.'),
         if (connected && !c.awaitingApproval) ...[
           if (c.status?['tin'] != null) Text('Test business ID  ${c.status?['tin']}'),
+          if (c.checkedAt != null) const Text('Access checked with Wafeq.'),
           if (c.apiStatus != null) Text(c.apiLabel),
         ],
         const SizedBox(height: 16),

@@ -1,3 +1,4 @@
+import {reconnectAllowed,providerAccess} from "./connection_status.mjs";
 import {createConfiguredEdgeReporter,sandboxFailureReason} from "../_shared/edge_incident.mjs";
 const reportEdgeIncident=createConfiguredEdgeReporter();
 import { objectValue, parseTracking } from "./tracking.ts";
@@ -554,10 +555,9 @@ async function probe(row:Row|undefined,user:string,company:number){
     await response.body?.cancel();
     if(!await activeAccess(user,company))return {api_status:"access_denied"};
     const current=await getRow(company);
-    if(current?.attempt_id!==row.attempt_id||current.status!=="authorized")return {api_status:"authorization_required"};
+    if(current?.attempt_id!==row.attempt_id||current.grant_id!==row.grant_id||current.status!=="authorized")return {api_status:"authorization_required"};
     if(response.status===200)return {api_status:"verified",checked_at:now()};
-    if([401,403,404].includes(response.status))return {api_status:"rejected",http_status:response.status};
-    return {api_status:"unavailable",http_status:response.status};
+    return {api_status:providerAccess(response.status),http_status:response.status};
   }catch{return {api_status:"unavailable"};}
 }
 // No provider calls, no financial writes. Read only the authenticated
@@ -861,10 +861,19 @@ Deno.serve(async(req:Request)=>{
     if(!Number.isInteger(company)||company<=0||![...customerSandboxActions,"status","start","start_customer","probe","upgrade","validate_sample","send_sample","track_sample","validate_percentage_fixtures","prepare_contract","send_contract_advance","send_contract_progress","send_contract_final","track_contract","verify_contract_xml","preview_erp_invoice","prepare_erp_draft","prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","recover_erp_test","list_local_drafts","recheck_local_draft","prepare_reviewed_erp_draft","production_gate"].includes(data.action))return json({error:"Invalid request"},400);
     if(!await requestAccess(req,company)||!await activeAccess(user,company))return json({error:"Company access denied"},403);
     if(customerSandboxActions.includes(data.action)){
+      let verifiedGrant:string|null=null;
       const workflow=createCustomerSandboxWorkflow({
         rest,loadSource:loadCustomerSandboxSource,
         allowed:async(id:string,companyId:number)=>id===user&&companyId===company&&await requestAccess(req,companyId)&&await activeAccess(id,companyId),
-        getConnection:async(companyId:number)=>{const row=await getRow(companyId);return permitted(row)?row:null;},
+        getConnection:async(companyId:number)=>{
+          const row=await getRow(companyId);
+          if(!row||!permitted(row))return null;
+          const binding=row.attempt_id+":"+row.grant_id;
+          if(verifiedGrant===binding)return row;
+          if((await probe(row,user,companyId)).api_status!=="verified")return null;
+          verifiedGrant=binding;
+          return row;
+        },
         provider:createWafeqSandboxProvider({getKey:sandboxKey,parseTracking,verifyXml:verifyCustomerSandboxXml})
       });
       return json(await workflow(user,company,data.action,data));
@@ -876,7 +885,11 @@ Deno.serve(async(req:Request)=>{
     if(data.action==="prepare_reviewed_erp_draft")return json(await prepareReviewedDraft(user,company,data.invoice_id,data.options??{}));
     if(data.action==="production_gate")return json({mode:"sandbox_only",send_enabled:false,requirements:["live_asp_subscription","live_company_onboarding","verified_seller_and_buyer_identity","tax_and_credit_note_review","live_submission_and_tracking_acceptance"]});
     const existing=await getRow(company);
-    if(data.action==="status")return json({environment:"sandbox",configured,provider_setup:{callback_ready:callbackConfig!==null,callback_kind:callbackConfig?.kind??"unavailable",hosted_callback_ready:callbackConfig?.kind==="hosted",oauth_credentials_ready:/^ocl_[A-Za-z0-9_-]+$/.test(clientId)&&!!clientSecret,api_key_ready:sandboxKey()!==null},state:stateOf(existing),...pendingWindow(existing,user),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company)),erp_test:publicErpTest(existing,await getErpTest(company)),erp_test_webhook:await latestSandboxEvent(existing,await getErpTest(company))}: {})});
+    if(data.action==="status"){
+      const access=existing?.status==="authorized"&&!["pending","exchanging"].includes(upgradeState(existing))?await probe(existing,user,company):{api_status:"authorization_required"};
+      const reconnect=reconnectAllowed(access);
+      return json({environment:"sandbox",configured,...access,provider_setup:{callback_ready:callbackConfig!==null,callback_kind:callbackConfig?.kind??"unavailable",hosted_callback_ready:callbackConfig?.kind==="hosted",oauth_credentials_ready:/^ocl_[A-Za-z0-9_-]+$/.test(clientId)&&!!clientSecret,api_key_ready:sandboxKey()!==null},state:reconnect?"retry":stateOf(existing),...pendingWindow(existing,user),...(existing?.status==="authorized"?{tin:existing.tin,invoice_permission:existing.approved_scopes.includes("invoices:write"),upgrade_state:upgradeState(existing),sample:publicSample(existing,await getSample(company)),contract:contractPublic(existing,await contractRows(company)),erp_test:publicErpTest(existing,await getErpTest(company)),erp_test_webhook:await latestSandboxEvent(existing,await getErpTest(company))}: {})});
+    }
     if(["prepare_erp_test","send_erp_test","track_erp_test","verify_erp_test_xml","recover_erp_test"].includes(data.action))return json(await erpTestOperation(existing,user,company,data.action));
     if(data.action==="upgrade")return await startUpgrade(existing,user);
     if(data.action==="validate_sample")return json(await validateSample(existing,user,company));
@@ -886,12 +899,17 @@ Deno.serve(async(req:Request)=>{
     if(data.action==="track_sample")return json(await trackSample(existing,user,company));
     if(data.action==="probe")return json(await probe(existing,user,company));
     if(!configured||(data.action==="start_customer"&&!sandboxKey()))return json({error:"Administrator must configure sandbox credentials first"},409);
-    if(existing&&["pending","exchanging","authorized"].includes(stateOf(existing)))return json({error:"Existing authorization or attempt. Refresh status."},409);
+    if(existing&&["pending","exchanging","authorized"].includes(stateOf(existing))){
+      // Reconnect only after a current grant-specific refusal, never on timeout or invalid shared key.
+      if(existing.status!=="authorized"||["pending","exchanging"].includes(upgradeState(existing)))return json({error:"Existing authorization or attempt. Refresh status."},409);
+      const access=await probe(existing,user,company);
+      if(!reconnectAllowed(access))return json({error:"Existing authorization or connection check unavailable. Refresh status."},409);
+    }
     const state=b64(bytes(32)),verifier=b64(bytes(64)),attempt=crypto.randomUUID(),external="almaskan-sandbox-"+attempt;
     const requestedScopes=data.action==="start_customer"?["invoices:read","invoices:write"]:["invoices:read"];
-    const record={company_id:company,attempt_id:attempt,initiator:user,requested_scopes:requestedScopes,approved_scopes:["invoices:read"],state_hash:hex(await digest(state)),pkce_verifier:verifier,external_id:external,status:"pending",expires_at:new Date(Date.now()+600000).toISOString(),taxpayer_id:null,grant_id:null,tin:null,updated_at:now()};
+    const record={...clearUpgrade,company_id:company,attempt_id:attempt,initiator:user,requested_scopes:requestedScopes,approved_scopes:["invoices:read"],state_hash:hex(await digest(state)),pkce_verifier:verifier,external_id:external,status:"pending",expires_at:new Date(Date.now()+600000).toISOString(),taxpayer_id:null,grant_id:null,tin:null,updated_at:now()};
     if(existing){
-      const changed=await rest(TABLE,{attempt_id:"eq."+existing.attempt_id,status:"eq."+existing.status},"PATCH",record);
+      const changed=await rest(TABLE,{attempt_id:"eq."+existing.attempt_id,status:"eq."+existing.status,grant_id:existing.grant_id?"eq."+existing.grant_id:"is.null"},"PATCH",record);
       if(changed.length!==1)return json({error:"Another authorization attempt started"},409);
     }else{
       await rest(TABLE,{},"POST",record);

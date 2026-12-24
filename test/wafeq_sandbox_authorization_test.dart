@@ -18,6 +18,16 @@ Future<void> showPanel(WidgetTester tester, WafeqSandboxController c) async {
 }
 
 void main() {
+  test('recorded grant is not connected until verified; rejected grant can reconnect', () async {
+    var reply=<String,dynamic>{...ready,'state':'authorized','api_status':'verified'};
+    final c=WafeqSandboxController(companyId:1,call:(_,__) async=>reply);
+    addTearDown(c.dispose);
+    await c.refresh(); expect(c.connected,isTrue);
+    reply={...ready,'state':'authorized','api_status':'unavailable'};
+    await c.refresh(automatic:true); expect(c.connected,isFalse);expect(c.canConnect,isFalse);
+    reply={...ready,'state':'retry','api_status':'rejected'};
+    await c.refresh(); expect(c.connected,isFalse);expect(c.canConnect,isTrue);
+  });
   testWidgets('blocked popup reopens the same request and automatically detects approval', (tester) async {
     final actions = <String>[];
     final opened = <Uri>[];
@@ -28,7 +38,7 @@ void main() {
       call: (_, action) async {
         actions.add(action);
         if (action == 'start_customer') return {...window, 'authorization_url': url};
-        return {...ready, 'state': 'authorized', 'invoice_permission': true};
+        return {...ready, 'state': 'authorized', 'invoice_permission': true, 'api_status':'verified'};
       },
     )..status = {...ready};
     await showPanel(tester, c);
@@ -105,9 +115,9 @@ void main() {
       openBrowser: (uri) async { opened.add(uri); return true; },
       call: (_, action) async {
         if (action == 'upgrade') return {...window, 'authorization_url': url};
-        return {...ready, ...window, 'state': 'authorized', 'upgrade_state': stage};
+        return {...ready, ...window, 'state': 'authorized', 'upgrade_state': stage, 'api_status':'verified'};
       },
-    )..status = {...ready, 'state': 'authorized'};
+    )..status = {...ready, 'state': 'authorized'}..apiStatus='verified';
     addTearDown(c.dispose);
     await c.approveInvoicePermission();
     await c.refresh();

@@ -61,7 +61,17 @@ Deno.serve(async req=>{
     }else if(kind.startsWith("customer.subscription.")){
       const sub=await stripe.subscriptions.retrieve(String(obj.id));
       subId=sub.id;customerId=id(sub.customer);
-      if(["active","trialing"].includes(sub.status)&&!sub.cancel_at_period_end&&kind!=="customer.subscription.deleted"&&kind!=="customer.subscription.paused")return json({status:"observed"});
+      if(sub.livemode)throw Error("Live subscription refused");
+      if(["active","trialing"].includes(sub.status)&&kind!=="customer.subscription.deleted"&&kind!=="customer.subscription.paused"){
+        if(!sub.cancel_at_period_end)return json({status:"observed"});
+        // Scheduled cancellation does not revoke the already paid entitlement.
+        const a=await command("lookup",{subscription:subId,customer:customerId});
+        if(a&&a.subscription_id===subId&&a.customer_id===customerId&&!sub.items.has_more&&sub.items.data.length===1&&sub.items.data[0].price.id===a.price_id&&sub.items.data[0].quantity===1)return json({status:"cancellation scheduled"});
+      }
+      if(sub.status==="canceled"&&sub.cancellation_details?.reason==="cancellation_requested"&&sub.ended_at&&sub.items.data.length===1&&!sub.items.has_more&&sub.ended_at>=sub.items.data[0].current_period_end){
+        const a=await command("lookup",{subscription:subId,customer:customerId});
+        if(a&&a.subscription_id===subId&&a.customer_id===customerId&&sub.items.data[0].price.id===a.price_id&&sub.items.data[0].quantity===1)return json({status:"period ended"});
+      }
     }else if(kind==="charge.refunded"||kind==="charge.dispute.created"||kind==="radar.early_fraud_warning.created"){
       const charge=await stripe.charges.retrieve(kind==="charge.refunded"?String(obj.id):id(obj.charge));
       customerId=id(charge.customer);

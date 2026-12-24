@@ -1,7 +1,7 @@
 name: M52 integrated registration and ledger acceptance
 on:
   push:
-    branches: [qa/m52-integrated-journey]
+    branches: [qa/m52-integrated-journey, qa/m56-connection-billing]
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,6 +47,7 @@ jobs:
           docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_stripe_to_erp_local.sql
           docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m37_stripe_complete_candidate.sql
           docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m52_stripe_staging_candidate.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m56_subscription_management.sql
       - name: Real signup confirmation through local Mailpit then approval trial ERP and paid fixture
         env:
           M34_FOUNDER_TEST: '1'
@@ -82,8 +83,9 @@ jobs:
           channel: stable
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze lib/main.dart lib/auth_gate.dart lib/live_workspace.dart lib/report_workspace.dart lib/records_workspace.dart lib/payments_workspace.dart lib/expenses_workspace.dart lib/company_settings.dart lib/customer_journey.dart lib/einvoice_outcome.dart lib/einvoice_sandbox_documents.dart lib/subscription_page.dart lib/marketing_handoff.dart lib/demo_main.dart lib/registration_pages.dart lib/einvoicing_workspace.dart
-      - run: flutter test test/customer_journey_test.dart test/registration_pages_test.dart test/marketing_handoff_test.dart test/marketing_page_test.dart
-      - run: flutter test --dart-define=ERP_STAGING_SIGNUP_APPROVED=true --dart-define=ERP_ENV=staging test/customer_journey_test.dart
+      - run: flutter test test/customer_journey_test.dart test/wafeq_sandbox_authorization_test.dart test/registration_pages_test.dart test/marketing_handoff_test.dart test/marketing_page_test.dart
+      - run: flutter test --dart-define=ERP_STAGING_SIGNUP_APPROVED=true --dart-define=ERP_ENV=staging test/customer_journey_test.dart test/m56_subscription_management_test.dart
+      - run: node --test supabase/functions/wafeq-sandbox-connect/connection_status.test.mjs
       - name: Type-check Stripe staging functions
         run: npx --yes deno@2.6.5 check supabase/functions/stripe-staging-checkout/index.ts supabase/functions/stripe-staging-webhook/index.ts
 
