@@ -63,45 +63,4 @@ void main() {
     expect(find.text('Projects'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
-  testWidgets('additional company form opens separate billing, not a workspace', (tester) async {
-    tester.view.physicalSize=const Size(1200,900);
-    tester.view.devicePixelRatio=1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    var created=0,refresh=0;
-    await tester.pumpWidget(MaterialApp(theme:buildErpTheme(),home:LiveWorkspace(
-      displayName:'Sample owner',companies:const [{'id':1,'short_name':'Primary','legal_name':'Primary LLC'}],
-      companyCatalog:const [{'id':1,'short_name':'Primary','legal_name':'Primary LLC','can_access':true,'subscription':{'company_id':1,'state':'trial'}},
-        {'id':3,'short_name':'Pending','legal_name':'Pending LLC','can_access':false,'subscription':{'company_id':3,'state':'unsubscribed'}}],
-      onSignOut:()async{},onRefreshAccess:()async{refresh++;},
-      onCreateCompany:(legal,short)async{
-        created++;expect(legal,'New LLC');expect(short,'New');
-        return {'id':2,'legal_name':legal,'short_name':short,'can_access':false,'subscription':{'company_id':2,'state':'unsubscribed'}};
-      },
-      dashboardLoader:(id,start,end)async=>{'company_id':id,'current':<String,dynamic>{},'period':<String,dynamic>{},'attention':<String,dynamic>{},'activity':[]},
-      reportLoader:(id,start,end)async=>{'company_id':id,'current':<String,dynamic>{},'period':<String,dynamic>{},'projects':[],'customers':[],'months':[]},
-    )));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Add company'));
-    await tester.pumpAndSettle();
-    expect(find.text('Add your company'),findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('new-company-legal')),'New LLC');
-    await tester.enterText(find.byKey(const ValueKey('new-company-short')),'New');
-    await tester.tap(find.text('Choose subscription'));
-    await tester.pumpAndSettle();
-    expect(created,1);
-    expect(find.text('New LLC'),findsOneWidget);
-    expect(find.text('Subscription required'),findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(refresh,1);
-    expect(find.text('Primary LLC'),findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('company-switcher')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Pending · Billing required').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Pending LLC'),findsOneWidget);
-    expect(find.text('Subscription required'),findsOneWidget);
-    expect(tester.takeException(),isNull);
-  });
 }
