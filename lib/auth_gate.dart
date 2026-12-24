@@ -27,6 +27,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   late final StreamSubscription<AuthState> subscription;
   Map<String, dynamic>? member;
   List<Map<String, dynamic>> companies = [];
+  List<Map<String,dynamic>> companyCatalog=[];
+  int? preferredCompanyId;
+  int? get returnedCompanyId=>!billingReturnHandled&&billingReturn!=null?int.tryParse(Uri.base.queryParameters['company']??''):null;
   bool loading = true;
   String? error;
   int request = 0;
@@ -68,7 +71,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       onError: (Object e) {
         if (!mounted) return;
         request++;
-        setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; registrationState=null; reviewQueue=false; founderSection=null; setupUserId = null; loading = false; error = 'Your session has ended. Please try again or sign in.'; });
+        setState(() { member = null; companies = []; companyCatalog=[]; preferredCompanyId=null; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; registrationState=null; reviewQueue=false; founderSection=null; setupUserId = null; loading = false; error = 'Your session has ended. Please try again or sign in.'; });
       });
     refresh();
   }
@@ -79,9 +82,10 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     preserve=preserve&&user?.id==verifiedUserId;
     if (!mounted) return;
     if (!preserve || user == null) {
+      if(verifiedUserId!=null&&verifiedUserId!=user?.id){preferredCompanyId=null;companyCatalog=[];}
       setState(() { verifiedUserId=null; setupUserId=null; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; member = null; companies = []; needsMfa=false; mfaFactors={}; error = null; loading = user != null; });
     }
-    if (user == null) return;
+    if (user == null) {companyCatalog=[];preferredCompanyId=null;return;}
     try {
       // Check fresh verified factors before exposing the workspace.
       final fresh=(await client.auth.getUser()).user;
@@ -110,16 +114,29 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         return;
       }
       Map<String,dynamic>? billing;
+      List<Map<String,dynamic>> catalog=[];
+      if(commercialRegistration){
+        final result=await client.rpc('erp_my_company_catalog');
+        if(!mounted||generation!=request||client.auth.currentUser?.id!=user.id)return;
+        if(result is List)catalog=result.map((r)=>Map<String,dynamic>.from(r as Map)).toList();
+      }
       if (const bool.fromEnvironment('ERP_SUBSCRIPTION_UI', defaultValue: true)) {
         final result=await client.rpc('erp_my_subscription');
         if (result != null) {
           billing=Map<String,dynamic>.from(result as Map);
         }
+        final entitled=catalog.where((c)=>c['can_access']==true).toList();
+        final chosen=catalog.where((c)=>c['id']==(returnedCompanyId??preferredCompanyId)).firstOrNull
+          ??entitled.firstOrNull??catalog.firstOrNull;
+        if(chosen!=null){
+          final value=chosen['subscription'];
+          billing=value is Map?Map<String,dynamic>.from(value):null;
+        }
         if (!mounted || generation!=request || client.auth.currentUser?.id!=user.id) return;
-        if (billing!=null && !{'trial','active','grace','complimentary'}.contains(billing['state'])) {
+        if (billing!=null && !{'trial','active','grace','complimentary'}.contains(billing['state'])&&!catalog.any((c)=>c['can_access']==true)) {
           setState(() {
             member=null; companies=[]; verifiedUserId=null; setupUserId=null;
-            subscriptionStatus=billing; viewerWorkspace=null; operationsOverview=null; needsMfa=false; mfaFactors={};
+            subscriptionStatus=billing; companyCatalog=catalog; viewerWorkspace=null; operationsOverview=null; needsMfa=false; mfaFactors={};
             error=null; loading=false;
           });
           return;
@@ -144,7 +161,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           companies.length == companyProfiles.length &&
           companies.every((c) => companyProfiles.any((p) => p['id'] == c['id']));
       if (unchanged) {
-        setState(() => subscriptionStatus=billing);
+        setState(() {subscriptionStatus=billing;companyCatalog=catalog;});
         return;
       }
       String? applicantState;
@@ -158,6 +175,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         member = valid && companyProfiles.isNotEmpty ? profile : null;
         verifiedUserId=member==null?null:user.id;
         companies = companyProfiles;
+        companyCatalog=catalog;
         subscriptionStatus=billing;
         viewerWorkspace=viewer;
         setupUserId=viewer==null && profile==null && fresh?.emailConfirmedAt!=null &&
@@ -179,7 +197,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   Future<void> signOut() async {
     if(signingOut)return;
     request++;
-    setState((){signingOut=true;founderSection=null;reviewQueue=false;verifiedUserId=null;setupUserId=null;subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null;member=null;companies=[];needsMfa=false;mfaFactors={};error=null;loading=true;});
+    setState((){signingOut=true;founderSection=null;reviewQueue=false;verifiedUserId=null;setupUserId=null;subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null;member=null;companies=[];companyCatalog=[];preferredCompanyId=null;needsMfa=false;mfaFactors={};error=null;loading=true;});
     try {
       await client.auth.signOut();
       if(!mounted)return;
@@ -294,7 +312,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     final profile = member;
     final billing = subscriptionStatus;
     if (profile == null && billing != null && error == null) {
-      return SubscriptionPage(status: billing, onRefresh: () => refresh(), onSignOut: signOut,paymentResult:billingReturn,preferredPlan:requestedPlan,checkoutFirst:requestedSubscription);
+      return SubscriptionPage(status: billing, onRefresh: () => refresh(), onSignOut: signOut,
+        paymentResult:billingReturnHandled?null:billingReturn,preferredPlan:requestedPlan,checkoutFirst:requestedSubscription,
+        companyChoices:companyCatalog,onCompanyChoice:(id){setState((){preferredCompanyId=id;billingReturnHandled=true;});refresh();});
     }
     final viewer = viewerWorkspace;
     if (profile == null && viewer != null && error == null) {
@@ -342,10 +362,31 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       tourUserId: client.auth.currentUser?.id,
       companies: companies,
       subscriptionStatus: subscriptionStatus,
+      companyCatalog:companyCatalog,
+      initialCompanyId:returnedCompanyId??preferredCompanyId,
+      onCompanySelected:(id)=>preferredCompanyId=id,
+      onCreateCompany:commercialRegistration? (legal,short)async{
+        final identity=verifiedUserId;
+        if(identity==null||identity!=client.auth.currentUser?.id||signingOut)throw StateError('Session changed');
+        final result=await client.rpc('erp_add_owned_company',params:{'p_legal':legal,'p_short':short});
+        if(!mounted||identity!=client.auth.currentUser?.id||signingOut||result is! Map)throw StateError('Session changed');
+        final id=result['company_id'];
+        final rows=await client.rpc('erp_my_company_catalog');
+        if(!mounted||identity!=client.auth.currentUser?.id||signingOut||rows is! List)throw StateError('Session changed');
+        final row=rows.whereType<Map>().firstWhere((r)=>r['id']==id);
+        return Map<String,dynamic>.from(row);
+      }:null,
       onSignOut: signOut,
       onRefreshAccess: () => refresh(),
     );
     if(!commercialRegistration) return workspace;
+    if(billing!=null&&!{'trial','active','grace','complimentary'}.contains(billing['state'])){
+      if(!billingReturnHandled&&billingReturn!=null){
+        return SubscriptionPage(status:billing,paymentResult:billingReturn,onRefresh:()=>refresh(),onSignOut:signOut,
+          onBackToWorkspace:(){setState((){billingReturnHandled=true;preferredCompanyId=companies.first['id'] as int;});refresh();});
+      }
+      return workspace;
+    }
     if(billing==null){
       if(!requestedSubscription)return workspace;
       return Scaffold(appBar:AppBar(title:const Text('Subscription setup')),body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:520),child:Card(child:Padding(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -359,7 +400,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     }
     final user=client.auth.currentUser!;
     return _FirstWorkspaceGate(key:ValueKey('welcome:${user.id}:${companies.map((c)=>c['id']).join(',')}'),
-      storageKey:'infit.welcome.v1.${user.id}.${companies.map((c)=>c['id']).join(',')}',
+      storageKey:'infit.welcome.v1.${user.id}.${companies.first['id']}',
       workspace:workspace,status:billing,preferredPlan:requestedSubscription?requestedPlan:customerPlan(user.userMetadata?['onboarding_plan']),
       checkoutRequested:requestedSubscription,preferCheckout:requestedSubscription||user.userMetadata?['onboarding_preference']=='subscribe',
       paymentResult:billingReturnHandled?null:billingReturn,onContinue:()=>billingReturnHandled=true,

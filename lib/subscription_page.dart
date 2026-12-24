@@ -9,8 +9,11 @@ import 'package:url_launcher/url_launcher.dart';
 /// Access decisions come only from server-side entitlement.
 class SubscriptionPage extends StatelessWidget {
   const SubscriptionPage({super.key, required this.status, required this.onRefresh,
-    this.onSignOut,this.welcome=false,this.onContinue,this.preferredPlan,this.paymentResult,this.checkoutFirst=false,this.billingCall=callStagingBilling});
+    this.onSignOut,this.welcome=false,this.onContinue,this.preferredPlan,this.paymentResult,this.checkoutFirst=false,this.billingCall=callStagingBilling,this.companyChoices=const [],this.onCompanyChoice,this.onBackToWorkspace});
   final BillingCall billingCall;
+  final List<Map<String,dynamic>> companyChoices;
+  final ValueChanged<int>? onCompanyChoice;
+  final VoidCallback? onBackToWorkspace;
   final bool welcome,checkoutFirst;
   final String? preferredPlan,paymentResult;
   final VoidCallback? onContinue;
@@ -61,6 +64,9 @@ class SubscriptionPage extends StatelessWidget {
         padding:const EdgeInsets.all(20),
         child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:920),
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            if(status['company_name'] is String)Padding(padding:const EdgeInsets.only(bottom:14),child:Text(status['company_name'] as String,style:Theme.of(context).textTheme.titleLarge)),
+            if(companyChoices.length>1&&onCompanyChoice!=null)DropdownButtonFormField<int>(value:companyChoices.any((c)=>c['id']==status['company_id'])?status['company_id'] as int:null,decoration:const InputDecoration(labelText:'Company'),items:companyChoices.map((c)=>DropdownMenuItem<int>(value:c['id'] as int,child:Text(c['short_name'] as String))).toList(),onChanged:(id){if(id!=null)onCompanyChoice!(id);}),
+            if(onBackToWorkspace!=null)TextButton(onPressed:onBackToWorkspace,child:const Text('Back to my companies')),
             if(welcome)...[
               const InfitWordmark(size:28),const SizedBox(height:18),
               Text(checkoutFirst?'Complete your subscription':'Your company is ready',style:Theme.of(context).textTheme.headlineMedium),
@@ -71,7 +77,7 @@ class SubscriptionPage extends StatelessWidget {
               Expanded(child:Text(state=='active'?'Subscription active — your access is confirmed.':'Checkout returned. We have not confirmed payment yet. Check subscription or contact support before trying again.')),
             ]))),
             if(paymentResult=='cancel')const Card(child:Padding(padding:EdgeInsets.all(18),child:Text('Checkout was closed. Check your subscription before trying again.'))),
-            if(canCheckout&&checkoutFirst)...[_SandboxCheckout(preferredPlan:preferredPlan),const SizedBox(height:16)],
+            if(canCheckout&&checkoutFirst)...[_SandboxCheckout(key:ValueKey(status['company_id']),preferredPlan:preferredPlan,companyId:status['company_id'] as int?),const SizedBox(height:16)],
             if(state!='active')ErpPageBanner(title:title,description:guidance,icon:statusIcon)
             else ...[
               Text('Subscription & billing',style:Theme.of(context).textTheme.headlineMedium),
@@ -128,7 +134,7 @@ class SubscriptionPage extends StatelessWidget {
               const SizedBox(height:16),
               _SubscriptionManagement(key:ValueKey(status['company_id']),companyId:status['company_id'] as int,call:billingCall),
             ],
-            if(canCheckout&&!checkoutFirst)...[const SizedBox(height:12),_SandboxCheckout(preferredPlan:preferredPlan)],
+            if(canCheckout&&!checkoutFirst)...[const SizedBox(height:12),_SandboxCheckout(key:ValueKey(status['company_id']),preferredPlan:preferredPlan,companyId:status['company_id'] as int?)],
             const SizedBox(height:12),
             const Card(child:Padding(padding:EdgeInsets.all(16),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Icon(Icons.lock_outline,color:ErpStyle.brand,size:22),SizedBox(width:12),
@@ -142,7 +148,8 @@ class SubscriptionPage extends StatelessWidget {
 }
 
 class _SandboxCheckout extends StatefulWidget {
-  const _SandboxCheckout({this.preferredPlan});
+  const _SandboxCheckout({super.key,this.preferredPlan,this.companyId});
+  final int? companyId;
   final String? preferredPlan;
   @override
   State<_SandboxCheckout> createState()=>_SandboxCheckoutState();
@@ -154,7 +161,7 @@ class _SandboxCheckoutState extends State<_SandboxCheckout>{
     if(busy!=null)return;
     setState((){busy=plan;error=null;});
     try{
-      final response=await Supabase.instance.client.functions.invoke('stripe-staging-checkout',body:{'plan':plan});
+      final response=await Supabase.instance.client.functions.invoke('stripe-staging-checkout',body:{'plan':plan,if(widget.companyId!=null)'company_id':widget.companyId});
       final data=response.data;
       final uri=Uri.tryParse(data is Map?data['url']?.toString()??'':'');
       if(uri==null||uri.scheme!='https'||uri.host!='checkout.stripe.com'||uri.userInfo.isNotEmpty||uri.hasPort){

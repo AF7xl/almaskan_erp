@@ -29,11 +29,15 @@ enum ErpModule {
 class LiveWorkspace extends StatefulWidget {
   const LiveWorkspace({
     super.key, required this.displayName, required this.companies,
-    required this.onSignOut, required this.onRefreshAccess, this.tourUserId, this.subscriptionStatus, this.reportLoader=loadFinancialReport, this.dashboardLoader=loadDashboardReport,
+    required this.onSignOut, required this.onRefreshAccess, this.tourUserId, this.subscriptionStatus, this.companyCatalog=const [],this.initialCompanyId,this.onCompanySelected,this.onCreateCompany, this.reportLoader=loadFinancialReport, this.dashboardLoader=loadDashboardReport,
   });
   final String displayName;
   final String? tourUserId;
   final Map<String,dynamic>? subscriptionStatus;
+  final List<Map<String,dynamic>> companyCatalog;
+  final int? initialCompanyId;
+  final ValueChanged<int>? onCompanySelected;
+  final Future<Map<String,dynamic>> Function(String legal,String short)? onCreateCompany;
   final ReportLoader reportLoader, dashboardLoader;
   final List<Map<String, dynamic>> companies;
   final Future<void> Function() onSignOut, onRefreshAccess;
@@ -49,7 +53,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
   void initState() {
     super.initState();
     companies = widget.companies.map((c) => Map<String,dynamic>.from(c)).toList();
-    companyId = companies.first['id'] as int;
+    companyId = companies.any((c)=>c['id']==widget.initialCompanyId)?widget.initialCompanyId!:companies.first['id'] as int;
     WidgetsBinding.instance.addPostFrameCallback((_) => maybeShowTour());
   }
   final _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -212,14 +216,9 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
               const Text('Administrator',style:TextStyle(color:Color(0xFFC2D7CB),fontSize:12)),
             ])),
           ])),
-          if(widget.subscriptionStatus!=null)navAction(title:'Subscription',icon:Icons.workspace_premium_outlined,compact:compact,onTap:(){
+          if(currentSubscription!=null)navAction(title:'Subscription',icon:Icons.workspace_premium_outlined,compact:compact,onTap:(){
             if(close)Navigator.pop(context);
-            Navigator.of(this.context).push<void>(MaterialPageRoute(builder:(_)=>SubscriptionPage(
-              status:widget.subscriptionStatus!,checkoutFirst:true,onRefresh:()async{
-                Navigator.of(this.context).pop();
-                await widget.onRefreshAccess();
-              },
-            )));
+            openSubscription();
           }),
           navAction(title:'Take a tour',icon:Icons.explore_outlined,compact:compact,onTap:(){
             _startTour();
@@ -234,6 +233,16 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       ));
     })));
   }
+  Map<String,dynamic>? get currentSubscription {
+    final row=widget.companyCatalog.where((r)=>r['id']==companyId).firstOrNull;
+    if(row!=null){final value=row['subscription'];return value is Map?Map<String,dynamic>.from(value):null;}
+    final status=widget.subscriptionStatus;
+    return status!=null&&(status['company_id']==null||status['company_id']==companyId)?status:null;
+  }
+  List<Map<String,dynamic>> get companyOptions=>[
+    ...companies,
+    ...widget.companyCatalog.where((r)=>r['can_access']!=true&&!companies.any((c)=>c['id']==r['id'])),
+  ];
   Widget companySwitcher()=>ConstrainedBox(key:_companyTourKey,constraints:const BoxConstraints(maxWidth:328),child:Container(
     padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
     decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(14)),
@@ -248,9 +257,14 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           borderRadius:BorderRadius.circular(12),dropdownColor:Colors.white,menuMaxHeight:360,
           icon:const Icon(Icons.expand_more),
           style:const TextStyle(fontSize:14,color:ErpStyle.ink,fontWeight:FontWeight.w700),
-          items:companies.map((c)=>DropdownMenuItem<int>(value:c['id'] as int,child:Text(c['short_name'] as String,overflow:TextOverflow.ellipsis))).toList(),
+          items:companyOptions.map((c)=>DropdownMenuItem<int>(value:c['id'] as int,child:Text(c['can_access']==false?"${c['short_name']} · Billing required":c['short_name'] as String,overflow:TextOverflow.ellipsis))).toList(),
           onChanged:(value){
             if(value!=null&&value!=companyId){
+              if(!companies.any((c)=>c['id']==value)){
+                final row=widget.companyCatalog.firstWhere((c)=>c['id']==value);
+                openCompanyBilling(row);return;
+              }
+              widget.onCompanySelected?.call(value);
               setState((){companyId=value;initialProjectId=null;_tourIndex=null;});
               maybeShowTour();
             }
@@ -263,18 +277,30 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     ]),
   ));
   Future<void> showAddCompany() async {
-    final refresh=await showDialog<bool>(context:context,builder:(dialogContext)=>AlertDialog(
-      title:const Text('Add a company'),
-      content:const SizedBox(width:420,child:Text('Ask the InfitBooks administrator to link another approved, subscribed company to your current sign-in. Once access is granted, refresh the company list. You can then switch between your companies without signing in again.')),
-      actions:[
-        TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('Close')),
-        FilledButton.icon(onPressed:()=>Navigator.pop(dialogContext,true),icon:const Icon(Icons.refresh),label:const Text('Refresh companies')),
-      ],
-    ));
-    if(refresh==true&&mounted)await widget.onRefreshAccess();
+    final create=widget.onCreateCompany;
+    if(create==null){
+      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Add a company'),
+        content:const Text('Company registration is not available in this workspace.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
+      return;
+    }
+    final row=await showDialog<Map<String,dynamic>>(context:context,barrierDismissible:false,
+      builder:(_)=>_AddCompanyDialog(create:create));
+    if(row==null||!mounted)return;
+    await openCompanyBilling(row);
+  }
+  Future<void> openCompanyBilling(Map<String,dynamic> row) async{
+    final status=row['subscription'];
+    if(status is! Map||!mounted)return;
+    final companyStatus={...Map<String,dynamic>.from(status),'company_name':row['legal_name']};
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder:(routeContext)=>SubscriptionPage(
+      status:companyStatus,checkoutFirst:true,onRefresh:()async{
+        Navigator.of(routeContext).pop();
+      },
+    )));
+    if(mounted)await widget.onRefreshAccess();
   }
   void openSubscription(){
-    final status=widget.subscriptionStatus;
+    final status=currentSubscription;
     if(status==null)return;
     Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SubscriptionPage(
       status:status,checkoutFirst:true,onRefresh:()async{
@@ -290,7 +316,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       IconButton(tooltip:collapsed?'Expand sidebar':'Collapse sidebar',onPressed:()=>setState(()=>collapsed=!collapsed),icon:Icon(collapsed?Icons.menu_open:Icons.menu)),
       const SizedBox(width:8),
       Expanded(child:Text('Workspace / ${selected.label}',style:const TextStyle(color:ErpStyle.muted,fontSize:13))),
-      if(widget.subscriptionStatus!=null)OutlinedButton.icon(onPressed:openSubscription,icon:const Icon(Icons.workspace_premium_outlined),label:const Text('Plans & billing')),
+      if(currentSubscription!=null)OutlinedButton.icon(onPressed:openSubscription,icon:const Icon(Icons.workspace_premium_outlined),label:const Text('Plans & billing')),
       const SizedBox(width:16),companySwitcher(),
     ]):Align(alignment:Alignment.centerLeft,child:companySwitcher()),
   );
@@ -323,7 +349,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       ExcludeFocus(excluding:_tourIndex!=null,child:ExcludeSemantics(excluding:_tourIndex!=null,child:Scaffold(
       key:_scaffoldKey,
       appBar:wide?null:AppBar(title:const InfitWordmark(size:22),
-        actions:[if(widget.subscriptionStatus!=null)IconButton(tooltip:'Manage plan',onPressed:openSubscription,icon:const Icon(Icons.workspace_premium_outlined))],
+        actions:[if(currentSubscription!=null)IconButton(tooltip:'Manage plan',onPressed:openSubscription,icon:const Icon(Icons.workspace_premium_outlined))],
         leading:Builder(builder:(context)=>IconButton(
           key:_menuTourKey,
           tooltip:MaterialLocalizations.of(context).openAppDrawerTooltip,
@@ -356,3 +382,41 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
   });
 }
 
+
+class _AddCompanyDialog extends StatefulWidget{
+  const _AddCompanyDialog({required this.create});
+  final Future<Map<String,dynamic>> Function(String,String) create;
+  @override State<_AddCompanyDialog> createState()=>_AddCompanyDialogState();
+}
+class _AddCompanyDialogState extends State<_AddCompanyDialog>{
+  final legal=TextEditingController(),short=TextEditingController();
+  final form=GlobalKey<FormState>();
+  bool busy=false;
+  String? error;
+  @override void dispose(){legal.dispose();short.dispose();super.dispose();}
+  Future<void> submit()async{
+    if(busy||!(form.currentState?.validate()??false))return;
+    setState((){busy=true;error=null;});
+    try{
+      final row=await widget.create(legal.text.trim(),short.text.trim());
+      if(mounted)Navigator.pop(context,row);
+    }catch(_){
+      if(mounted)setState(()=>error='Could not add this company. Check the details or contact support if it is already registered.');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(
+    title:const Text('Add your company'),
+    content:SizedBox(width:460,child:SingleChildScrollView(child:Form(key:form,
+      child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const Text('Use the same login for a separate company. Each additional company needs its own subscription; your current access stays unchanged.'),
+        const SizedBox(height:16),
+        TextFormField(key:const ValueKey('new-company-legal'),controller:legal,enabled:!busy,maxLength:250,
+          decoration:const InputDecoration(labelText:'Registered company name'),validator:(v)=>v==null||v.trim().isEmpty?'Enter the company name':null),
+        TextFormField(key:const ValueKey('new-company-short'),controller:short,enabled:!busy,maxLength:100,
+          decoration:const InputDecoration(labelText:'Display name'),validator:(v)=>v==null||v.trim().isEmpty?'Enter a display name':null),
+        if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      ])))),
+    actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Cancel')),
+      FilledButton(onPressed:busy?null:submit,child:Text(busy?'Creating company…':'Choose subscription'))],
+  ));
+}
