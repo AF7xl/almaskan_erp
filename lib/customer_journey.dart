@@ -113,10 +113,12 @@ class PlanOptions extends StatelessWidget {
                   style:Theme.of(context).textTheme.bodySmall),
               ])))));
     }
-    if(c.maxWidth>=620)return IntrinsicHeight(child:Row(
+    if(c.maxWidth>=620){
+      return IntrinsicHeight(child:Row(
       crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Expanded(child:option('standard')),const SizedBox(width:16),Expanded(child:option('complete')),
       ]));
+    }
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       option('standard'),const SizedBox(height:12),option('complete'),
     ]);
