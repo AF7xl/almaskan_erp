@@ -235,7 +235,7 @@ class WafeqSandboxController extends ChangeNotifier {
   String get label=>busy?'Checking connection':switch(state){
     'authorized'=>!configured?'Authorization saved — setup required':connected?'Connected (Sandbox)':'Check connection',
     'pending'||'exchanging'=>'Authorization pending',
-    'retry'=>'Reconnect required',
+    'retry'=>apiStatus=='rejected'?'Disconnected — reconnect':'Reconnect required',
     'not_connected'=>configured?'Not connected':'Setup required',
     _=>'Status unavailable',
   };

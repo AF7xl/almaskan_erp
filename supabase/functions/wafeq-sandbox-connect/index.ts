@@ -551,13 +551,17 @@ async function probe(row:Row|undefined,user:string,company:number){
       method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),
       headers:{Authorization:"Api-Key "+key,"x-ae-taxpayer-id":row.taxpayer_id,"x-ae-grant-id":row.grant_id,Accept:"application/json"},
     });
-    // Never forward provider response bodies or invoice data. Success is limited to this read endpoint.
-    await response.body?.cancel();
+    // Wafeq documents 403 detail.code=grant_not_active as confirmed revocation.
+    // Never return provider bodies, identifiers or messages to the client.
+    let revoked=false;
+    if(response.status===403){
+      try{const error=await response.json();revoked=error?.detail?.code==="grant_not_active";}catch{/* Unverified access. */}
+    }else{await response.body?.cancel();}
     if(!await activeAccess(user,company))return {api_status:"access_denied"};
     const current=await getRow(company);
     if(current?.attempt_id!==row.attempt_id||current.grant_id!==row.grant_id||current.status!=="authorized")return {api_status:"authorization_required"};
     if(response.status===200)return {api_status:"verified",checked_at:now()};
-    return {api_status:providerAccess(response.status),http_status:response.status};
+    return {api_status:providerAccess(response.status),http_status:response.status,grant_revoked:revoked};
   }catch{return {api_status:"unavailable"};}
 }
 // No provider calls, no financial writes. Read only the authenticated
