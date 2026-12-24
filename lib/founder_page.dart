@@ -82,7 +82,7 @@ class _FounderPageState extends State<FounderPage> {
           if(action=='grant_free')...[
             const Text('No payment or revenue will be recorded. A billing restriction still blocks access.'),
             const SizedBox(height:12),
-            DropdownButtonFormField<int>(value:days,decoration:const InputDecoration(labelText:'How long?'),items:const [
+            DropdownButtonFormField<int>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:days,decoration:const InputDecoration(labelText:'How long?'),items:const [
               DropdownMenuItem(value:14,child:Text('14 days')),
               DropdownMenuItem(value:30,child:Text('30 days')),
               DropdownMenuItem(value:90,child:Text('90 days')),
@@ -116,7 +116,7 @@ class _FounderPageState extends State<FounderPage> {
         content:SingleChildScrollView(child:SizedBox(width:440,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
           Text(kind=='income'?'Only record money independently verified as received. Do not re-enter bank subscriptions recorded in access management.':'Record only a confirmed operating cost paid by InfitBooks.'),
           const SizedBox(height:12),
-          DropdownButtonFormField<String>(value:category,decoration:const InputDecoration(labelText:'Category'),
+          DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:category,decoration:const InputDecoration(labelText:'Category'),
             items:[for(final key in options)DropdownMenuItem(value:key,child:Text(categories[key]!))],
             onChanged:(v){if(v!=null)update(()=>category=v);}),
           const SizedBox(height:12),
@@ -255,3 +255,4 @@ class _FounderPageState extends State<FounderPage> {
       ]);
     }))));
 }
+

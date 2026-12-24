@@ -117,6 +117,8 @@ class _RegistrationSignupState extends State<RegistrationSignup>{
       if(notice!=null)_OnboardingNotice(notice!,success:success),
       FilledButton(onPressed:busy?null:submit,child:Text(busy?'Creating account…':'Create account')),
       if(busy)const LinearProgressIndicator(),
+      const SizedBox(height:12),
+      const _OnboardingNotice('Free trial: no card required. Once your trial ends, choose a paid plan to continue. We will not automatically charge you unless you actively subscribe.',success:true),
       const SizedBox(height:8),
       if(widget.onBack!=null)TextButton(onPressed:busy?null:widget.onBack,child:const Text('Already have an account? Sign in')),
     ]));
@@ -278,3 +280,4 @@ class _RegistrationQueuePageState extends State<RegistrationQueuePage>{
         ]);
       }))));
 }
+

@@ -234,7 +234,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
       ));
     })));
   }
-  Widget companySwitcher()=>ConstrainedBox(key:_companyTourKey,constraints:const BoxConstraints(maxWidth:288),child:Container(
+  Widget companySwitcher()=>ConstrainedBox(key:_companyTourKey,constraints:const BoxConstraints(maxWidth:328),child:Container(
     padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
     decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(14)),
     child:Row(children:[
@@ -245,6 +245,7 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
         DropdownButtonHideUnderline(child:DropdownButton<int>(
           key:const ValueKey('company-switcher'),
           value:companyId,isExpanded:true,isDense:true,
+          borderRadius:BorderRadius.circular(12),dropdownColor:Colors.white,menuMaxHeight:360,
           icon:const Icon(Icons.expand_more),
           style:const TextStyle(fontSize:14,color:ErpStyle.ink,fontWeight:FontWeight.w700),
           items:companies.map((c)=>DropdownMenuItem<int>(value:c['id'] as int,child:Text(c['short_name'] as String,overflow:TextOverflow.ellipsis))).toList(),
@@ -256,8 +257,22 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
           },
         )),
       ])),
+      const SizedBox(width:6),
+      Container(height:30,width:1,color:ErpStyle.line),
+      IconButton(tooltip:'Add company',onPressed:showAddCompany,icon:const Icon(Icons.add_circle_outline,color:ErpStyle.brand,size:22)),
     ]),
   ));
+  Future<void> showAddCompany() async {
+    final refresh=await showDialog<bool>(context:context,builder:(dialogContext)=>AlertDialog(
+      title:const Text('Add a company'),
+      content:const SizedBox(width:420,child:Text('Ask the InfitBooks administrator to link another approved, subscribed company to your current sign-in. Once access is granted, refresh the company list. You can then switch between your companies without signing in again.')),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('Close')),
+        FilledButton.icon(onPressed:()=>Navigator.pop(dialogContext,true),icon:const Icon(Icons.refresh),label:const Text('Refresh companies')),
+      ],
+    ));
+    if(refresh==true&&mounted)await widget.onRefreshAccess();
+  }
   void openSubscription(){
     final status=widget.subscriptionStatus;
     if(status==null)return;
@@ -340,3 +355,4 @@ class _LiveWorkspaceState extends State<LiveWorkspace> {
     ]);
   });
 }
+

@@ -258,7 +258,7 @@ class _CompanySettingsState extends State<CompanySettings> {
     ]));
   }
   Widget numbering()=>EditorPanel(title:'Document numbering',description:'Separate sequences per company and year. Invoice and tax invoice share one sequence. Drafts do not reserve document numbers.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Align(alignment:Alignment.centerLeft,child:SizedBox(width:220,child:InputDecorator(decoration:const InputDecoration(labelText:'Document year'),child:DropdownButtonHideUnderline(child:DropdownButton<int>(value:year,isExpanded:true,isDense:true,
+    Align(alignment:Alignment.centerLeft,child:SizedBox(width:220,child:InputDecorator(decoration:const InputDecoration(labelText:'Document year'),child:DropdownButtonHideUnderline(child:DropdownButton<int>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:year,isExpanded:true,isDense:true,
       items:[for(var y=2000;y<=2099;y++)DropdownMenuItem(value:y,child:Text('$y'))],
       onChanged:busy||sequenceLoading?null:(v){if(v!=null){setState(()=>year=v);loadSequences();}},
     ))))),
@@ -291,3 +291,4 @@ class _CompanySettingsState extends State<CompanySettings> {
     ]);
   }
 }
+

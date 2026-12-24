@@ -71,7 +71,7 @@ class _OperationsPageState extends State<OperationsPage> {
                   : 'Confirm the owner has approved the trial. No automatic charge is created.'),
               if (action == 'hold') ...[
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(value: reason,
+                DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value: reason,
                   decoration: const InputDecoration(labelText: 'Reason'),
                   items: const [
                     DropdownMenuItem(value:'payment_mismatch',child:Text('Payment mismatch')),
@@ -384,7 +384,7 @@ class _OperationsPageState extends State<OperationsPage> {
           SizedBox(width:300,child:TextField(controller:search,onChanged:(v)=>setState((){query=v;page=0;}),
             decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:'Search company or ID',
               suffixIcon:query.isEmpty?null:IconButton(tooltip:'Clear search',onPressed:(){search.clear();setState((){query='';page=0;});},icon:const Icon(Icons.close))))),
-          DropdownButton<String>(value:sort,items:const [
+          DropdownButton<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:sort,items:const [
             DropdownMenuItem(value:'name',child:Text('Name A–Z')),
             DropdownMenuItem(value:'id',child:Text('Newest ID')),
             DropdownMenuItem(value:'expiry',child:Text('Access expiry')),
@@ -443,4 +443,5 @@ class _OperationsPageState extends State<OperationsPage> {
     );
   }
 }
+
 

@@ -388,7 +388,7 @@ class _FirstWorkspaceGateState extends State<_FirstWorkspaceGate>{
   Future<void> read()async{
     bool seen=false;
     try{seen=(await SharedPreferences.getInstance()).getBool(widget.storageKey)??false;}catch(_){}
-    if(mounted)setState(()=>finished=!shouldShowWorkspaceWelcome(seen:seen,checkoutRequested:widget.checkoutRequested,paymentResult:widget.paymentResult));
+    if(mounted)setState(()=>finished=!shouldShowWorkspaceWelcome(seen:seen,checkoutRequested:widget.checkoutRequested,freeTrial:!widget.preferCheckout&&{'trial','complimentary'}.contains(widget.status['state']),paymentResult:widget.paymentResult));
   }
   Future<void> proceed()async{
     widget.onContinue();
@@ -488,4 +488,5 @@ class _LoginPageState extends State<LoginPage> {
     return wide?Row(children:[Expanded(child:brandPanel()),Expanded(child:formArea)]):formArea;
   }));
 }
+
 

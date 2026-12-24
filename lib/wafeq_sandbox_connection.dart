@@ -456,6 +456,8 @@ class _ApprovalGuideState extends State<_ApprovalGuide> {
                 : 'Closed the tab? Restore it from your browser history. On Windows, press Ctrl+Shift+T.'),
           ],
           Text('If time runs out, select $retry to start again.'),
+          const SizedBox(height:8),
+          const Text('If Wafeq says the connection request is invalid, close that tab and refresh this connection. Do not resubmit invoices. If a fresh request also fails, ask InfitBooks support to verify the sandbox connection settings.'),
         ],
         const Text('InfitBooks checks automatically while this page is open.'),
         if (c.canReopen) ...[
@@ -792,3 +794,4 @@ class _WafeqGuidedErpTestState extends State<WafeqGuidedErpTest>{
     ]);
   }
 }
+

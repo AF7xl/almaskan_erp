@@ -40,7 +40,9 @@ class SubscriptionPage extends StatelessWidget {
     final label = lastDay == null ? null :
       '${lastDay.day.toString().padLeft(2, '0')}/${lastDay.month.toString().padLeft(2, '0')}/${lastDay.year}';
     final free=state=='trial'||state=='complimentary';
-    final price=free?'No subscription charge':complete?'AED 449 / month':state=='active'&&status['plan_code']!='standard'?'See billing records':'${ProposedPricing.standardLabel} / month';
+    final amount=status['amount_fils'];
+    final confirmedPrice=amount is num&&amount>=0?'AED ${(amount/100).toStringAsFixed(2)} / month':'See billing records';
+    final price=state=='active'?confirmedPrice:free?'No subscription charge':'${ProposedPricing.standardLabel} / month';
     final guidance=switch (state) {
       'active' => 'Your workspace is available.',
       'complimentary' => 'Your company has complimentary access. Contact support if you need help.',
@@ -69,7 +71,8 @@ class SubscriptionPage extends StatelessWidget {
             ]))),
             if(paymentResult=='cancel')const Card(child:Padding(padding:EdgeInsets.all(18),child:Text('Checkout was closed. Check your subscription before trying again.'))),
             if(canCheckout&&checkoutFirst)...[_SandboxCheckout(preferredPlan:preferredPlan),const SizedBox(height:16)],
-            ErpPageBanner(title:title,description:guidance,icon:statusIcon),
+            if(state!='active')ErpPageBanner(title:title,description:guidance,icon:statusIcon)
+            else Text('Your subscription',style:Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height:16),
             Card(child:Padding(padding:const EdgeInsets.all(22),
               child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
@@ -78,10 +81,13 @@ class SubscriptionPage extends StatelessWidget {
                     child:const Icon(Icons.workspace_premium_outlined,color:ErpStyle.brand,size:24)),
                   const SizedBox(width:13),
                   Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Text(free?'Your access':complete?'Complete plan':'Standard plan price',style:Theme.of(context).textTheme.titleMedium),
+                    Text(free?'Your access':state=='active'?(customerPlan(status['plan_code'])==null?'Current plan':'${planName(status['plan_code'] as String)} plan'):complete?'Complete plan':'Standard plan price',style:Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height:5),
                     Text(price,style:const TextStyle(fontSize:26,fontWeight:FontWeight.w800,color:ErpStyle.ink)),
                   ])),
+                  if(state=='active')Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
+                    decoration:BoxDecoration(color:ErpStyle.mint,borderRadius:BorderRadius.circular(20)),
+                    child:const Text('Active',style:TextStyle(color:ErpStyle.brand,fontWeight:FontWeight.w700))),
                 ]),
                 const SizedBox(height:12),
                 Text(complete?'Complete plan. Live e-invoicing requires separate provider activation.':
@@ -94,7 +100,16 @@ class SubscriptionPage extends StatelessWidget {
                       Expanded(child:Text('Access through $label (UAE time)',style:const TextStyle(fontWeight:FontWeight.w700))),
                     ])),
                 ],
-                const SizedBox(height:20),FilledButton.icon(onPressed:onRefresh,icon:const Icon(Icons.refresh),label:const Text('Check subscription')),
+                const SizedBox(height:20),
+                Wrap(spacing:12,runSpacing:10,alignment:WrapAlignment.start,children:[
+                  OutlinedButton.icon(onPressed:onRefresh,icon:const Icon(Icons.refresh),label:const Text('Check subscription')),
+                  if(state=='active'&&status['plan_code']=='standard')FilledButton.icon(
+                    onPressed:()=>showDialog<void>(context:context,builder:(dialogContext)=>AlertDialog(
+                      title:const Text('Upgrade to Complete'),
+                      content:const Text('Complete includes live e-invoicing eligibility after provider activation. Ask InfitBooks support to upgrade your existing subscription. No new subscription or charge will be created here.'),
+                      actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Close'))],
+                    )),icon:const Icon(Icons.upgrade),label:const Text('Upgrade plan')),
+                ]),
                 if(welcome&&onContinue!=null&&{'trial','active','grace','complimentary'}.contains(state))...[
                   const SizedBox(height:10),OutlinedButton.icon(onPressed:onContinue,icon:const Icon(Icons.arrow_forward),label:Text(free?'Continue with free access':'Open my workspace')),
                 ],
@@ -160,11 +175,13 @@ class _SandboxCheckoutState extends State<_SandboxCheckout>{
             const SizedBox(height:8),
             const Text('Test recurring subscription. No real charge. Verify the amount in Stripe before confirming.'),
             const SizedBox(height:16),
-            FilledButton.icon(onPressed:busy==null?()=>open(selected):null,icon:const Icon(Icons.lock_outline),
-              label:Text(busy!=null?'Opening secure checkout…':'Continue to secure checkout')),
+            Align(alignment:Alignment.centerRight,child:FilledButton.icon(
+              onPressed:busy==null?()=>open(selected):null,icon:const Icon(Icons.lock_outline),
+              label:Text(busy!=null?'Opening secure checkout…':'Continue to secure checkout'))),
           ])),
         const SizedBox(height:12),
       ],
       if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
     ])));
 }
+

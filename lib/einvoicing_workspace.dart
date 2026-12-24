@@ -264,7 +264,7 @@ class _EInvoicingWorkspaceState extends State<EInvoicingWorkspace>{
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
       SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState((){invoicePage=0;selectedInvoices.clear();}),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Invoice no. or customer',labelText:'Search'))),
-      SizedBox(width:250,child:DropdownButtonFormField<String>(key:ValueKey(filter),value:filter,isExpanded:true,decoration:const InputDecoration(labelText:'Readiness status'),items:const [
+      SizedBox(width:250,child:DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,key:ValueKey(filter),value:filter,isExpanded:true,decoration:const InputDecoration(labelText:'Readiness status'),items:const [
         DropdownMenuItem(value:'all',child:Text('All statuses',maxLines:1,overflow:TextOverflow.ellipsis)),
         DropdownMenuItem(value:'gaps',child:Text('Data gaps',maxLines:1,overflow:TextOverflow.ellipsis)),
         DropdownMenuItem(value:'basic',child:Text('Basic checks passed',maxLines:1,overflow:TextOverflow.ellipsis)),
@@ -405,3 +405,4 @@ class _HorizontalInvoiceTableState extends State<_HorizontalInvoiceTable>{
     ),
   ));
 }
+

@@ -4,8 +4,8 @@ import 'proposed_pricing.dart';
 
 String? customerPlan(Object? value) =>
     value == 'standard' || value == 'complete' ? value as String : null;
-bool shouldShowWorkspaceWelcome({required bool seen,required bool checkoutRequested,String? paymentResult})=>
-    !seen||checkoutRequested||{'return','cancel'}.contains(paymentResult);
+bool shouldShowWorkspaceWelcome({required bool seen,required bool checkoutRequested,bool freeTrial=false,String? paymentResult})=>
+    (!seen&&!freeTrial)||checkoutRequested||{'return','cancel'}.contains(paymentResult);
 String planName(String plan) => plan == 'complete' ? 'Complete' : 'Standard';
 String planPrice(String plan) => plan == 'complete'
     ? ProposedPricing.completeLabel : ProposedPricing.standardLabel;
@@ -81,36 +81,44 @@ class PlanOptions extends StatelessWidget {
   final ValueChanged<String>? onSelect;
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
-    final width = c.maxWidth >= 620 ? (c.maxWidth - 16) / 2 : c.maxWidth;
-    return Wrap(spacing: 16, runSpacing: 16, children: [
-      for (final plan in ['standard', 'complete'])
-        SizedBox(width: width, child: Semantics(selected: selected == plan, button: true,
-          child: Material(color: selected == plan ? const Color(0xFFEAF5E9) : Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
-              side: BorderSide(color: selected == plan ? InfitBrand.green : InfitBrand.line, width: 2)),
-            child: InkWell(borderRadius: BorderRadius.circular(18),
-              onTap: onSelect == null ? null : () => onSelect!(plan),
-              child: Padding(padding: const EdgeInsets.all(20), child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    Expanded(child: Text(planName(plan), style: Theme.of(context).textTheme.titleLarge)),
-                    Icon(selected == plan ? Icons.check_circle : Icons.radio_button_unchecked, color: InfitBrand.green),
-                  ]),
-                  const SizedBox(height: 16),
-                  Text(planPrice(plan), style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
-                  const Text('per company / month'),
-                  const Divider(height: 28),
-                  for (final feature in [
-                    'Projects, quotations and estimates',
-                    'Invoices, expenses and reports',
-                    if (plan == 'complete') 'Live e-invoicing eligibility',
-                    if (plan == 'complete') 'Separate provider activation required',
-                  ]) Padding(padding: const EdgeInsets.only(bottom: 10), child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Icon(Icons.check_circle_outline, size: 18, color: InfitBrand.green),
-                      const SizedBox(width: 8), Expanded(child: Text(feature)),
-                    ])),
-                ])))))),
+    Widget option(String plan) {
+      final complete=plan=='complete';
+      final chosen=selected==plan;
+      return Semantics(selected:chosen,button:true,
+        child:Material(color:chosen?const Color(0xFFEAF5E9):Colors.white,
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),
+            side:BorderSide(color:chosen?InfitBrand.green:InfitBrand.line,width:chosen?2:1)),
+          child:InkWell(borderRadius:BorderRadius.circular(16),
+            onTap:onSelect==null?null:()=>onSelect!(plan),
+            child:Padding(padding:const EdgeInsets.all(20),child:Column(
+              crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+                Row(children:[Expanded(child:Text(planName(plan),style:Theme.of(context).textTheme.titleLarge)),
+                  Icon(chosen?Icons.check_circle:Icons.radio_button_unchecked,color:InfitBrand.green)]),
+                const SizedBox(height:12),
+                Text(planPrice(plan),style:const TextStyle(fontSize:30,fontWeight:FontWeight.w800)),
+                const Text('Per company / month'),
+                const Divider(height:26),
+                for(final feature in [
+                  'Projects, quotations and estimates',
+                  'Invoices, expenses and reports',
+                  'E-invoicing practice mode',
+                  complete?'Live e-invoicing eligibility*':'Upgrade to Complete when ready',
+                ]) Padding(padding:const EdgeInsets.only(bottom:8),child:Row(
+                  crossAxisAlignment:CrossAxisAlignment.start,children:[
+                    const Icon(Icons.check_circle_outline,size:18,color:InfitBrand.green),
+                    const SizedBox(width:8),Expanded(child:Text(feature)),
+                  ])),
+                const SizedBox(height:6),
+                Text(complete?'*Separate provider activation required.':'Live e-invoicing is not included.',
+                  style:Theme.of(context).textTheme.bodySmall),
+              ])))));
+    }
+    if(c.maxWidth>=620)return IntrinsicHeight(child:Row(
+      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Expanded(child:option('standard')),const SizedBox(width:16),Expanded(child:option('complete')),
+      ]));
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      option('standard'),const SizedBox(height:12),option('complete'),
     ]);
   });
 }
@@ -143,11 +151,12 @@ class _PlanSelectionPageState extends State<PlanSelectionPage> {
               const SizedBox(height: 8),
               const Text('Create and verify your account, set up your company, then choose free access or checkout. Paid access starts only after payment confirmation.'),
               const SizedBox(height: 18),
-              FilledButton(onPressed: () => widget.onContinue(selected, false),
-                child: const Text('Start free trial')),
-              const SizedBox(height: 8),
-              OutlinedButton(onPressed: () => widget.onContinue(selected, true),
-                child: const Text('Continue to subscription')),
+              Wrap(alignment:WrapAlignment.end,spacing:12,runSpacing:10,children:[
+                TextButton(onPressed:()=>widget.onContinue(selected,false),child:const Text('Start free trial')),
+                FilledButton.icon(onPressed:()=>widget.onContinue(selected,true),
+                  icon:const Icon(Icons.arrow_forward,size:18),label:const Text('Continue to subscription')),
+              ]),
             ]))),
         ])))));
 }
+

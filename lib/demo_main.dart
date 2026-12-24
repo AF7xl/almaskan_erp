@@ -62,6 +62,10 @@ class ErpDemoApp extends StatelessWidget {
     theme:ThemeData(useMaterial3:true,fontFamily:'PlusJakartaSans',
       colorScheme:ColorScheme.fromSeed(seedColor:InfitBrand.forest,primary:InfitBrand.forest,secondary:InfitBrand.green),
       scaffoldBackgroundColor:Colors.white),
-    home:Builder(builder:(context)=>MarketingPage(onTrial:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlanSelectionPage(onContinue:(plan,subscribe)=>access(context,trial:true,plan:plan,subscribe:subscribe)))),onLogin:()=>access(context,trial:false))),
+    home:Builder(builder:(context)=>MarketingPage(
+      onTrial:()=>access(context,trial:true),
+      onPlans:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlanSelectionPage(onContinue:(plan,subscribe)=>access(context,trial:true,plan:subscribe?plan:null,subscribe:subscribe)))),
+      onLogin:()=>access(context,trial:false))),
   );
 }
+

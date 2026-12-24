@@ -64,6 +64,14 @@ ThemeData buildErpTheme(){
     popupMenuTheme:PopupMenuThemeData(color:Colors.white,surfaceTintColor:Colors.transparent,elevation:8,
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(9),side:const BorderSide(color:ErpStyle.line)),
       textStyle:const TextStyle(fontFamily:'PlusJakartaSans',fontSize:13,color:ErpStyle.ink)),
+    dropdownMenuTheme:DropdownMenuThemeData(
+      menuStyle:MenuStyle(backgroundColor:const WidgetStatePropertyAll(Colors.white),
+        surfaceTintColor:const WidgetStatePropertyAll(Colors.transparent),
+        elevation:const WidgetStatePropertyAll(6),
+        shape:WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius:BorderRadius.circular(10),side:const BorderSide(color:ErpStyle.line)))),
+      textStyle:const TextStyle(fontSize:14,fontWeight:FontWeight.w600,color:ErpStyle.ink),
+      inputDecorationTheme:const InputDecorationTheme(filled:true,fillColor:Colors.white,border:border,enabledBorder:border),
+    ),
     bottomSheetTheme:const BottomSheetThemeData(backgroundColor:Colors.white,surfaceTintColor:Colors.transparent,
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(16)))),
     tooltipTheme:TooltipThemeData(decoration:BoxDecoration(color:ErpStyle.sidebar,borderRadius:BorderRadius.circular(6)),
@@ -125,3 +133,4 @@ class ErpPageBanner extends StatelessWidget {
     ]),
   );
 }
+

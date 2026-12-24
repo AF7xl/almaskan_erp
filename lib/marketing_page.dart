@@ -5,7 +5,8 @@ import 'marketing_policies.dart';
 
 /// Public product information. No live records, credentials, or payments.
 class MarketingPage extends StatefulWidget {
-  const MarketingPage({super.key,required this.onTrial,required this.onLogin});
+  const MarketingPage({super.key,required this.onTrial,required this.onLogin,this.onPlans});
+  final VoidCallback? onPlans;
   final VoidCallback onTrial,onLogin;
   @override
   State<MarketingPage> createState()=>_MarketingPageState();
@@ -335,9 +336,9 @@ class _MarketingPageState extends State<MarketingPage>{
     ]),
   );
   Widget plan()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    LayoutBuilder(builder:(context,c)=>c.maxWidth>=700?Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    LayoutBuilder(builder:(context,c)=>c.maxWidth>=700?IntrinsicHeight(child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Expanded(child:tierCard(complete:false)),const SizedBox(width:20),Expanded(child:tierCard(complete:true)),
-    ]):Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    ])):Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       tierCard(complete:false),const SizedBox(height:15),tierCard(complete:true),
     ])),
     const SizedBox(height:20),
@@ -351,6 +352,8 @@ class _MarketingPageState extends State<MarketingPage>{
     ]),Align(alignment:Alignment.centerRight,child:cta('Start free trial',widget.onTrial)),gap:20,a:3,b:1),
       color:mint,border:mint,padding:const EdgeInsets.all(24)),
     const SizedBox(height:15),
+    if(widget.onPlans!=null)Align(alignment:Alignment.centerRight,child:OutlinedButton.icon(
+      onPressed:widget.onPlans,icon:const Icon(Icons.arrow_forward),label:const Text('View subscription plans'))),
     Text('Approved trial access only. Paid subscriptions are not active. Planned prices are VAT inclusive where applicable. Complete plan document allowance and provider fees are not finalized.',style:p(size:12)),
   ]);
   Widget questions()=>Column(children:[
@@ -413,3 +416,4 @@ class _MarketingPageState extends State<MarketingPage>{
     ));
   }
 }
+

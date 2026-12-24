@@ -531,7 +531,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   Widget summary(){
     final t=totals;
     return section('Quotation summary','Live calculation · AED',Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      DropdownButtonFormField<String>(value:discountKind,isExpanded:true,decoration:const InputDecoration(labelText:'Discount'),items:const [
+      DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:discountKind,isExpanded:true,decoration:const InputDecoration(labelText:'Discount'),items:const [
         DropdownMenuItem(value:'none',child:Text('No discount')),DropdownMenuItem(value:'amount',child:Text('Fixed amount')),DropdownMenuItem(value:'percent',child:Text('Percentage')),
       ],onChanged:busy?null:(v)=>setState(()=>discountKind=v!)),
       if(discountKind!='none')...[
@@ -601,3 +601,4 @@ class _VariationLpoEditorState extends State<VariationLpoEditor>{
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(context,controller.text.trim()),child:const Text('Save'))],
   );
 }
+

@@ -108,7 +108,7 @@ class _EInvoiceDraftRegisterState extends State<EInvoiceDraftRegister> {
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
       SizedBox(width:280,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Search invoice or customer',prefixIcon:Icon(Icons.search)))),
-      DropdownButton<String>(value:filter,items:const ['All drafts','Review required','Reviewed locally','Needs attention'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>filter=v??'All drafts')),
+      DropdownButton<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:filter,items:const ['All drafts','Review required','Reviewed locally','Needs attention'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>filter=v??'All drafts')),
       OutlinedButton.icon(onPressed:()=>setState(()=>future=widget.call(widget.companyId,'list_local_drafts')),icon:const Icon(Icons.refresh),label:const Text('Refresh draft register')),
     ]),
     const SizedBox(height:12),
@@ -208,3 +208,4 @@ class _LiveDraftReadinessState extends State<_LiveDraftReadiness>{
     if(message!=null)Text(message!),
   ]);
 }
+

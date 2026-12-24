@@ -526,12 +526,12 @@ class _RecordEditorState extends State<RecordEditor> {
       if(profileLoading)const LinearProgressIndicator()
       else if(!profileReady)OutlinedButton(onPressed:loadBusiness,child:const Text('Retry profile')),
       if(isCustomer)const Text('1. Business identity & primary contact',style:TextStyle(fontWeight:FontWeight.w700)),
-      if(isProject&&widget.row==null) DropdownButtonFormField<String>(
+      if(isProject&&widget.row==null) DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,
         value:customer, isExpanded:true, decoration:const InputDecoration(labelText:'Customer'),
         items:widget.customers.map((c)=>DropdownMenuItem<String>(value:c['id'] as String,child:Text(c['name'] as String,overflow:TextOverflow.ellipsis))).toList(),
         onChanged:busy?null:(v)=>setState(()=>customer=v),validator:(v)=>v==null?'Select customer':null,
       ),
-      if(!isProject&&!isContact)DropdownButtonFormField<String>(
+      if(!isProject&&!isContact)DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,
         value:type,isExpanded:true,decoration:const InputDecoration(labelText:'Customer type'),
         items:const [DropdownMenuItem(value:'company',child:Text('Company')),DropdownMenuItem(value:'individual',child:Text('Individual'))],
         onChanged:busy?null:(v)=>setState(()=>type=v!),
@@ -556,7 +556,7 @@ class _RecordEditorState extends State<RecordEditor> {
       ],
       if(isProject)...[
         const SizedBox(height:12),
-        DropdownButtonFormField<String>(value:status,isExpanded:true,decoration:const InputDecoration(labelText:'Status'),
+        DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:status,isExpanded:true,decoration:const InputDecoration(labelText:'Status'),
           items:projectStatuses.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:busy?null:(v)=>setState(()=>status=v!)),
         if(widget.row==null)const Padding(padding:EdgeInsets.only(top:8),child:Text('Project number is assigned automatically when saved.')),
       ],
@@ -568,3 +568,4 @@ class _RecordEditorState extends State<RecordEditor> {
     ],
   ));
 }
+

@@ -12,6 +12,9 @@ void main(){
     final uri=Uri.parse('https://infitbooks-staging.pages.dev/?intent=trial&plan=complete&preference=subscribe');
     final requested=wantsSubscriptionEntry(uri,registrationEnabled:true,operatorConsole:false);
     expect(requested,isTrue);
+    expect(shouldShowWorkspaceWelcome(seen:false,checkoutRequested:false,freeTrial:true),isFalse);
+    expect(shouldShowWorkspaceWelcome(seen:false,checkoutRequested:true,freeTrial:true),isTrue);
+    expect(shouldShowWorkspaceWelcome(seen:false,checkoutRequested:false,freeTrial:true,paymentResult:'return'),isTrue);
     expect(shouldShowWorkspaceWelcome(seen:true,checkoutRequested:requested),isTrue);
     expect(shouldShowWorkspaceWelcome(seen:true,checkoutRequested:false),isFalse);
     expect(wantsSubscriptionEntry(uri,registrationEnabled:false,operatorConsole:false),isFalse);
@@ -38,6 +41,28 @@ void main(){
     await tester.ensureVisible(find.text('Continue to subscription'));
     await tester.tap(find.text('Continue to subscription'));
     expect(calls,['complete:true']);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('Active billing displays confirmed price and upgrade guidance',(tester)async{
+    await tester.pumpWidget(MaterialApp(home:SubscriptionPage(
+      status:const {'state':'active','plan_code':'standard','amount_fils':39900,'access_ends_before':'2027-02-01'},
+      onRefresh:()async{})));
+    expect(find.text('Active'),findsOneWidget);
+    expect(find.text('Standard plan'),findsOneWidget);
+    expect(find.text('AED 399.00 / month'),findsOneWidget);
+    expect(find.textContaining('31/01/2027'),findsOneWidget);
+    await tester.ensureVisible(find.text('Upgrade plan'));
+    await tester.tap(find.text('Upgrade plan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Upgrade to Complete'),findsOneWidget);
+    expect(find.textContaining('No new subscription or charge'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('Desktop plan cards have identical heights',(tester)async{
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:PlanOptions(selected:'standard',onSelect:(_){ }))));
+    final options=find.byWidgetPredicate((w)=>w is Semantics&&w.properties.button==true&&w.properties.selected!=null);
+    expect(options,findsNWidgets(2));
+    expect(tester.getSize(options.first).height,tester.getSize(options.last).height);
     expect(tester.takeException(),isNull);
   });
   testWidgets('Checkout return never implies verified payment',(tester)async{
@@ -88,3 +113,4 @@ void main(){
     expect(practiceBucket({...record,'connection_matches':false}),PracticeBucket.viewOnly);
   });
 }
+

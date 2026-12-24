@@ -496,7 +496,7 @@ class _InvoiceEditorState extends State<InvoiceEditor>{
   ]));
   Widget itemMode(_BillingItem item)=>InputDecorator(
     decoration:const InputDecoration(labelText:'Percentage usage'),
-    child:DropdownButtonHideUnderline(child:DropdownButton<String>(
+    child:DropdownButtonHideUnderline(child:DropdownButton<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,
       value:item.mode,isDense:true,isExpanded:true,
       items:const [DropdownMenuItem(value:'apply',child:Text('Apply to amount')),DropdownMenuItem(value:'display',child:Text('Display only'))],
       onChanged:busy?null:(v)=>setState(()=>item.mode=v!),
@@ -891,3 +891,4 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
     main:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[details(),const SizedBox(height:18),if(tax)taxFields()else items(),const SizedBox(height:18),EditorPanel(title:'Notes',child:DocumentWordingField(controller:notes,suggestions:widget.notesSuggestions,label:'Notes',maxLines:3,enabled:!busy,onChanged:()=>setState(()=>error=null)))]),summary:summary(),
   ));
 }
+

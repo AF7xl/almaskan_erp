@@ -438,7 +438,7 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
       if(c.maxWidth<680){return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[label,const SizedBox(height:12),input,const SizedBox(height:8),actions]);}
       return Row(children:[Expanded(child:label),const SizedBox(width:12),SizedBox(width:180,child:input),const SizedBox(width:10),actions]);
     })),
-    if(widget.projects.any((p)=>!allocations.containsKey(p['id'])))InputDecorator(decoration:const InputDecoration(labelText:'Add project'),child:DropdownButtonHideUnderline(child:DropdownButton<String>(
+    if(widget.projects.any((p)=>!allocations.containsKey(p['id'])))InputDecorator(decoration:const InputDecoration(labelText:'Add project'),child:DropdownButtonHideUnderline(child:DropdownButton<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,
       value:null,isDense:true,isExpanded:true,hint:const Text('Select a project'),items:[
         for(final p in widget.projects.where((p)=>!allocations.containsKey(p['id'])))DropdownMenuItem(value:p['id'] as String,child:Text(projectName(p['id'] as String),overflow:TextOverflow.ellipsis)),
       ],onChanged:busy?null:(value){if(value!=null)setState(()=>allocations[value]=TextEditingController(text:'0.00'));},
@@ -474,3 +474,4 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
     ]),summary:summary(),
   ));
 }
+

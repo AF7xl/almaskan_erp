@@ -64,7 +64,7 @@ class _EInvoiceSubmissionRegisterState extends State<EInvoiceSubmissionRegister>
     const SizedBox(height:12),
     Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
       SizedBox(width:250,child:TextField(controller:search,onChanged:(_)=>setState((){}),decoration:const InputDecoration(labelText:'Invoice or customer',prefixIcon:Icon(Icons.search)))),
-      DropdownButton<String>(value:filter,items:const ['All','Processing','Completed','Needs attention'].map((s)=>DropdownMenuItem(value:s,child:Text(s))).toList(),onChanged:(v)=>setState(()=>filter=v??'All')),
+      DropdownButton<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:filter,items:const ['All','Processing','Completed','Needs attention'].map((s)=>DropdownMenuItem(value:s,child:Text(s))).toList(),onChanged:(v)=>setState(()=>filter=v??'All')),
       OutlinedButton.icon(onPressed:()=>setState(load),icon:const Icon(Icons.refresh),label:const Text('Refresh status')),
     ]),
     const SizedBox(height:12),
@@ -93,3 +93,4 @@ class _EInvoiceSubmissionRegisterState extends State<EInvoiceSubmissionRegister>
     }),
   ])));
 }
+
