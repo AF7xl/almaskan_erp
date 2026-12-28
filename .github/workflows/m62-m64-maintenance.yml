@@ -1,0 +1,112 @@
+name: M62 M64 novel repair and isolated release
+on:
+  push:
+    branches: [qa/m62-m64-autonomous-maintenance]
+  workflow_dispatch:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: m62-m64-${{ github.event_name }}-${{ github.ref }}-${{ github.event.pull_request.number || 0 }}
+  cancel-in-progress: false
+jobs:
+  proposal-intake:
+    if: github.event_name == 'pull_request_target' && github.repository == 'AF7xl/almaskan_erp'
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Classify proposed patch without running candidate code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 -B scripts/m62_pr_intake.py >> "$GITHUB_STEP_SUMMARY"
+  acceptance:
+    if: github.repository == 'AF7xl/almaskan_erp' && github.ref == 'refs/heads/qa/m62-m64-autonomous-maintenance' && github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: New safety and existing release controls
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_m62_m64.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m61_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m25_release_gate.py'
+      - name: Install pinned Flutter
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build healthy baseline and reproduce fresh presentation defect
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m64"
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub test/m62_theme_invariants_test.dart
+          flutter build web --no-pub --target test/m62_repair_preview.dart
+          mv build/web "$RUNNER_TEMP/m64/baseline"
+          git restore --source=HEAD -- windows/flutter/generated_plugin_registrant.cc windows/flutter/generated_plugins.cmake
+          git diff --exit-code
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          p=Path("lib/erp_theme.dart")
+          s=p.read_text()
+          bad=-100-int(os.environ["GITHUB_SHA"][:6],16)%10000
+          s,n=re.subn(r"(?m)^  static const radius = [0-9]+\.0;$",f"  static const radius = {bad}.0;",s)
+          assert n==1
+          p.write_text(s)
+          PY
+          if flutter test --no-pub --machine test/m62_theme_invariants_test.dart > "$RUNNER_TEMP/m64/failure.jsonl" 2>&1; then
+            echo "Injected defect unexpectedly passed"; exit 1
+          fi
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          events=[]
+          for line in (Path(os.environ["RUNNER_TEMP"])/"m64/failure.jsonl").read_text().splitlines():
+              try: events.append(json.loads(line))
+              except ValueError: pass
+          assert any(e.get("type")=="testDone" and e.get("result")=="error" for e in events)
+          assert any("M62 radius invariant" in str(e.get("error","")) or "M62 radius invariant" in str(e.get("message","")) for e in events)
+          assert any(e.get("type")=="done" and e.get("success") is False for e in events)
+          PY
+          echo M62_NOVEL_DEFECT_REPRODUCED
+      - name: Generate new correction and verify independent native and Chrome tests
+        run: |
+          set -euo pipefail
+          python3 -B scripts/m62_novel_repair.py --before lib/erp_theme.dart --after "$RUNNER_TEMP/m64/corrected.dart" --report "$RUNNER_TEMP/m64/repair.json"
+          cp "$RUNNER_TEMP/m64/corrected.dart" lib/erp_theme.dart
+          flutter test --no-pub test/m62_theme_invariants_test.dart test/einvoice_practice_workspace_test.dart
+          flutter test --no-pub --platform chrome test/m62_theme_invariants_test.dart test/einvoice_practice_workspace_test.dart
+          flutter build web --no-pub --target test/m62_repair_preview.dart
+          mv build/web "$RUNNER_TEMP/m64/candidate"
+          git restore --source=HEAD -- windows/flutter/generated_plugin_registrant.cc windows/flutter/generated_plugins.cmake
+          test "$(git diff --name-only)" = "lib/erp_theme.dart"
+          git add lib/erp_theme.dart
+          git -c user.name='InfitBooks QA' -c user.email='qa@example.invalid' commit -m 'Synthetic local-only repair candidate'
+          git rev-parse HEAD > "$RUNNER_TEMP/m64/candidate-revision"
+          echo M62_NATIVE_CHROME_RETEST_PASS
+      - name: Promote actual Flutter web bundles locally and verify failed-smoke rollback
+        run: |
+          python3 -B scripts/m64_acceptance.py --baseline "$RUNNER_TEMP/m64/baseline" --candidate "$RUNNER_TEMP/m64/candidate" --baseline-revision "$GITHUB_SHA" --candidate-revision "$(cat "$RUNNER_TEMP/m64/candidate-revision")" --output "$RUNNER_TEMP/m64/release.json"
+          echo "Synthetic Flutter release rehearsal passed. No hosted deployment or live Seer incident." >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m62-m64-synthetic-evidence
+          path: |
+            ${{ runner.temp }}/m64/repair.json
+            ${{ runner.temp }}/m64/release.json
+          if-no-files-found: warn
+          retention-days: 14
