@@ -74,10 +74,14 @@ jobs:
           from pathlib import Path
           events=[]
           for line in (Path(os.environ["RUNNER_TEMP"])/"m64/failure.jsonl").read_text().splitlines():
-              try: events.append(json.loads(line))
-              except ValueError: pass
-          assert any(e.get("type")=="testDone" and e.get("result")=="error" for e in events)
-          assert any("M62 radius invariant" in str(e.get("error","")) or "M62 radius invariant" in str(e.get("message","")) for e in events)
+              try: event=json.loads(line)
+              except ValueError: continue
+              if isinstance(event,dict): events.append(event)
+          suites={e["suite"]["id"] for e in events if e.get("type")=="suite" and isinstance(e.get("suite"),dict) and str(e["suite"].get("path","")).endswith("/m62_theme_invariants_test.dart")}
+          matched={e["test"]["id"] for e in events if e.get("type")=="testStart" and isinstance(e.get("test"),dict) and e["test"].get("name")=="independent presentation safety invariants" and e["test"].get("suiteID") in suites}
+          failures={e.get("testID") for e in events if e.get("type")=="testDone" and e.get("result") in {"error","failure"} and e.get("hidden") is not True}
+          assert len(matched)==1 and failures==matched, "Exact expected test must be sole failure"
+          assert any(e.get("testID") in matched and ("M62 radius invariant" in str(e.get("error","")) or "M62 radius invariant" in str(e.get("message",""))) for e in events), "Expected assertion missing"
           assert any(e.get("type")=="done" and e.get("success") is False for e in events)
           PY
           echo M62_NOVEL_DEFECT_REPRODUCED
