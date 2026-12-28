@@ -165,6 +165,17 @@ jobs:
           set -e
           grep -E 'M49_PASS:' "$RUNNER_TEMP/m49-browser.log" > qa-evidence/customer-stages.txt || true
           grep -E '^M49_' "$RUNNER_TEMP/m49-fixture.log" > qa-evidence/fixture-stages.txt || true
+          python3 - "$RUNNER_TEMP/m49-browser.log" "$RUNNER_TEMP/m49-driver.log" > qa-evidence/diagnostics.txt <<'PY'
+          import pathlib,re,sys
+          text="\n".join(pathlib.Path(p).read_text(errors="replace") for p in sys.argv[1:])
+          for checkpoint in ("app startup","login visible","signup visible","signup validation visible"):
+              if "M49_CHECKPOINT: "+checkpoint in text: print("checkpoint: "+checkpoint)
+          for name,pattern in {"compile":"Failed to compile|Compilation failed|Error compiling","webdriver":"session not created|chromedriver.*failed|Chrome failed to start","connection":"Connection refused|Failed to connect","assertion":"TestFailure|EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK","timeout":"timed out|TimeoutException","browser":"Unable to start browser|Failed to launch browser"}.items():
+              if re.search(pattern,text,re.I): print("observed category: "+name)
+          for line in sorted(set(re.findall(r"m49_customer_browser_test\.dart:(\d{1,5})",text)),key=int):
+              print("browser test source line: "+line)
+          PY
+          cat qa-evidence/diagnostics.txt
           printf 'driver_exit_code=%s\n' "$rc" > qa-evidence/result.txt
           cat qa-evidence/customer-stages.txt
           cat qa-evidence/fixture-stages.txt
@@ -201,6 +212,7 @@ jobs:
         run: |
           flutter test --platform chrome test/einvoice_conversion_panel_test.dart test/einvoice_practice_workspace_test.dart test/einvoice_production_panel_test.dart test/einvoice_sandbox_documents_test.dart test/einvoice_credit_workspace_test.dart test/einvoice_incoming_workspace_test.dart test/einvoice_submission_register_test.dart test/wafeq_live_setup_test.dart test/wafeq_sandbox_authorization_test.dart test/private_files_test.dart
       - name: PDF rendering and content regression
+        if: always()
         run: |
           command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
           ERP_PDF_DESIGN_FIXTURES="$RUNNER_TEMP/erp-pdf-design" flutter test test/document_design_test.dart

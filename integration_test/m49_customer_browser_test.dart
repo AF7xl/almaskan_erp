@@ -66,12 +66,16 @@ void main(){
     t.view.physicalSize=const Size(1500,1000);
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
+    debugPrint('M49_CHECKPOINT: app startup');
     await app.main();
     await waitFor(t,find.text('Welcome back'));
+    debugPrint('M49_CHECKPOINT: login visible');
     await tap(t,find.text('Create an account'));
     await waitFor(t,field('Confirm password'));
+    debugPrint('M49_CHECKPOINT: signup visible');
     await tap(t,find.widgetWithText(FilledButton,'Create account'));
     await waitFor(t,find.textContaining('matching passwords'));
+    debugPrint('M49_CHECKPOINT: signup validation visible');
     await tap(t,find.text('Already have an account? Sign in'));
     await waitFor(t,find.text('Welcome back'));
     mark('Signup form navigation and invalid-input validation');
