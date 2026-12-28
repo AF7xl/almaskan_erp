@@ -94,3 +94,39 @@ verified. This is deliberately not a live activation.
 References: https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/
 and https://developers.cloudflare.com/api/pages/deployments/methods/rollback/
 and https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/ .
+
+## Live provider verification and follow-up (2026-12-28)
+
+The dedicated Pages project now exists and is protected by Cloudflare Access.
+Its canonical branch is `main` (Cloudflare's project-local branch label, NOT
+an authorization to deploy the ERP production environment). The adapter pins
+that actual label and the exact dedicated project; tests reject a foreign
+project or mismatched deployment branch before mutation.
+
+The dashboard-only synthetic rehearsal restored the exact baseline deployment
+`4a050c85-f061-4eb4-8697-380a17b28408` after observing unhealthy deployment
+`44944d58-adf0-40fd-a38e-0a31e3fb5bd9`. The hosted baseline is a synthetic
+health fixture, not the manifest-bearing ERP bundle needed by the adapter.
+Do not use that fixture as an authenticated ERP release baseline. Seed a
+verified, isolated, manifest-bearing test bundle before the real adapter test.
+
+For Seer, the owner-run `python scripts/m62_seer.py ISSUE_ID --start` requests
+code generation, returns a numeric run ID, and stops short of opening a PR.
+For a synthetic issue independently confirmed to contain no customer data,
+use `python scripts/m62_seer.py ISSUE_ID --verify-run-id RUN_ID` to confirm
+that the exact run completed with nonempty generated changes in the expected
+repository. Unknown response shape, stale runs, foreign repository, or no
+changes are not a pass. A generated proposal is still subject to independent
+reproduction and regression retesting. Tokens are entered using a hidden
+local prompt; never paste them into chat or commit them to the repository.
+
+Pages Edit is account-scoped, not a project-isolated credential. For live
+verification only, require explicit owner approval for a temporary limited-life
+credential and revoke it after testing. Also require a service credential whose
+Access policy applies only to the dedicated staging hostnames, no shared-policy
+change. Do not store a broad Pages token in untrusted PR jobs. For ongoing
+activation, use a separately protected staging-only deployment boundary rather
+than leave an unrestricted long-lived token on the QA branch.
+
+Live Sentry generation and live automated Pages adapter execution remain
+unverified; no merge or production activation is authorized by these tests.
