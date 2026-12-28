@@ -20,7 +20,9 @@ from m30_private_staging_check import denied, ACCESS_HOST, NoRedirect
 from m63_release_transaction import Release, require
 
 PROJECT = "infitbooks-maintenance-staging"
-BRANCH = "maintenance-staging"
+# Cloudflare canonical branch within the isolated Pages project only.
+# This is NOT a GitHub branch trigger or the ERP production deployment.
+BRANCH = "main"
 ORIGIN = "https://" + PROJECT + ".pages.dev"
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 ALIAS = re.compile(r"https://[a-z0-9-]+\."+PROJECT+r"\.pages\.dev")
