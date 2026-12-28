@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:integration_test/integration_test_driver.dart';
 
 // Only fixed synthetic stages may be printed; the browser console is not
@@ -28,7 +30,7 @@ Future<void> main() => integrationDriver(
     if(checks is! List || checks.length>stages.length)throw StateError('Invalid journey evidence');
     for(var i=0;i<checks.length;i++){
       if(checks[i]!=stages[i])throw StateError('Unexpected journey evidence');
-      print('M49_PASS: ${stages[i]}');
+      stdout.writeln('M49_PASS: ${stages[i]}');
     }
   },
 );
