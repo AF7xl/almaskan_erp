@@ -34,11 +34,12 @@ def inventory(root):
     return groups
 
 
-def classify(output, code):
+def classify(output, code, allowed_files=()):
     """Consume only test protocol status, not test names, errors or logs."""
     counts = Counter()
     done = []
     seen = set()
+    suites, tests, failed_files = {}, {}, set()
     for line in output.splitlines():
         try:
             event = json.loads(line)
@@ -46,7 +47,17 @@ def classify(output, code):
             continue
         if not isinstance(event, dict):
             continue
-        if event.get("type") == "testDone":
+        if event.get("type") == "suite":
+            suite = event.get("suite")
+            if isinstance(suite, dict) and type(suite.get("id")) is int and isinstance(suite.get("path"), str):
+                name = suite["path"].rsplit("/", 1)[-1]
+                if name in allowed_files:
+                    suites[suite["id"]] = name
+        elif event.get("type") == "testStart":
+            test = event.get("test")
+            if isinstance(test, dict) and type(test.get("id")) is int and type(test.get("suiteID")) is int:
+                tests[test["id"]] = test["suiteID"]
+        elif event.get("type") == "testDone":
             if event.get("hidden") is True:
                 continue
             ident = event.get("testID")
@@ -57,6 +68,9 @@ def classify(output, code):
                 counts["skipped"] += 1
             elif event.get("result") in ("failure", "error"):
                 counts["failed"] += 1
+                file = suites.get(tests.get(ident))
+                if file:
+                    failed_files.add(file)
             elif event.get("result") == "success":
                 counts["passed"] += 1
             else:
@@ -64,7 +78,7 @@ def classify(output, code):
         elif event.get("type") == "done":
             done.append(event.get("success"))
     if counts["failed"]:
-        return "failed", dict(counts)
+        return "failed", {**counts, **({"failed_files": sorted(failed_files)} if failed_files else {})}
     if code != 0 or done != [True] or counts["passed"] == 0:
         return "blocked", dict(counts)
     if counts["skipped"]:
@@ -82,7 +96,7 @@ def run_group(root, files):
         )
     except (OSError, subprocess.TimeoutExpired):
         return "blocked", {}
-    return classify(result.stdout, result.returncode)
+    return classify(result.stdout, result.returncode, files)
 
 
 def run(root, commit, report):
@@ -93,7 +107,8 @@ def run(root, commit, report):
     for name in MODULES:
         state, counts = run_group(root, groups[name])
         modules.append({"module": name, "status": state, "files": len(groups[name]),
-                        **{key: counts.get(key, 0) for key in ("passed", "failed", "skipped")}})
+                        **{key: counts.get(key, 0) for key in ("passed", "failed", "skipped")},
+                        "failed_files": counts.get("failed_files", [])})
         report.write_text(json.dumps({"schema": 1, "commit": commit,
             "scope": "synthetic_flutter", "complete": len(modules) == len(MODULES),
             "modules": modules}, indent=2) + "\n")
@@ -112,6 +127,8 @@ def issue_text(report, commit, run_id, attempt):
     if not isinstance(rows, list) or len(rows) > len(MODULES):
         raise ValueError("Invalid module summary")
     known = {}
+    failure_files = {}
+    manifest = json.loads((Path(__file__).parent / "m58_quality_manifest.json").read_text())["groups"]
     for row in rows:
         name, status = row.get("module"), row.get("status")
         if name not in MODULES or name in known or status not in {"passed", *FAIL_STATES}:
@@ -121,7 +138,11 @@ def issue_text(report, commit, run_id, attempt):
                 raise ValueError("Invalid module count")
         if status == "passed" and (row["files"] == 0 or row["passed"] == 0 or row["failed"] or row["skipped"]):
             raise ValueError("Inconsistent pass")
+        files = row.get("failed_files", [])
+        if not isinstance(files, list) or any(not isinstance(f,str) or f not in manifest[name] for f in files) or len(files) != len(set(files)) or (files and status != "failed"):
+            raise ValueError("Invalid failed file evidence")
         known[name] = status
+        failure_files[name] = files
     failures = [(name, known.get(name, "blocked")) for name in MODULES
                 if known.get(name) != "passed"]
     if not failures and report.get("complete") is True:
@@ -129,7 +150,7 @@ def issue_text(report, commit, run_id, attempt):
     return ("Synthetic QA check did not pass. No customer data or raw test logs included.\n\n"
             f"Commit: `{commit}`\n"
             f"Run: https://github.com/AF7xl/almaskan_erp/actions/runs/{run_id} (attempt {attempt})\n\n"
-            + "\n".join(f"- {name}: {status}" for name, status in failures)
+            + "\n".join(f"- {name}: {status}" + (" (" + ", ".join(failure_files.get(name, [])) + ")" if failure_files.get(name) else "") for name, status in failures)
             + "\n\nFailed means a test failed; blocked means evidence is unavailable or incomplete. "
               "Investigate the linked run. No live defect, fix, or deployment is confirmed.\n")
 

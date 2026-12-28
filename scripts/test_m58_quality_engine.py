@@ -24,6 +24,16 @@ class QualityTests(unittest.TestCase):
     def test_failure_even_with_exit_zero(self):
         self.assertEqual(q.classify(events(result(status="failure"), done()), 0)[0], "failed")
 
+    def test_failed_file_is_allowlisted_without_raw_test_name(self):
+        output=events({"type":"suite","suite":{"id":3,"path":"/test/invoice_editor_test.dart"}},
+                      {"type":"testStart","test":{"id":1,"suiteID":3,"name":"PRIVATE"}},
+                      result(status="failure"),done(False))
+        state,counts=q.classify(output,1,["invoice_editor_test.dart"])
+        self.assertEqual(state,"failed")
+        self.assertEqual(counts["failed_files"],["invoice_editor_test.dart"])
+        self.assertNotIn("PRIVATE",str(counts))
+        self.assertNotIn("failed_files",q.classify(output,1,[])[1])
+
     def test_zero_or_incomplete_evidence_blocks(self):
         for output, code in [(events(done()), 0), (events(result()),0),
                              (events(result(),done()), 1), ("unexpected error",1),
