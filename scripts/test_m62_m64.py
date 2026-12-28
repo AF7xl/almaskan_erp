@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock
 from contextlib import nullcontext
 from m62_novel_repair import generate, assess, violations, route_pr, THEME
-from m62_seer import request_fix, PROJECT_ID
+from m62_seer import request_fix, verify_proposal, PROJECT_ID
 from m63_release_transaction import Release, promote
 from m64_acceptance import rehearse, evidence, approval
 BASE = """  static const radius = 12.0;
@@ -57,6 +57,32 @@ class Seer(unittest.TestCase):
         call=Mock(side_effect=[self.issue(),{"sentry_run_id":"f47ac10b-58cc-4372-a567-0e02b2c3d479"}])
         self.assertEqual(request_fix(call,"123",True),"proposal_requested")
         self.assertEqual(call.call_args.args[-1],{"stopping_point":"code_changes"})
+    def test_start_returns_run_identity_for_verification(self):
+        call=Mock(side_effect=[self.issue(),{"run_id":42,"sentry_run_id":"f47ac10b-58cc-4372-a567-0e02b2c3d479"}])
+        self.assertEqual(request_fix(call,"123",True,include_run_id=True),"proposal_requested run_id=42")
+    def state(self):
+        return {"autofix":{"run_id":42,"status":"COMPLETED",
+            "request":{"project_id":PROJECT_ID,"repos":[{"owner":"AF7xl","name":"almaskan_erp","external_id":"7"}]},
+            "codebases":{"7":{"file_changes":[{"path":"lib/erp_theme.dart"}]}}}}
+    def test_confirm_exact_completed_run(self):
+        call=Mock(side_effect=[self.issue(),self.state()])
+        self.assertEqual(verify_proposal(call,"123",42),"proposal_generated_requires_independent_retest")
+        self.assertTrue(all(x.args[0]=="GET" for x in call.call_args_list))
+    def test_no_changes_or_incomplete_not_confirmed(self):
+        for status,changes in [("PROCESSING",[{"path":"x"}]),("COMPLETED",[])]:
+            state=self.state()
+            state["autofix"]["status"]=status
+            state["autofix"]["codebases"]["7"]["file_changes"]=changes
+            call=Mock(side_effect=[self.issue(),state])
+            self.assertEqual(verify_proposal(call,"123",42),"proposal_not_confirmed")
+    def test_stale_run_or_foreign_repo_rejected(self):
+        stale=self.state()
+        stale["autofix"]["run_id"]=41
+        foreign=self.state()
+        foreign["autofix"]["request"]["repos"][0]["name"]="other"
+        for state in [stale,foreign]:
+            call=Mock(side_effect=[self.issue(),state])
+            with self.assertRaises(ValueError): verify_proposal(call,"123",42)
     def test_wrong_project(self):
         call=Mock(return_value={**self.issue(),"project":{"id":"different"}})
         with self.assertRaises(ValueError): request_fix(call,"123",True)
