@@ -83,22 +83,54 @@ def route_jobs(data, revision):
     return "no_action" if statuses == {"success"} else "founder_and_technical_review"
 
 
-def exact_failure(output, code):
-    """Inspect private synthetic protocol; never write or echo raw error text."""
+def failure_evidence(output, code):
+    """Correlate only fixed protocol fields and a known assertion signature."""
     status, counts = classify(output, code, [NAME])
-    if (status != "failed" or code == 0 or counts.get("failed") != 1
-            or counts.get("skipped", 0) or counts.get("failed_files") != [NAME]):
-        return False
-    errors = []
+    events = []
     for line in output.splitlines():
         try:
             e = json.loads(line)
         except ValueError:
             continue
-        if isinstance(e, dict) and e.get("type") == "error":
-            errors.append(e.get("error", ""))
-    return (len(errors) == 1 and isinstance(errors[0], str)
-            and 'Found 0 widgets with text "Practice invoices"' in errors[0])
+        if isinstance(e, dict):
+            events.append(e)
+    expected_name = "real provider sandbox opens safely and modes isolate outgoing tabs"
+    suite_ids = {e["suite"]["id"] for e in events if e.get("type") == "suite"
+                 and isinstance(e.get("suite"), dict)
+                 and isinstance(e["suite"].get("path"), str)
+                 and e["suite"]["path"].rsplit("/",1)[-1] == NAME
+                 and type(e["suite"].get("id")) is int}
+    matching = {e["test"]["id"] for e in events if e.get("type") == "testStart"
+                and isinstance(e.get("test"), dict)
+                and e["test"].get("name") == expected_name
+                and e["test"].get("suiteID") in suite_ids
+                and type(e["test"].get("id")) is int}
+    failures = {e.get("testID") for e in events if e.get("type") == "testDone"
+                and e.get("result") in {"failure","error"} and e.get("hidden") is not True
+                and type(e.get("testID")) is int}
+    matched = len(matching) == 1 and failures == matching
+    errors = [e.get("error","") for e in events if e.get("type") == "error"
+              and e.get("testID") in matching]
+    messages = [e.get("message","") for e in events if e.get("type") == "print"
+                and e.get("testID") in matching]
+    marker = 'Found 0 widgets with text "Practice invoices"'
+    # Flutter widget binding can emit the assertion as a print, followed
+    # by its generic TestFailure. Require the exact failed test and marker.
+    signature = any(isinstance(v,str) and marker in v for v in errors+messages)
+    known_errors = bool(errors) and all(isinstance(v,str) and
+        (marker in v or "Test failed. See exception logs above." in v)
+        for v in errors)
+    accepted = (status == "failed" and code != 0 and counts.get("failed") == 1
+                and not counts.get("skipped",0) and counts.get("failed_files") == [NAME]
+                and matched and signature and known_errors)
+    return {"accepted":accepted,"status":status,"failed":counts.get("failed",0),
+            "expected_test_matched":matched,"known_assertion":signature,
+            "known_error_protocol":known_errors,"error_events":len(errors),
+            "print_events":len(messages)}
+
+
+def exact_failure(output, code):
+    return failure_evidence(output, code)["accepted"]
 
 
 def repair(source, output, code):
@@ -146,11 +178,16 @@ def replay(root, output_dir, revision):
         raise ValueError("Historical source mismatch")
     try:
         path.write_bytes(historical)
+        print("M61_SOURCE_HASH_VERIFIED", flush=True)
         broken_output, broken_code = run_test(root)
+        print("M61_FAILURE_EVIDENCE", json.dumps(failure_evidence(broken_output, broken_code)), flush=True)
         fixed = repair(path.read_bytes(), broken_output, broken_code)
+        print("M61_RECIPE_HASH_VERIFIED", flush=True)
         path.write_bytes(fixed)
         native = assert_green(*run_test(root))
+        print("M61_NATIVE_RETEST_PASS", flush=True)
         chrome = assert_green(*run_test(root, chrome=True))
+        print("M61_CHROME_RETEST_PASS", flush=True)
         if path.read_bytes() != original:
             raise ValueError("Unexpected residual source change")
     finally:

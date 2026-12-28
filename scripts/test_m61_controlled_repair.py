@@ -10,13 +10,13 @@ from m58_quality_engine import MODULES
 def output(error='Found 0 widgets with text "Practice invoices": []>', extra=False):
     events = [
         {"type":"suite","suite":{"id":1,"path":"test/"+m.NAME}},
-        {"type":"testStart","test":{"id":1,"suiteID":1}},
-        {"type":"error","error":error},
+        {"type":"testStart","test":{"id":1,"suiteID":1,"name":"real provider sandbox opens safely and modes isolate outgoing tabs"}},
+        {"type":"error","testID":1,"error":error},
         {"type":"testDone","testID":1,"result":"failure"},
     ]
     if extra:
         events += [{"type":"testStart","test":{"id":2,"suiteID":1}},
-                   {"type":"error","error":"unrelated"},
+                   {"type":"error","testID":2,"error":"unrelated"},
                    {"type":"testDone","testID":2,"result":"failure"}]
     events += [{"type":"done","success":False}]
     return "\n".join(json.dumps(e) for e in events)
@@ -69,6 +69,15 @@ class RepairPolicyTests(unittest.TestCase):
         self.assertFalse(m.exact_failure(output("different error"),1))
         self.assertFalse(m.exact_failure(output(extra=True),1))
         self.assertFalse(m.exact_failure(output(),0))
+
+    def test_flutter_print_protocol_and_wrong_test(self):
+        events=[json.loads(x) for x in output().splitlines()]
+        events[2]={"type":"print","testID":1,"message":events[2]["error"]}
+        events.insert(3,{"type":"error","testID":1,"error":"Test failed. See exception logs above."})
+        wire=lambda: "\n".join(json.dumps(e) for e in events)
+        self.assertTrue(m.exact_failure(wire(),1))
+        events[1]["test"]["name"]="unrelated test"
+        self.assertFalse(m.exact_failure(wire(),1))
 
     def test_recipe_refuses_changed_source(self):
         with self.assertRaises(ValueError):
