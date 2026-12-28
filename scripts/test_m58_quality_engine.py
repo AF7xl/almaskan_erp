@@ -1,0 +1,77 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import subprocess
+import m58_quality_engine as q
+
+SHA = "a" * 40
+
+def events(*rows):
+    return "\n".join(json.dumps(r) for r in rows)
+
+def result(n=1, status="success", **extra):
+    return dict(type="testDone", testID=n, result=status, **extra)
+
+def done(success=True):
+    return dict(type="done", success=success)
+
+class QualityTests(unittest.TestCase):
+    def test_pass(self):
+        self.assertEqual(q.classify(events(result(), done()), 0), ("passed", {"passed":1}))
+
+    def test_failure_even_with_exit_zero(self):
+        self.assertEqual(q.classify(events(result(status="failure"), done()), 0)[0], "failed")
+
+    def test_zero_or_incomplete_evidence_blocks(self):
+        for output, code in [(events(done()), 0), (events(result()),0),
+                             (events(result(),done()), 1), ("unexpected error",1),
+                             (events(result(),result(),done()),0)]:
+            with self.subTest(output=output, code=code):
+                self.assertEqual(q.classify(output,code)[0],"blocked")
+
+    def test_skips_and_hidden_tests_are_not_passes(self):
+        self.assertEqual(q.classify(events(result(skipped=True),done()),0)[0],"blocked")
+        self.assertEqual(q.classify(events(result(hidden=True),done()),0)[0],"blocked")
+
+    def test_timeout_does_not_stop_other_modules(self):
+        with patch.object(q.subprocess,"run",side_effect=subprocess.TimeoutExpired("flutter",300)):
+            self.assertEqual(q.run_group(Path("."),["x_test.dart"]),("blocked",{}))
+
+    def test_inventory_guards(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); (root/"scripts").mkdir(); (root/"test").mkdir()
+            groups={name:[name+"_test.dart"] for name in q.MODULES}
+            for group in groups.values():
+                (root/"test"/group[0]).touch()
+            path=root/"scripts/m58_quality_manifest.json"
+            path.write_text(json.dumps({"schema":1,"groups":groups}))
+            self.assertEqual(q.inventory(root),groups)
+            (root/"test/unclassified_test.dart").touch()
+            with self.assertRaises(ValueError):
+                q.inventory(root)
+
+    def test_injection_and_partial_report(self):
+        report={"schema":1,"scope":"synthetic_flutter","commit":SHA,"complete":False,
+                "modules":[{"module":"invoices","status":"failed","files":1,
+                            "passed":0,"failed":1,"skipped":0,"raw":"PRIVATE_DATA"}]}
+        body=q.issue_text(report,SHA,"123","1")
+        self.assertIn("invoices: failed",body)
+        self.assertIn("account: blocked",body)
+        self.assertNotIn("PRIVATE_DATA",body)
+        report["modules"][0]["module"]="SECRET"
+        with self.assertRaises(ValueError):
+            q.issue_text(report,SHA,"123","1")
+
+    def test_complete_valid_pass_no_issue(self):
+        report={"schema":1,"scope":"synthetic_flutter","commit":SHA,"complete":True,
+                "modules":[{"module":m,"status":"passed","files":1,
+                            "passed":1,"failed":0,"skipped":0} for m in q.MODULES]}
+        self.assertEqual(q.issue_text(report,SHA,"123","1"),"")
+        report["modules"][0]["passed"]=0
+        with self.assertRaises(ValueError):
+            q.issue_text(report,SHA,"123","1")
+
+if __name__=="__main__":
+    unittest.main()

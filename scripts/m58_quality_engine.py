@@ -1,0 +1,157 @@
+"""M58: local, credential-free Flutter quality suite and sanitized evidence.
+No customer data, live calls, repair, merge or deployment. Standard library only.
+"""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+MODULES = ("account", "commercial", "invoices", "finance", "einvoice",
+           "billing", "records", "presentation", "maintenance", "foundation")
+SHA = re.compile(r"[0-9a-f]{40}")
+TEST = re.compile(r"[a-z0-9_]+_test\.dart")
+FAIL_STATES = {"failed", "blocked"}
+
+
+def inventory(root):
+    manifest = json.loads((root / "scripts/m58_quality_manifest.json").read_text())
+    groups = manifest["groups"]
+    if manifest["schema"] != 1 or set(groups) != set(MODULES):
+        raise ValueError("Invalid module inventory")
+    files = [f for name in MODULES for f in groups[name]]
+    if (any(not groups[name] for name in MODULES) or
+            any(not isinstance(f, str) or not TEST.fullmatch(f) for f in files)
+            or len(files) != len(set(files))):
+        raise ValueError("Invalid or duplicate quality test files")
+    actual = {p.name for p in (root / "test").glob("*_test.dart")}
+    if set(files) != actual:
+        raise ValueError("Test inventory drift: classify added or removed tests")
+    if any(p.parent != root / "test" for p in (root / "test").rglob("*_test.dart")):
+        raise ValueError("Nested test inventory requires explicit support")
+    return groups
+
+
+def classify(output, code):
+    """Consume only test protocol status, not test names, errors or logs."""
+    counts = Counter()
+    done = []
+    seen = set()
+    for line in output.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "testDone":
+            if event.get("hidden") is True:
+                continue
+            ident = event.get("testID")
+            if type(ident) is not int or ident in seen:
+                return "blocked", dict(counts)
+            seen.add(ident)
+            if event.get("skipped") is True:
+                counts["skipped"] += 1
+            elif event.get("result") in ("failure", "error"):
+                counts["failed"] += 1
+            elif event.get("result") == "success":
+                counts["passed"] += 1
+            else:
+                return "blocked", dict(counts)
+        elif event.get("type") == "done":
+            done.append(event.get("success"))
+    if counts["failed"]:
+        return "failed", dict(counts)
+    if code != 0 or done != [True] or counts["passed"] == 0:
+        return "blocked", dict(counts)
+    if counts["skipped"]:
+        return "blocked", dict(counts)
+    return "passed", dict(counts)
+
+
+def run_group(root, files):
+    try:
+        result = subprocess.run(
+            ["flutter", "test", "--machine", "--no-pub",
+             *["test/" + f for f in files]],
+            cwd=root, capture_output=True, text=True, errors="replace",
+            timeout=300, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "blocked", {}
+    return classify(result.stdout, result.returncode)
+
+
+def run(root, commit, report):
+    if not SHA.fullmatch(commit):
+        raise ValueError("Invalid revision")
+    groups = inventory(root)
+    modules = []
+    for name in MODULES:
+        state, counts = run_group(root, groups[name])
+        modules.append({"module": name, "status": state, "files": len(groups[name]),
+                        **{key: counts.get(key, 0) for key in ("passed", "failed", "skipped")}})
+        report.write_text(json.dumps({"schema": 1, "commit": commit,
+            "scope": "synthetic_flutter", "complete": len(modules) == len(MODULES),
+            "modules": modules}, indent=2) + "\n")
+        print(f"{name}: {state}; {len(groups[name])} files", flush=True)
+    return 0 if all(m["status"] == "passed" for m in modules) else 1
+
+
+def issue_text(report, commit, run_id, attempt):
+    """Validate a report and permit only fixed module names/statuses to leave CI."""
+    if not SHA.fullmatch(commit) or not re.fullmatch(r"[1-9][0-9]*", run_id) or not re.fullmatch(r"[1-9][0-9]*", attempt):
+        raise ValueError("Invalid run identity")
+    if (report.get("schema") != 1 or report.get("scope") != "synthetic_flutter"
+            or report.get("commit") != commit):
+        raise ValueError("Invalid report identity")
+    rows = report.get("modules")
+    if not isinstance(rows, list) or len(rows) > len(MODULES):
+        raise ValueError("Invalid module summary")
+    known = {}
+    for row in rows:
+        name, status = row.get("module"), row.get("status")
+        if name not in MODULES or name in known or status not in {"passed", *FAIL_STATES}:
+            raise ValueError("Invalid module result")
+        for key in ("files", "passed", "failed", "skipped"):
+            if type(row.get(key)) is not int or not 0 <= row[key] <= 100000:
+                raise ValueError("Invalid module count")
+        if status == "passed" and (row["files"] == 0 or row["passed"] == 0 or row["failed"] or row["skipped"]):
+            raise ValueError("Inconsistent pass")
+        known[name] = status
+    failures = [(name, known.get(name, "blocked")) for name in MODULES
+                if known.get(name) != "passed"]
+    if not failures and report.get("complete") is True:
+        return ""
+    return ("Synthetic QA check did not pass. No customer data or raw test logs included.\n\n"
+            f"Commit: `{commit}`\n"
+            f"Run: https://github.com/AF7xl/almaskan_erp/actions/runs/{run_id} (attempt {attempt})\n\n"
+            + "\n".join(f"- {name}: {status}" for name, status in failures)
+            + "\n\nFailed means a test failed; blocked means evidence is unavailable or incomplete. "
+              "Investigate the linked run. No live defect, fix, or deployment is confirmed.\n")
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("action", choices=["run", "issue"])
+    p.add_argument("--commit", required=True)
+    p.add_argument("--report", type=Path, required=True)
+    p.add_argument("--run-id")
+    p.add_argument("--attempt")
+    args = p.parse_args()
+    if args.action == "run":
+        return run(Path.cwd(), args.commit, args.report)
+    report = json.loads(args.report.read_text())
+    body = issue_text(report, args.commit, args.run_id, args.attempt)
+    if body:
+        print(body, end="")
+    return 0
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, TypeError, KeyError, OSError, AttributeError):
+        sys.exit("Quality evidence unavailable; inspect this CI run.")

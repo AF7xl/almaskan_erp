@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "groups": {
+    "account": [
+      "business_profile_fields_test.dart",
+      "commercial_address_test.dart",
+      "customer_journey_test.dart",
+      "invite_password_setup_test.dart",
+      "marketing_handoff_test.dart",
+      "marketing_page_test.dart",
+      "mfa_challenge_test.dart",
+      "registration_pages_test.dart"
+    ],
+    "commercial": [
+      "cancel_quote_dialog_test.dart",
+      "correction_logic_test.dart",
+      "cost_templates_test.dart",
+      "estimate_math_test.dart",
+      "lpo_pdf_test.dart",
+      "lpo_register_test.dart",
+      "lpo_revision_matching_test.dart",
+      "quotation_card_test.dart",
+      "quote_editor_test.dart",
+      "quote_math_test.dart",
+      "unapprove_quote_dialog_test.dart"
+    ],
+    "invoices": [
+      "invoice_card_test.dart",
+      "invoice_editor_test.dart",
+      "invoice_register_actions_test.dart",
+      "invoice_selection_test.dart",
+      "simple_invoice_test.dart",
+      "tax_invoice_profile_test.dart",
+      "m58_invoice_boundaries_test.dart"
+    ],
+    "finance": [
+      "cancel_expense_dialog_test.dart",
+      "dashboard_summary_test.dart",
+      "expense_batch_editor_test.dart",
+      "expense_editor_test.dart",
+      "expense_export_test.dart",
+      "monthly_document_chart_test.dart",
+      "payment_statement_test.dart",
+      "receipt_editor_test.dart",
+      "report_export_test.dart",
+      "report_redesign_test.dart"
+    ],
+    "einvoice": [
+      "einvoice_conversion_panel_test.dart",
+      "einvoice_credit_workspace_test.dart",
+      "einvoice_draft_register_test.dart",
+      "einvoice_incoming_workspace_test.dart",
+      "einvoice_pagination_regression_test.dart",
+      "einvoice_party_profile_test.dart",
+      "einvoice_practice_workspace_test.dart",
+      "einvoice_production_panel_test.dart",
+      "einvoice_provider_test.dart",
+      "einvoice_readiness_test.dart",
+      "einvoice_sandbox_documents_test.dart",
+      "einvoice_submission_register_test.dart",
+      "incoming_accounting_panel_test.dart",
+      "wafeq_live_setup_test.dart",
+      "wafeq_sandbox_authorization_test.dart"
+    ],
+    "billing": [
+      "m56_subscription_management_test.dart",
+      "pricing_planner_test.dart",
+      "subscription_page_test.dart"
+    ],
+    "records": [
+      "live_workspace_test.dart",
+      "private_document_viewer_test.dart",
+      "private_files_test.dart",
+      "project_file_deletion_test.dart",
+      "project_viewer_page_test.dart",
+      "record_deletion_test.dart",
+      "records_workspace_test.dart",
+      "service_catalog_test.dart",
+      "service_description_field_test.dart",
+      "settings_redesign_test.dart",
+      "settings_section_payload_test.dart"
+    ],
+    "presentation": [
+      "document_defaults_test.dart",
+      "document_design_test.dart",
+      "document_pdf_test.dart",
+      "document_register_test.dart",
+      "document_section_headers_test.dart",
+      "document_wording_field_test.dart",
+      "export_filename_test.dart",
+      "pdf_export_dialog_test.dart"
+    ],
+    "maintenance": [
+      "founder_page_test.dart",
+      "incident_monitor_test.dart",
+      "maintenance_page_test.dart",
+      "operation_recovery_test.dart",
+      "operations_page_test.dart",
+      "operations_test.dart",
+      "runtime_diagnostics_test.dart"
+    ],
+    "foundation": [
+      "demo_data_test.dart",
+      "erp_environment_test.dart",
+      "managed_wording_test.dart",
+      "workspace_test.dart",
+      "workspace_tour_test.dart"
+    ]
+  }
+}
