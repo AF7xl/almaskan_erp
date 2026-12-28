@@ -47,7 +47,11 @@ Future<void> gone(WidgetTester t,Finder f,String label) async {
   }
   expect(f,findsNothing,reason:label);
 }
-void mark(String stage) { debugPrint('M49_PASS: $stage'); }
+final passedStages=<String>[];
+void mark(String stage) {
+  passedStages.add(stage);
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized().reportData={'m49_passes':List<String>.of(passedStages)};
+}
 Future<void> module(WidgetTester t,String name,String expected) async{
   // Desktop sidebar navigation uses a tooltip and text label.
   await tap(t,find.byTooltip(name),description:'Navigate to $name');

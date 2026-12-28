@@ -140,6 +140,11 @@ jobs:
           npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
           python3 -B scripts/m39_schema_review.py
           docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_stripe_to_erp_local.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m37_stripe_complete_candidate.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m52_stripe_staging_candidate.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m56_subscription_management.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m57_multi_company.sql
       - name: Chrome UI through registration, estimation, quote, invoice, payment and reports
         run: |
           set -euo pipefail
