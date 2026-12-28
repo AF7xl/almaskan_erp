@@ -12,7 +12,7 @@ credentials, staging changes, auto-repair, merge, or deployment.
   must remain intact. Counts are checked against every requested workflow.
 - Existing Chrome customer journey runs against disposable Supabase, and must
   finish every one of 16 stages, including narrow viewport and sign-out.
-  Separate Chrome component regressions and PDF rendering are required.
+  Separate Chrome component regressions and PDF rendering are required. The two credit PDF byte checks use native packaged assets and a separate real-app Chrome integration driver; only those asset-dependent cases are excluded from the widget-only Chrome harness. A failed browser PDF test still blocks M59.
 
 ## M60 provider and multi-company
 - Seed 60: 50 synthetic companies, 200 project workflows, 1,200 cross-tenant

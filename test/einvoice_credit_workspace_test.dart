@@ -16,7 +16,7 @@ void main(){
   test('draft PDF produces real PDF bytes',() async{
     final bytes=await buildCreditPreviewPdf(original,creditPreview(original,200000)!,'Synthetic reduction');
     expect(String.fromCharCodes(bytes.take(5)),'%PDF-');
-  },timeout:const Timeout(Duration(seconds:30)));
+  },tags:['real-app-assets'],timeout:const Timeout(Duration(seconds:30)));
   test('verified credit PDF needs reconciled immutable document',() async{
     final p=<String,dynamic>{'status':'verified_credit_document','environment':'live','xml_verified':true,'send_enabled':false,'credit_note_number':'ECN-CI-001','issue_date':'2026-12-14','original_invoice_number':'CI-001','original_issue_date':'2026-12-01','seller':{'name':'Synthetic seller','address':'Synthetic address','trn':'199000000100003'},'buyer':{'name':'Synthetic buyer','address':'Synthetic address','trn':'199000000200003'},'reason':'Agreed reduction','reason_code':'DL8.61.1.C','before_net_fils':1000000,'after_net_fils':800000,'net_fils':200000,'vat_fils':10000,'total_fils':210000,'xml_text':'<CreditNote/>','xml_sha256':List.filled(64,'a').join()};
     expect(verifiedCreditDocument(p),isTrue);
@@ -24,7 +24,7 @@ void main(){
     expect(verifiedCreditDocument({...p,'after_net_fils':799999}),isFalse);
     final bytes=await buildVerifiedCreditPdf(p);
     expect(String.fromCharCodes(bytes.take(5)),'%PDF-');
-  },timeout:const Timeout(Duration(seconds:30)));
+  },tags:['real-app-assets'],timeout:const Timeout(Duration(seconds:30)));
   test('exact amount and cumulative VAT preview',(){
     expect(creditFils('2000.00'),200000);
     expect(creditFils('1.001'),isNull);
