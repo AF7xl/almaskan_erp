@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import random
 import sys
 import time
 import urllib.error
@@ -26,9 +27,15 @@ def vat(net):
     return int((Decimal(net) * Decimal("0.05")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def amounts(i, c, p):
-    qty = 5 + ((i + c + p) % 16)
-    unit_cost = 40 + 4 * ((i + 2*c + p) % 12)
+def amounts(i, c, p, seed=None):
+    if seed is None:
+        qty = 5 + ((i + c + p) % 16)
+        unit_cost = 40 + 4 * ((i + 2*c + p) % 12)
+    else:
+        # Stable per-case values regardless of concurrent scheduling.
+        rng = random.Random(f"{seed}:{i}:{c}:{p}")
+        qty = rng.randint(1, 125)
+        unit_cost = 4 * rng.randint(5, 250)
     cost = qty * unit_cost * 100
     net = qty * (unit_cost * 5 // 4) * 100
     return qty, unit_cost, cost, net, vat(net)
@@ -106,7 +113,7 @@ def mfa(api,t):
                     {"challenge_id":challenge["id"],"code":code})["access_token"]
 
 
-def tenant(api, account, company, i, customers, projects, day, peer):
+def tenant(api, account, company, i, customers, projects, day, peer, seed=None):
     counts=Counter()
     stage="login"
     location=None
@@ -139,7 +146,7 @@ def tenant(api, account, company, i, customers, projects, day, peer):
             balance=0
             for p in range(projects):
                 location={"customer":c+1,"project":p+1}
-                qty,unit,cost,net,tax=amounts(i,c,p)
+                qty,unit,cost,net,tax=amounts(i,c,p,seed)
                 gross=net+tax
                 paid=gross//2
                 exp=cost//2
@@ -197,6 +204,18 @@ def tenant(api, account, company, i, customers, projects, day, peer):
                                      ("erp_invoices",inv),("erp_receipts",receipt),("erp_expenses",expense)):
                     check(get(table,record["id"],foreign),[],"foreign read "+table)
                     counts["isolation_checks"]+=1
+                if seed is not None:
+                    # Known synthetic records: cross-company write must affect no rows.
+                    for method, data in (("PATCH", {"name":"Unauthorized synthetic change"}), ("DELETE", None)):
+                        try:
+                            changed=api.call("/rest/v1/erp_customers?id=eq."+str(cust["id"]),
+                                             foreign,data,method=method)
+                            check(changed,[],"foreign write affected rows")
+                        except HTTPFailure as exc:
+                            if not str(exc).startswith("HTTP 403,"):
+                                raise
+                        counts["isolation_write_checks"]+=1
+                    check(get("erp_customers",cust["id"])[0]["name"],cust["name"],"foreign write changed owner record")
                 balance+=gross-paid
                 totals.update(net=net,vat=tax,outstanding=gross-paid,material=exp+vat(exp))
             stage="statement"
@@ -227,11 +246,12 @@ def main():
     parser.add_argument("--projects",type=int,required=True)
     parser.add_argument("--workers",type=int,default=10)
     parser.add_argument("--report",required=True)
+    parser.add_argument("--seed",type=int,default=None,help="Reproducible synthetic amounts and cross-company write checks")
     opt=parser.parse_args()
     assert 2<=opt.users<=50 and 1<=opt.customers<=10 and 1<=opt.projects<=10 and 1<=opt.workers<=10
     api=API(json.load(sys.stdin))
     result={"requested":{"users":opt.users,"customers_per_user":opt.customers,"projects_per_customer":opt.projects,
-                         "workers":opt.workers},"tenants":[],"provisioned":0,"status":"running"}
+                         "workers":opt.workers,"seed":opt.seed},"tenants":[],"provisioned":0,"status":"running"}
     path=Path(opt.report)
     def save():
         agg=Counter()
@@ -264,7 +284,7 @@ def main():
         day=(datetime.now(timezone.utc)+timedelta(hours=4)).date().isoformat()
         with ThreadPoolExecutor(max_workers=opt.workers) as pool:
             futures=[pool.submit(tenant,api,a,companies[j],j+1,opt.customers,opt.projects,day,
-                                 accounts[(j+1)%opt.users][0]) for j,(a,_) in enumerate(accounts)]
+                                 accounts[(j+1)%opt.users][0],opt.seed) for j,(a,_) in enumerate(accounts)]
             for f in as_completed(futures):
                 row=f.result();result["tenants"].append(row);save()
                 print(json.dumps(row),flush=True)

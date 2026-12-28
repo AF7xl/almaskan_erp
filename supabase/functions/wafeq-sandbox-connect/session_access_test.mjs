@@ -61,7 +61,11 @@ test("sandbox callback accepts only the dedicated local callback or a hosted HTT
   for(const bad of ["http://example.com","https://user:pass@fixture.supabase.co","https://fixture.supabase.co/path","https://fixture.supabase.co?x=1"])assert.equal(resolveSandboxCallback(bad),null);
 });
 test("sandbox status adds configuration booleans without exposing secrets",()=>{
-  const status=source.split('if(data.action==="status")return json(')[1]?.split(");")[0]??"";
+  const start=source.indexOf('if(data.action==="status"){');
+  const end=source.indexOf('if(data.action===',start+1);
+  assert.ok(start>=0&&end>start);
+  const status=source.slice(start,end);
+  assert.match(status,/return json\(\{environment:"sandbox",configured,\.\.\.access/);
   assert.match(status,/environment:"sandbox"/);
   assert.match(status,/callback_ready:callbackConfig!==null/);
   assert.match(status,/api_key_ready:sandboxKey\(\)!==null/);

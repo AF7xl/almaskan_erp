@@ -39,6 +39,7 @@ void main(){
     expect(find.text('Sample invoice'),findsOneWidget);
     expect(find.textContaining('SBX-SAMPLE'),findsNothing);
     expect(find.textContaining('XML'),findsNothing);
+    await click(tester,'View');
     await click(tester,'View details');
     expect(find.textContaining('SBX-SAMPLE'),findsOneWidget);
     expect(tester.takeException(),isNull);
@@ -96,13 +97,14 @@ void main(){
     expect(find.text('Create a practice copy?'),findsOneWidget);
     expect(actions,['sandbox_invoice_list','sandbox_invoice_list']);
     await click(tester,'Create test draft');
+    await click(tester,'View');
     await click(tester,'Check invoice');
     await click(tester,'Send test invoice');
     expect(find.text('Send test invoice?'),findsOneWidget);
     expect(actions.contains('sandbox_invoice_submit'),isFalse);
     await click(tester,'Confirm test send');
     await click(tester,'Check status');
-    expect(find.text('Awaiting delivery confirmation'),findsOneWidget);
+    expect(find.descendant(of:find.byKey(const ValueKey('practice-test-document')),matching:find.text('Awaiting delivery confirmation')),findsOneWidget);
     expect(find.text('Amount matches'),findsOneWidget);
     expect(find.textContaining('inv_test'),findsNothing);
     expect(find.text('Send test invoice'),findsNothing);
@@ -139,6 +141,7 @@ void main(){
         }),
     ))));
     await tester.pumpAndSettle();
+    await click(tester,'View');
     expect(find.textContaining('Do not resend.'), findsOneWidget);
     await click(tester,'Check status');
     expect(find.textContaining('Checking again automatically'), findsOneWidget);

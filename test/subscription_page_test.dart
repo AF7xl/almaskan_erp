@@ -8,7 +8,7 @@ void main() {
       status: const {'state':'active','plan_code':'complete','amount_fils':44900,'currency':'AED'},
       onRefresh: () async {},
     )));
-    expect(find.text('AED 449 / month'), findsOneWidget);
+    expect(find.text('AED 449.00 / month'), findsOneWidget);
     expect(find.textContaining('requires separate provider activation'), findsOneWidget);
   });
   testWidgets('Expired subscription shows renewal guidance and preserves records',
@@ -34,7 +34,7 @@ void main() {
     )));
     expect(find.text('Trial active'), findsOneWidget);
     expect(find.text('No subscription charge'), findsOneWidget);
-    expect(find.textContaining('does not collect card details'), findsOneWidget);
+    expect(find.textContaining('card details are entered only on Stripe'), findsOneWidget);
     expect(find.text('Access through 31/12/2026 (UAE time)'), findsOneWidget);
   });
 }

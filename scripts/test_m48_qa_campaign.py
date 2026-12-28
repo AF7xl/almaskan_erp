@@ -13,6 +13,16 @@ class CampaignTests(unittest.TestCase):
                     self.assertEqual(cost,q*u*100)
                     self.assertEqual(net*4,cost*5)
                     self.assertEqual(tax*20,net)
+    def test_seeded_cases_are_reproducible_and_vary(self):
+        values=[amounts(11,0,i,59) for i in range(50)]
+        self.assertEqual(values,[amounts(11,0,i,59) for i in range(50)])
+        self.assertNotEqual(values,[amounts(11,0,i,60) for i in range(50)])
+        self.assertGreater(len(set(values)),45)
+        for q,u,cost,net,tax in values:
+            self.assertEqual(cost,q*u*100)
+            self.assertEqual(net*4,cost*5)
+            self.assertEqual(tax*20,net)
+
     def test_refuses_external_and_non_ci(self):
         for url in ('https://example.com','http://127.0.0.1:54321/path','http://user@localhost:54321','http://localhost:54322'):
             with patch.dict('os.environ',{'GITHUB_ACTIONS':'true','INFIT_DISPOSABLE_QA':'1'}):
