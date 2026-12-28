@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/erp_theme.dart';
+import 'package:almaskan_erp/erp_theme.dart';
 
 void main() {
   test('independent presentation safety invariants', () {
