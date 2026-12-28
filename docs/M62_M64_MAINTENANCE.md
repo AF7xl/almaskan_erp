@@ -54,3 +54,43 @@ artifact from trusted CI, protected environment, approved deployment/rollback
 test, and independent founder approval for sensitive changes. No general
 AI-generated correction, live Seer-created PR, unattended merge, or production
 activation is claimed until independently exercised.
+
+## Completion batch: real proposal retesting and Cloudflare provider adapter
+
+The default-branch intake can independently test the narrow eligible candidate
+without checking out or executing arbitrary proposed code. It reconstructs
+only the verified literal change in the trusted main checkout, proves the
+specific regression using machine events, runs native and Chrome checks, then
+restores the baseline. It retains exact base/head/digest evidence but grants
+no merge or release authorization. Sentry Seer is the AI source; unknown
+business logic changes still require technical/founder review.
+
+M63 now includes `m63_cloudflare_staging.py`, a provider adapter for a
+**proposed dedicated Direct Upload test project**
+`infitbooks-maintenance-staging` (not provisioned). It can use a reviewed
+Wrangler binary with a scoped Pages API token, verify Cloudflare's canonical
+deployment, require its exact ID and commit, compare authenticated hosted
+manifest and core asset SHA-256 values, check anonymous denial, and call the
+exact baseline rollback endpoint on an unhealthy known candidate. It refuses
+custom domains, Git-integrated projects, Workers/functions or unexpected
+deployment identities. No mutation or API credential is invoked by import.
+Unit tests exercise the provider contract with a fake Cloudflare backend.
+
+Before any hosted activation: founder must approve creation/selection of that
+dedicated project, its staging-only Supabase configuration and isolated Access
+service credentials. Verify Access protection covers the canonical URL and
+all preview/immutable aliases BEFORE publishing. Restrict write permission
+to a single protected runner/job; independently recheck project configuration
+and exact trusted candidate CI evidence. The caller must provide the
+single-writer lock, immutable original and candidate staging bundles, authentic
+approval, and real release evidence to the promotion transaction. Do not pass
+synthetic fixture evidence to the hosted adapter. Do not enable automatic
+merge or deploy credentials on the QA branch. If a provider upload times out
+or the active ID cannot be positively identified, stop for manual
+intervention, rather than blindly retrying or rolling back another release.
+No automatic hosted workflow dispatch or general-purpose Seer repair has been
+verified. This is deliberately not a live activation.
+
+References: https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/
+and https://developers.cloudflare.com/api/pages/deployments/methods/rollback/
+and https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/ .
