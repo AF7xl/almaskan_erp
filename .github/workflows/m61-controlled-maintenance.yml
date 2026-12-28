@@ -41,7 +41,11 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/m61"
           python3 -B scripts/m61_controlled_repair.py replay --revision "$GITHUB_SHA" --output "$RUNNER_TEMP/m61"
+          # Flutter regenerates these tracked Windows registrants during pub get.
+          # Restore only these disposable generated files; all other drift fails.
+          git restore --source=HEAD -- windows/flutter/generated_plugin_registrant.cc windows/flutter/generated_plugins.cmake
           git diff --exit-code
+          git diff --cached --exit-code
       - name: Rehearse approved local demo promotion and automatic rollback
         run: |
           python3 -B scripts/m61_release_rehearsal.py --revision "$GITHUB_SHA" --repair-evidence "$RUNNER_TEMP/m61/repair.json" --output "$RUNNER_TEMP/m61/rollback.json"
