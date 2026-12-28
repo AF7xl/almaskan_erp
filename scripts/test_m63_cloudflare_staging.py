@@ -23,6 +23,9 @@ class FakeProvider:
         self.wrong_domains=False
         self.foreign=False
         self.rollback_fail=False
+        self.project_branch=BRANCH
+        self.project_name=PROJECT
+        self.deployment_branch=BRANCH
 
     def api(self,method,suffix=""):
         if method=="POST":
@@ -31,14 +34,14 @@ class FakeProvider:
             self.active=self.base
             return {"id":ID_A}
         revision=self.active.revision
-        return {"name":PROJECT,"subdomain":PROJECT+".pages.dev","production_branch":BRANCH,
+        return {"name":self.project_name,"subdomain":PROJECT+".pages.dev","production_branch":self.project_branch,
             "source":self.git_source,"uses_functions":False,
             "domains":["example.com"] if self.wrong_domains else [PROJECT+".pages.dev"],
             "canonical_deployment":{"id":ID_A if self.active==self.base else ID_B,
                 "environment":"production","project_name":PROJECT,"uses_functions":False,
                 "latest_stage":{"name":"deploy","status":"success"},
                 "aliases":[ORIGIN],"url":"https://"+("aaa" if self.active==self.base else "bbb")+"."+PROJECT+".pages.dev",
-                "deployment_trigger":{"metadata":{"branch":BRANCH,"commit_dirty":False,
+                "deployment_trigger":{"metadata":{"branch":self.deployment_branch,"commit_dirty":False,
                    "commit_hash":"f"*40 if self.foreign else revision}}}}
 
     def upload(self,folder,release):
@@ -84,6 +87,23 @@ class Tests(unittest.TestCase):
         self.provider.public=True
         with self.assertRaises(ValueError): self.run_release()
         self.assertFalse(self.provider.actions)
+
+    def test_dedicated_project_uses_actual_canonical_branch(self):
+        self.assertEqual(PROJECT,"infitbooks-maintenance-staging")
+        self.assertEqual(BRANCH,"main")
+
+    def test_wrong_project_or_branch_rejected(self):
+        for attr,value in [("project_name","infitbooks-staging"),
+                           ("project_branch","maintenance-staging"),
+                           ("deployment_branch","maintenance-staging")]:
+            with self.subTest(attr=attr):
+                prior=getattr(self.provider,attr)
+                setattr(self.provider,attr,value)
+                try:
+                    with self.assertRaises(ValueError): self.run_release()
+                    self.assertFalse(self.provider.actions)
+                finally:
+                    setattr(self.provider,attr,prior)
 
     def test_wrong_project_domains(self):
         self.provider.wrong_domains=True
