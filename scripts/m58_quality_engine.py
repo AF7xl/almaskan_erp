@@ -41,6 +41,7 @@ def classify(output, code, allowed_files=()):
     seen = set()
     suites, tests, failed_files = {}, {}, set()
     covered, skipped_files, locations = set(), set(), set()
+    test_lines = {}
     for line in output.splitlines():
         try:
             event = json.loads(line)
@@ -58,11 +59,13 @@ def classify(output, code, allowed_files=()):
             test = event.get("test")
             if isinstance(test, dict) and type(test.get("id")) is int and type(test.get("suiteID")) is int:
                 tests[test["id"]] = test["suiteID"]
+                if type(test.get("line")) is int and 0 < test["line"] <= 100000:
+                    test_lines[test["id"]] = test["line"]
         elif event.get("type") == "error":
             # Only source locations in inventory-approved synthetic test files.
-            trace = event.get("stackTrace")
-            if isinstance(trace, str):
-                for name, line in re.findall(r"(?:/|\\)test[/\\]([a-z0-9_]+_test\.dart):(\d{1,6})(?::\d+)?", trace):
+            trace = " ".join(v for v in (event.get("stackTrace"),event.get("error")) if isinstance(v,str))
+            if trace:
+                for name, line in re.findall(r"(?:^|[/\\\s])test[/\\]([a-z0-9_]+_test\.dart)[:\s]+(\d{1,6})(?::\d+)?", trace):
                     if name in allowed_files and 0 < int(line) <= 100000:
                         locations.add(f"{name}:{line}")
         elif event.get("type") == "testDone":
@@ -84,6 +87,8 @@ def classify(output, code, allowed_files=()):
                 file = suites.get(tests.get(ident))
                 if file:
                     failed_files.add(file)
+                    if ident in test_lines:
+                        locations.add(f"{file}:{test_lines[ident]}")
             elif event.get("result") == "success":
                 counts["passed"] += 1
             else:
@@ -102,8 +107,25 @@ def classify(output, code, allowed_files=()):
 
 
 def run_group(root, files, module=None):
+    if module == "billing":
+        # Ordinary subscription display must still be tested without staging checkout.
+        staged = [f for f in files if f == "m56_subscription_management_test.dart"]
+        ordinary = [f for f in files if f not in staged]
+        results = [run_group(root, subset, profile) for subset, profile in
+                   ((ordinary,None),(staged,"billing-staged")) if subset]
+        combined = Counter()
+        refs = {key:set() for key in ("failed_files","skipped_files","missing_files","locations")}
+        for _, counts in results:
+            for key,value in counts.items():
+                if key in refs:
+                    refs[key].update(value)
+                else:
+                    combined[key] += value
+        states = [r[0] for r in results]
+        status = "failed" if "failed" in states else "passed" if states and all(x=="passed" for x in states) else "blocked"
+        return status,{**combined, **{k:sorted(v) for k,v in refs.items() if v}}
     # These two synthetic suites exercise the explicitly gated staging UI with injected fixtures.
-    flags = ["--dart-define=ERP_STAGING_SIGNUP_APPROVED=true", "--dart-define=ERP_ENV=staging"] if module in {"account", "billing"} else []
+    flags = ["--dart-define=ERP_STAGING_SIGNUP_APPROVED=true", "--dart-define=ERP_ENV=staging"] if module in {"account", "billing-staged"} else []
     try:
         result = subprocess.run(
             ["flutter", "test", "--machine", "--no-pub", *flags,

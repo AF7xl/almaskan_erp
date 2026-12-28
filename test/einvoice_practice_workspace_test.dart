@@ -64,7 +64,7 @@ void main(){
       loader:(id)async{realInvoiceReads++;return [];},
     )))));
     await tester.pumpAndSettle();
-    expect(find.text('Practice invoices'),findsOneWidget);
+    expect(find.text('E-invoice dashboard'),findsOneWidget);
     expect(find.text('Create practice invoice'),findsNothing);
     expect(find.byKey(const ValueKey('einvoice-outgoing-tab')),findsNothing);
     expect(sandbox,isEmpty);expect(live,isEmpty);expect(realInvoiceReads,0);
@@ -90,7 +90,7 @@ void main(){
     expect(realInvoiceReads,1);
     expect(sandbox,['status']);
     await click(tester,find.byKey(const ValueKey('einvoice-sandbox-mode')));
-    expect(find.text('Practice invoices'),findsOneWidget);
+    expect(find.text('E-invoice dashboard'),findsOneWidget);
     expect(find.byKey(const ValueKey('einvoice-outgoing-tab')),findsNothing);
     expect(tester.takeException(),isNull);
   });
