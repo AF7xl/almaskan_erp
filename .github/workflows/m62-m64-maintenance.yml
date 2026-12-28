@@ -18,7 +18,7 @@ jobs:
       contents: read
       pull-requests: read
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -29,6 +29,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 -B scripts/m62_pr_intake.py >> "$GITHUB_STEP_SUMMARY"
+      - name: Check trusted candidate routing
+        id: route
+        run: |
+          if test -f "$RUNNER_TEMP/m62-proposal/decision.json"; then
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install pinned Flutter only for eligible literal candidate
+        if: steps.route.outputs.eligible == 'true'
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Independently reproduce and retest constrained proposal
+        if: steps.route.outputs.eligible == 'true'
+        run: |
+          flutter pub get --enforce-lockfile
+          python3 -B scripts/m62_retest_proposal.py "$RUNNER_TEMP/m62-proposal"
+          cat "$RUNNER_TEMP/m62-proposal/retest.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve verified-candidate metadata only
+        if: steps.route.outputs.eligible == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m62-verified-proposal
+          path: ${{ runner.temp }}/m62-proposal/retest.json
+          if-no-files-found: error
+          retention-days: 14
   acceptance:
     if: github.repository == 'AF7xl/almaskan_erp' && github.ref == 'refs/heads/qa/m62-m64-autonomous-maintenance' && github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
@@ -39,7 +64,8 @@ jobs:
           persist-credentials: false
       - name: New safety and existing release controls
         run: |
-          python3 -B -m unittest discover -s scripts -p 'test_m62_m64.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m62_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m63_*.py'
           python3 -B -m unittest discover -s scripts -p 'test_m61_*.py'
           python3 -B -m unittest discover -s scripts -p 'test_m25_release_gate.py'
       - name: Install pinned Flutter
@@ -70,19 +96,11 @@ jobs:
             echo "Injected defect unexpectedly passed"; exit 1
           fi
           python3 - <<'PY'
-          import json,os
+          import os,sys
           from pathlib import Path
-          events=[]
-          for line in (Path(os.environ["RUNNER_TEMP"])/"m64/failure.jsonl").read_text().splitlines():
-              try: event=json.loads(line)
-              except ValueError: continue
-              if isinstance(event,dict): events.append(event)
-          suites={e["suite"]["id"] for e in events if e.get("type")=="suite" and isinstance(e.get("suite"),dict) and str(e["suite"].get("path","")).endswith("/m62_theme_invariants_test.dart")}
-          matched={e["test"]["id"] for e in events if e.get("type")=="testStart" and isinstance(e.get("test"),dict) and e["test"].get("name")=="independent presentation safety invariants" and e["test"].get("suiteID") in suites}
-          failures={e.get("testID") for e in events if e.get("type")=="testDone" and e.get("result") in {"error","failure"} and e.get("hidden") is not True}
-          assert len(matched)==1 and failures==matched, "Exact expected test must be sole failure"
-          assert any(e.get("testID") in matched and ("M62 radius invariant" in str(e.get("error","")) or "M62 radius invariant" in str(e.get("message",""))) for e in events), "Expected assertion missing"
-          assert any(e.get("type")=="done" and e.get("success") is False for e in events)
+          sys.path.insert(0,"scripts")
+          from m62_failure_evidence import confirmed
+          assert confirmed((Path(os.environ["RUNNER_TEMP"])/"m64/failure.jsonl").read_text(),"radius"), "Exact failed test or assertion missing"
           PY
           echo M62_NOVEL_DEFECT_REPRODUCED
       - name: Generate new correction and verify independent native and Chrome tests
