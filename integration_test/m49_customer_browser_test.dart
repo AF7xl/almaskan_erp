@@ -107,6 +107,10 @@ void main(){
     phase='after_checkpoint_2';
     // Approval is performed by isolated MFA operator fixture, not a UI bypass.
     for(var i=0;i<20;i++){
+      // Current first-login subscription welcome is explicit and must not be bypassed.
+      if(find.text('Continue with free access').evaluate().isNotEmpty){
+        await tap(t,find.text('Continue with free access'));
+      }
       if(find.text('Welcome to InfitBooks').evaluate().isNotEmpty||find.byTooltip('Customers').evaluate().isNotEmpty)break;
       if(find.text('Refresh status').evaluate().isNotEmpty)await tap(t,find.text('Refresh status'));
       await Future<void>.delayed(const Duration(seconds:1));
