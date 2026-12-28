@@ -1,0 +1,107 @@
+name: M61 controlled repair and rollback
+on:
+  push:
+    branches: [qa/m61-controlled-maintenance]
+  workflow_dispatch:
+  # After reviewed default-branch integration, listen to completed CI only.
+  # Never execute the source revision of a workflow_run with a privileged token.
+  workflow_run:
+    workflows: [M58 quality engine, M59 M60 isolated functional and provider quality]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: m61-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  repair-rehearsal:
+    if: github.repository == 'AF7xl/almaskan_erp' && github.ref == 'refs/heads/qa/m61-controlled-maintenance' && github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      INFIT_DISPOSABLE_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify fail-closed policy and rollback tests
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_m61_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m25_release_gate.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m50_repair.py'
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Resolve locked dependencies
+        run: flutter pub get --enforce-lockfile
+      - name: Reproduce real historical selector failure, repair and retest in native and Chrome
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m61"
+          python3 -B scripts/m61_controlled_repair.py replay --revision "$GITHUB_SHA" --output "$RUNNER_TEMP/m61"
+          git diff --exit-code
+      - name: Rehearse approved local demo promotion and automatic rollback
+        run: |
+          python3 -B scripts/m61_release_rehearsal.py --revision "$GITHUB_SHA" --repair-evidence "$RUNNER_TEMP/m61/repair.json" --output "$RUNNER_TEMP/m61/rollback.json"
+          echo "M61 verified a historical QA recipe and loopback rollback; no hosted deployment." >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve sanitized replay evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m61-rehearsal-evidence
+          path: ${{ runner.temp }}/m61/
+          if-no-files-found: warn
+          retention-days: 14
+  intake:
+    if: >-
+      github.event_name == 'workflow_run' && github.repository == 'AF7xl/almaskan_erp' &&
+      github.event.workflow_run.head_repository.full_name == 'AF7xl/almaskan_erp' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Classify trusted CI failure from sanitized evidence only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_PATH: ${{ github.event.workflow_run.path }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]*$ && "$SOURCE_ATTEMPT" =~ ^[1-9][0-9]*$ && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          mkdir -p "$RUNNER_TEMP/m61-intake"
+          case "$SOURCE_PATH" in
+            .github/workflows/m58-quality-engine.yml)
+              kind=m58
+              if ! gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name "m58-evidence-$SOURCE_ATTEMPT" --dir "$RUNNER_TEMP/m61-intake" >/dev/null 2>&1; then
+                printf '{}\n' > "$RUNNER_TEMP/m61-intake/m58-report.json"
+              fi
+              input="$RUNNER_TEMP/m61-intake/m58-report.json"
+              ;;
+            .github/workflows/m59-m60-quality.yml)
+              kind=jobs
+              input="$RUNNER_TEMP/m61-intake/jobs.json"
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/attempts/$SOURCE_ATTEMPT/jobs" > "$input"
+              ;;
+            *) exit 1 ;;
+          esac
+          python3 -B scripts/m61_controlled_repair.py route --kind "$kind" --revision "$SOURCE_SHA" --input "$input" --output "$RUNNER_TEMP/m61-intake/decision.json"
+          cat "$RUNNER_TEMP/m61-intake/decision.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve fixed classification, not source report or raw logs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m61-intake-decision
+          path: ${{ runner.temp }}/m61-intake/decision.json
+          if-no-files-found: error
+          retention-days: 14
