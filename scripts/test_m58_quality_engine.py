@@ -45,6 +45,17 @@ class QualityTests(unittest.TestCase):
         self.assertEqual(q.classify(events(result(skipped=True),done()),0)[0],"blocked")
         self.assertEqual(q.classify(events(result(hidden=True),done()),0)[0],"blocked")
 
+    def test_missing_suite_and_source_locations(self):
+        name="invoice_editor_test.dart"
+        suite={"type":"suite","suite":{"id":3,"path":"/test/"+name}}
+        test={"type":"testStart","test":{"id":1,"suiteID":3}}
+        self.assertEqual(q.classify(events(suite,test,result(),done()),0,[name,"other_test.dart"])[0],"blocked")
+        error={"type":"error","error":"PRIVATE", "stackTrace":"/checkout/test/"+name+":42:1\n/other/test/private_test.dart:99:1"}
+        status,counts=q.classify(events(suite,test,error,result(status="failure"),done(False)),1,[name])
+        self.assertEqual(status,"failed")
+        self.assertEqual(counts["locations"],[name+":42"])
+        self.assertNotIn("PRIVATE",str(counts))
+
     def test_timeout_does_not_stop_other_modules(self):
         with patch.object(q.subprocess,"run",side_effect=subprocess.TimeoutExpired("flutter",300)):
             self.assertEqual(q.run_group(Path("."),["x_test.dart"]),("blocked",{}))
@@ -76,7 +87,7 @@ class QualityTests(unittest.TestCase):
 
     def test_complete_valid_pass_no_issue(self):
         report={"schema":1,"scope":"synthetic_flutter","commit":SHA,"complete":True,
-                "modules":[{"module":m,"status":"passed","files":1,
+                "modules":[{"module":m,"status":"passed","files":len(json.loads((Path(q.__file__).parent / "m58_quality_manifest.json").read_text())["groups"][m]),
                             "passed":1,"failed":0,"skipped":0} for m in q.MODULES]}
         self.assertEqual(q.issue_text(report,SHA,"123","1"),"")
         report["modules"][0]["passed"]=0

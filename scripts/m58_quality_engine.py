@@ -40,6 +40,7 @@ def classify(output, code, allowed_files=()):
     done = []
     seen = set()
     suites, tests, failed_files = {}, {}, set()
+    covered, skipped_files, locations = set(), set(), set()
     for line in output.splitlines():
         try:
             event = json.loads(line)
@@ -57,6 +58,13 @@ def classify(output, code, allowed_files=()):
             test = event.get("test")
             if isinstance(test, dict) and type(test.get("id")) is int and type(test.get("suiteID")) is int:
                 tests[test["id"]] = test["suiteID"]
+        elif event.get("type") == "error":
+            # Only source locations in inventory-approved synthetic test files.
+            trace = event.get("stackTrace")
+            if isinstance(trace, str):
+                for name, line in re.findall(r"(?:/|\\)test[/\\]([a-z0-9_]+_test\.dart):(\d{1,6})(?::\d+)?", trace):
+                    if name in allowed_files and 0 < int(line) <= 100000:
+                        locations.add(f"{name}:{line}")
         elif event.get("type") == "testDone":
             if event.get("hidden") is True:
                 continue
@@ -64,7 +72,12 @@ def classify(output, code, allowed_files=()):
             if type(ident) is not int or ident in seen:
                 return "blocked", dict(counts)
             seen.add(ident)
+            file = suites.get(tests.get(ident))
+            if file:
+                covered.add(file)
             if event.get("skipped") is True:
+                if file:
+                    skipped_files.add(file)
                 counts["skipped"] += 1
             elif event.get("result") in ("failure", "error"):
                 counts["failed"] += 1
@@ -78,18 +91,22 @@ def classify(output, code, allowed_files=()):
         elif event.get("type") == "done":
             done.append(event.get("success"))
     if counts["failed"]:
-        return "failed", {**counts, **({"failed_files": sorted(failed_files)} if failed_files else {})}
+        return "failed", {**counts, **({"failed_files": sorted(failed_files)} if failed_files else {}),
+                          **({"locations": sorted(locations)} if locations else {})}
     if code != 0 or done != [True] or counts["passed"] == 0:
         return "blocked", dict(counts)
-    if counts["skipped"]:
-        return "blocked", dict(counts)
+    if counts["skipped"] or set(allowed_files) - covered:
+        return "blocked", {**counts, **({"skipped_files":sorted(skipped_files)} if skipped_files else {}),
+                           **({"missing_files":sorted(set(allowed_files)-covered)} if set(allowed_files)-covered else {})}
     return "passed", dict(counts)
 
 
-def run_group(root, files):
+def run_group(root, files, module=None):
+    # These two synthetic suites exercise the explicitly gated staging UI with injected fixtures.
+    flags = ["--dart-define=ERP_STAGING_SIGNUP_APPROVED=true", "--dart-define=ERP_ENV=staging"] if module in {"account", "billing"} else []
     try:
         result = subprocess.run(
-            ["flutter", "test", "--machine", "--no-pub",
+            ["flutter", "test", "--machine", "--no-pub", *flags,
              *["test/" + f for f in files]],
             cwd=root, capture_output=True, text=True, errors="replace",
             timeout=300, check=False,
@@ -105,7 +122,7 @@ def run(root, commit, report):
     groups = inventory(root)
     modules = []
     for name in MODULES:
-        state, counts = run_group(root, groups[name])
+        state, counts = run_group(root, groups[name], name)
         modules.append({"module": name, "status": state, "files": len(groups[name]),
                         **{key: counts.get(key, 0) for key in ("passed", "failed", "skipped")},
                         "failed_files": counts.get("failed_files", [])})
@@ -113,6 +130,9 @@ def run(root, commit, report):
             "scope": "synthetic_flutter", "complete": len(modules) == len(MODULES),
             "modules": modules}, indent=2) + "\n")
         print(f"{name}: {state}; {len(groups[name])} files", flush=True)
+        for key in ("failed_files", "skipped_files", "missing_files", "locations"):
+            if counts.get(key):
+                print(f"{name} {key}: {', '.join(counts[key])}", flush=True)
     return 0 if all(m["status"] == "passed" for m in modules) else 1
 
 
@@ -136,7 +156,7 @@ def issue_text(report, commit, run_id, attempt):
         for key in ("files", "passed", "failed", "skipped"):
             if type(row.get(key)) is not int or not 0 <= row[key] <= 100000:
                 raise ValueError("Invalid module count")
-        if status == "passed" and (row["files"] == 0 or row["passed"] == 0 or row["failed"] or row["skipped"]):
+        if status == "passed" and (row["files"] != len(manifest[name]) or row["passed"] == 0 or row["failed"] or row["skipped"]):
             raise ValueError("Inconsistent pass")
         files = row.get("failed_files", [])
         if not isinstance(files, list) or any(not isinstance(f,str) or f not in manifest[name] for f in files) or len(files) != len(set(files)) or (files and status != "failed"):
