@@ -22,7 +22,8 @@
       "quotation_card_test.dart",
       "quote_editor_test.dart",
       "quote_math_test.dart",
-      "unapprove_quote_dialog_test.dart"
+      "unapprove_quote_dialog_test.dart",
+      "m59_money_regression_test.dart"
     ],
     "invoices": [
       "invoice_card_test.dart",

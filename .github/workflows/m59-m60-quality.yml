@@ -1,0 +1,350 @@
+name: M59 M60 isolated functional and provider quality
+on:
+  push:
+    branches: [qa/m58-quality-engine, main]
+  schedule:
+    - cron: '0 23 * * 6'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: m59-m60-quality-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  m59-database:
+    if: github.repository == 'AF7xl/almaskan_erp' && (github.ref == 'refs/heads/qa/m58-quality-engine' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      INFIT_DISPOSABLE_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Oracle and security guard unit tests
+        run: python3 -B -m unittest discover -s scripts -p 'test_m48_*.py'
+      - name: Start isolated Supabase
+        run: npx --yes supabase@2.118.0 start > "$RUNNER_TEMP/supabase-start.log" 2>&1 || { echo "Disposable database failed to start"; exit 1; }
+      - name: Install reviewed commercial schema locally
+        run: |
+          npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
+          python3 -B scripts/m39_schema_review.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
+      - name: Two companies, eight randomized project workflows and cross-company write denial
+        run: |
+          set -o pipefail
+          npx --yes supabase@2.118.0 status -o json | python3 -B scripts/m48_qa_campaign.py --users 2 --customers 2 --projects 2 --workers 2 --seed 59 --report qa-smoke.json
+          python3 -B scripts/m59_verify_campaign.py qa-smoke.json --users 2 --customers 2 --projects 2 --seed 59
+      - name: Preserve smoke evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m59-database-evidence
+          path: qa-smoke.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop local stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop
+  m60-multi-company:
+    if: github.repository == 'AF7xl/almaskan_erp' && (github.ref == 'refs/heads/qa/m58-quality-engine' || github.ref == 'refs/heads/main')
+    needs: m59-database
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      INFIT_DISPOSABLE_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Increase auth rate limits for synthetic traffic only
+        run: |
+          python3 - <<'PY'
+          import pathlib,tomllib
+          p=pathlib.Path("supabase/config.toml")
+          s=p.read_text()
+          cfg=tomllib.loads(s)
+          assert cfg["project_id"]=="almaskan_erp_local"
+          assert "rate_limit" not in cfg["auth"]
+          s+='\n[auth.rate_limit]\nsign_in_sign_ups = 1000\ntoken_refresh = 1000\n'
+          p.write_text(s)
+          PY
+      - name: Start isolated Supabase
+        run: npx --yes supabase@2.118.0 start > "$RUNNER_TEMP/supabase-start.log" 2>&1 || { echo "Disposable database failed to start"; exit 1; }
+      - name: Install reviewed commercial schema locally
+        run: |
+          npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
+          python3 -B scripts/m39_schema_review.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_stripe_to_erp_local.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m37_stripe_complete_candidate.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m52_stripe_staging_candidate.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m56_subscription_management.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m57_multi_company.sql
+      - name: Fifty companies run 200 randomized workflows against one local database
+        run: |
+          set -o pipefail
+          npx --yes supabase@2.118.0 status -o json | python3 -B scripts/m48_qa_campaign.py --users 50 --customers 2 --projects 2 --workers 10 --seed 60 --report qa-full.json
+          python3 -B scripts/m59_verify_campaign.py qa-full.json --users 50 --customers 2 --projects 2 --seed 60
+      - name: Verify additional-company entitlement and separate checkout, with rollback
+        run: |
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m57_multi_company_acceptance.sql > "$RUNNER_TEMP/m57-acceptance.log" 2>&1
+          grep -q 'M57 rollback acceptance passed' "$RUNNER_TEMP/m57-acceptance.log"
+          echo "M60 additional company and owner isolation passed" > m60-multi-company.txt
+      - name: Preserve full evidence including partial results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-company-evidence
+          path: |
+            qa-full.json
+            m60-multi-company.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop local stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop
+  m59-browser-journey:
+    if: github.repository == 'AF7xl/almaskan_erp' && (github.ref == 'refs/heads/qa/m58-quality-engine' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      INFIT_DISPOSABLE_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned Flutter SDK and ChromeDriver
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          google-chrome --version
+          chromedriver --version
+      - name: Add SDK integration driver dependency only in throwaway checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("pubspec.yaml")
+          s=p.read_text()
+          assert s.count("dev_dependencies:")==1 and "integration_test:" not in s
+          p.write_text(s.replace("dev_dependencies:", "dev_dependencies:\n  integration_test:\n    sdk: flutter"))
+          PY
+          flutter pub get
+      - name: Validate browser test code
+        run: flutter analyze integration_test/m49_customer_browser_test.dart test_driver/m49_browser_driver.dart
+      - name: Start isolated Supabase
+        run: npx --yes supabase@2.118.0 start > "$RUNNER_TEMP/supabase-start.log" 2>&1 || { echo "Disposable database failed to start"; exit 1; }
+      - name: Install reviewed commercial schema locally
+        run: |
+          npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
+          python3 -B scripts/m39_schema_review.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
+      - name: Chrome UI through registration, estimation, quote, invoice, payment and reports
+        run: |
+          set -euo pipefail
+          umask 077
+          cfg="$RUNNER_TEMP/m49-local-config.json"
+          defines="$RUNNER_TEMP/m49-browser-defines.json"
+          npx --yes supabase@2.118.0 status -o json > "$cfg"
+          python3 -B scripts/m49_browser_fixture.py "$defines" < "$cfg" > "$RUNNER_TEMP/m49-fixture.log" 2>&1 &
+          fixture=$!
+          chromedriver --port=4444 > "$RUNNER_TEMP/m49-driver.log" 2>&1 &
+          driver=$!
+          cleanup() { kill "$fixture" "$driver" 2>/dev/null || true; rm -f "$cfg" "$defines"; }
+          trap cleanup EXIT
+          for i in $(seq 1 60); do
+            if [ -s "$defines" ] && curl --silent --fail http://localhost:4444/status >/dev/null; then break; fi
+            kill -0 "$fixture" || { echo 'Synthetic fixture stopped'; exit 1; }
+            sleep 1
+          done
+          test -s "$defines"
+          mkdir -p qa-evidence
+          set +e
+          flutter drive --driver=test_driver/m49_browser_driver.dart --target=integration_test/m49_customer_browser_test.dart -d web-server --web-port=3000 --dart-define-from-file="$defines" > "$RUNNER_TEMP/m49-browser.log" 2>&1
+          rc=$?
+          set -e
+          grep -E 'M49_PASS:' "$RUNNER_TEMP/m49-browser.log" > qa-evidence/customer-stages.txt || true
+          grep -E '^M49_' "$RUNNER_TEMP/m49-fixture.log" > qa-evidence/fixture-stages.txt || true
+          printf 'driver_exit_code=%s\n' "$rc" > qa-evidence/result.txt
+          cat qa-evidence/customer-stages.txt
+          cat qa-evidence/fixture-stages.txt
+          if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+          grep -q 'M49_UI_REQUEST_APPROVED_AND_TRIAL_ACCESS_CONFIRMED' qa-evidence/fixture-stages.txt
+          grep -q 'M49_PASS: Sign out returns to login' qa-evidence/customer-stages.txt
+          test "$(grep -c 'M49_PASS:' qa-evidence/customer-stages.txt)" -eq 16
+      - name: Preserve stage evidence (no credentials or raw dumps)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m59-browser-stage-evidence
+          path: qa-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop disposable local stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop
+  m59-browser-components:
+    if: github.repository == 'AF7xl/almaskan_erp' && (github.ref == 'refs/heads/qa/m58-quality-engine' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.29.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Resolve packages
+        run: flutter pub get --enforce-lockfile
+      - name: Chrome component interaction regression (provider fixtures, no real sends)
+        run: |
+          flutter test --platform chrome test/einvoice_conversion_panel_test.dart test/einvoice_practice_workspace_test.dart test/einvoice_production_panel_test.dart test/einvoice_sandbox_documents_test.dart test/einvoice_credit_workspace_test.dart test/einvoice_incoming_workspace_test.dart test/einvoice_submission_register_test.dart test/wafeq_live_setup_test.dart test/wafeq_sandbox_authorization_test.dart test/private_files_test.dart
+      - name: PDF rendering and content regression
+        run: |
+          command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          ERP_PDF_DESIGN_FIXTURES="$RUNNER_TEMP/erp-pdf-design" flutter test test/document_design_test.dart
+          python3 scripts/check_document_design_pdfs.py "$RUNNER_TEMP/erp-pdf-design"
+      - name: Preserve synthetic documents for review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m59-synthetic-pdfs
+          path: ${{ runner.temp }}/erp-pdf-design/
+          if-no-files-found: warn
+          retention-days: 7
+
+  m60-provider-contracts:
+    if: github.repository == 'AF7xl/almaskan_erp' && (github.ref == 'refs/heads/qa/m58-quality-engine' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Audit technical wording candidates
+        run: python3 -B scripts/m48_ui_wording_audit.py
+      - name: Wafeq sandbox and live offline fixture contracts
+        run: |
+          node --test supabase/functions/wafeq-sandbox-connect/customer_sandbox_workflow.test.mjs supabase/functions/wafeq-sandbox-connect/percentage_mapper_test.mjs supabase/functions/wafeq-sandbox-connect/contract_reconciliation_test.mjs supabase/functions/wafeq-sandbox-connect/erp_invoice_preview_test.mjs supabase/functions/wafeq-sandbox-connect/erp_invoice_guide_test.mjs supabase/functions/wafeq-sandbox-connect/synthetic_erp_draft_test.mjs supabase/functions/wafeq-sandbox-connect/submission_recovery_test.mjs supabase/functions/wafeq-sandbox-webhook/webhook_security_test.mjs supabase/functions/wafeq-live-connect/live_identity_test.mjs supabase/functions/wafeq-live-connect/live_preflight_test.mjs supabase/functions/wafeq-live-connect/live_submission_machine_test.mjs supabase/functions/wafeq-live-connect/live_provider_test.mjs supabase/functions/wafeq-live-connect/live_tracking_test.mjs supabase/functions/wafeq-live-tracking-worker/worker_test.mjs supabase/functions/wafeq-live-connect/live_workflow_test.mjs supabase/functions/wafeq-live-connect/live_billing_test.mjs supabase/functions/wafeq-live-connect/credit_note_candidate_test.mjs supabase/functions/wafeq-live-connect/incoming_reader_test.mjs
+      - name: Stripe SDK synthetic billing tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/stripe-sdk"
+          "$RUNNER_TEMP/stripe-sdk/bin/pip" install stripe==17.1.0
+          "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m22_stripe_sandbox.py
+          "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m28_stripe_event_worker.py
+      - name: Additional Wafeq connection and access regressions
+        run: node --test supabase/functions/wafeq-sandbox-connect/connection_status.test.mjs supabase/functions/wafeq-sandbox-connect/session_access_test.mjs supabase/functions/wafeq-sandbox-connect/backend_diagnostics.test.mjs
+      - name: Stripe checkout canonical payment and webhook replay contracts
+        run: |
+          "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m32_stripe_checkout_local.py
+          "$RUNNER_TEMP/stripe-sdk/bin/python" -m unittest discover -s scripts -p test_m22_stripe_evidence.py
+          npx --yes deno@2.6.5 check supabase/functions/stripe-staging-checkout/index.ts supabase/functions/stripe-staging-webhook/index.ts
+      - name: Preserve wording review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-wording
+          path: qa-wording.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  m60-local-billing:
+    if: github.repository == 'AF7xl/almaskan_erp' && (github.ref == 'refs/heads/qa/m58-quality-engine' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check local confirmation parsing and origin guards
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_m32_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m39_schema_review.py'
+      - name: Enable signup only in this ephemeral runner config
+        run: |
+          python3 - <<'PY'
+          import pathlib, tomllib
+          p=pathlib.Path("supabase/config.toml")
+          s=p.read_text()
+          cfg=tomllib.loads(s)
+          assert cfg["project_id"]=="almaskan_erp_local"
+          assert cfg["auth"]["enable_signup"] is False
+          assert "email" not in cfg["auth"] and "local_smtp" not in cfg
+          assert s.count("enable_signup = false")==1
+          s=s.replace("enable_signup = false","enable_signup = true",1)
+          s+='\n[auth.email]\nenable_signup = true\nenable_confirmations = true\n\n[local_smtp]\nenabled = true\nport = 54324\n'
+          cfg=tomllib.loads(s)
+          assert cfg["auth"]["email"]["enable_confirmations"] is True
+          p.write_text(s)
+          PY
+      - name: Start disposable local database and Mailpit
+        run: npx --yes supabase@2.118.0 start > "$RUNNER_TEMP/supabase-start.log" 2>&1 || { echo "Disposable database failed to start"; exit 1; }
+      - name: Generate and install review-only commercial schema on disposable runner
+        run: |
+          npx --yes supabase@2.118.0 migration new m39_commercial_schema_review
+          python3 -B scripts/m39_schema_review.py
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < review-only/commercial-schema.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_stripe_to_erp_local.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m37_stripe_complete_candidate.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m52_stripe_staging_candidate.sql
+          docker exec -i supabase_db_almaskan_erp_local psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m56_subscription_management.sql
+      - name: Real signup confirmation through local Mailpit then approval trial ERP and paid fixture
+        env:
+          M34_FOUNDER_TEST: '1'
+          M36_COMPLETE_TEST: '1'
+          M37_STRIPE_COMPLETE_TEST: '1'
+          M38_FOUNDER_TOTALS_TEST: '1'
+          M52_STRIPE_STAGE_TEST: '1'
+        run: |
+          set -o pipefail
+          npx --yes supabase@2.118.0 status -o json | python3 -B scripts/m26_registration_http_test.py --mailpit-signup
+      - name: Preserve tested review package (no deploy)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m60-local-schema-review-${{ github.sha }}
+          path: review-only/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stop disposable local stack
+        if: always()
+        run: npx --yes supabase@2.118.0 stop
+
+  report:
+    needs: [m59-database, m59-browser-journey, m59-browser-components, m60-multi-company, m60-provider-contracts, m60-local-billing]
+    if: always() && github.repository == 'AF7xl/almaskan_erp' && (github.ref == 'refs/heads/qa/m58-quality-engine' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Report fixed job statuses only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DB: ${{ needs.m59-database.result }}
+          BROWSER: ${{ needs.m59-browser-journey.result }}
+          COMPONENTS: ${{ needs.m59-browser-components.result }}
+          COMPANIES: ${{ needs.m60-multi-company.result }}
+          PROVIDERS: ${{ needs.m60-provider-contracts.result }}
+          BILLING: ${{ needs.m60-local-billing.result }}
+        run: |
+          set -euo pipefail
+          umask 077
+          body="$RUNNER_TEMP/quality-issue.txt"
+          printf 'Synthetic acceptance only; no production defect or fix confirmed.\n\nCommit: %s\nRun: https://github.com/%s/actions/runs/%s\n\n' "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$body"
+          failed=0
+          for name in DB BROWSER COMPONENTS COMPANIES PROVIDERS BILLING; do
+            value="${!name}"
+            case "$value" in success) ;; failure|cancelled|skipped) failed=1 ;; *) value=blocked; failed=1 ;; esac
+            printf -- '- %s: %s\n' "$name" "$value" >> "$body"
+          done
+          cat "$body" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$failed" == 0 ]]; then exit 0; fi
+          title="[ERP CI] Run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT"
+          existing=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" | jq -r --arg title "$title" '[.[][] | select(.title==$title and .user.login=="github-actions[bot]" and (has("pull_request")|not))] | first.number // empty')
+          if [[ -z "$existing" ]]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$body"
+          fi
+          exit 1
+
