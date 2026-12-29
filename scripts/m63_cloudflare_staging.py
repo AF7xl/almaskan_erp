@@ -29,6 +29,20 @@ ALIAS = re.compile(r"https://[a-z0-9-]+\."+PROJECT+r"\.pages\.dev")
 PATHS = ("erp-release.json","index.html","main.dart.js","flutter_bootstrap.js")
 
 
+class HostedPropagationPending(ValueError):
+    """Only a confirmed deployment's authenticated byte readiness may be retried."""
+
+
+def hosted_failure(origin, path, status, actual, expected, settle):
+    # No response bodies, redirect targets or credential material in diagnostics.
+    print("Hosted readiness:", origin, path, "status", status,
+          "hash_match", actual == expected, flush=True)
+    if settle and (status in (404, 502, 503, 504) or
+                   (status == 200 and actual != expected)):
+        raise HostedPropagationPending("Hosted bytes not ready")
+    return False
+
+
 class Transport:
     def __init__(self, account, token, access_id, access_secret, wrangler):
         require(bool(re.fullmatch(r"[a-f0-9]{32}",account)), "Invalid account")
@@ -148,18 +162,26 @@ class CloudflareStaging:
         if revision==self.candidate.revision and self.candidate_id==d["id"]: return self.candidate
         raise ValueError("Unknown active deployment; manual intervention required")
 
-    def probe(self, release):
+    def probe(self, release, *, settle=False):
         if self.current()!=release or not self.verify_bundle(release): return False
         d,_,origins=self.deployment()
         manifest=verify(Path(self.bundles[release]),"staging",release.revision)
+        # Every origin must deny anonymous access before any readiness retry.
         for origin in origins:
             for path in ("/",*("/"+p for p in PATHS)):
                 status,location,_=self.t.fetch(origin,path,False)
-                if not denied(status,location,self.team): return False
+                if not denied(status,location,self.team):
+                    print("Anonymous denial failed:", origin, path, status, flush=True)
+                    return False
+        for origin in origins:
             for path in PATHS:
                 expected=release.digest if path=="erp-release.json" else manifest["files"][path]
-                status,_,actual=self.t.fetch(origin,"/" if path=="index.html" else "/"+path,True)
-                if status!=200 or actual!=expected: return False
+                urlpath="/" if path=="index.html" else "/"+path
+                status,_,actual=self.t.fetch(origin,urlpath,True)
+                if status!=200 or actual!=expected:
+                    require(self.current()==release and self.deployment()[0]["id"]==d["id"],
+                            "Deployment identity changed during probe")
+                    return hosted_failure(origin,urlpath,status,actual,expected,settle)
         # Detect concurrent or delayed deployment before returning.
         return self.current()==release and self.deployment()[0]["id"]==d["id"]
 
