@@ -1,0 +1,43 @@
+name: InfitBooks approval rehearsal (no deployment)
+on:
+  workflow_dispatch:
+    inputs:
+      approved_revision:
+        description: Exact reviewed main commit (40 character SHA)
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: infitbooks-production-approval-rehearsal
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate exact revision, CI and environment before requesting approval
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APPROVED_REVISION: ${{ inputs.approved_revision }}
+        run: python3 scripts/m25_release_gate.py
+  founder-approval-rehearsal:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: infitbooks-production
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Repeat verification after environment approval
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APPROVED_REVISION: ${{ inputs.approved_revision }}
+        run: python3 scripts/m25_release_gate.py
+      - name: Rehearsal outcome only
+        run: echo "Approval rehearsal completed; no deployment, credentials or customer data used."

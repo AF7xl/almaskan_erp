@@ -1,9 +1,9 @@
 name: ERP maintenance triage
 on:
   workflow_run:
-    workflows: ["ERP validation", "ERP local database validation"]
+    workflows: ["ERP validation", "ERP local database validation", "M49 browser customer acceptance", "M50 controlled QA repair"]
     types: [completed]
-    branches: [main]
+    branches: [main, qa/m49-browser-acceptance, qa/m50-controlled-repair]
 permissions:
   contents: read
   actions: read
@@ -15,7 +15,7 @@ jobs:
   report:
     if: >-
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.head_branch == 'qa/m49-browser-acceptance' || github.event.workflow_run.head_branch == 'qa/m50-controlled-repair') &&
       github.event.workflow_run.event == 'push' &&
       contains(fromJSON('["failure","timed_out","action_required","startup_failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
@@ -32,6 +32,8 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           REPO: ${{ github.repository }}
+          QA_SEER_ENABLED: ${{ vars.INFIT_QA_SEER_ENABLED }}
+          QA_SENTRY_DSN: ${{ secrets.INFIT_QA_SENTRY_DSN }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -49,7 +51,8 @@ jobs:
           def get(path):
               return json.loads(gh("api",path))
           run=get(f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}")
-          if run.get("head_repository",{}).get("full_name")!=repo or run.get("head_branch")!="main" or run.get("event")!="push":
+          allowed = {"ERP validation": "main", "ERP local database validation": "main", "M49 browser customer acceptance": "qa/m49-browser-acceptance", "M50 controlled QA repair": "qa/m50-controlled-repair"}
+          if run.get("head_repository",{}).get("full_name")!=repo or run.get("head_branch")!=allowed.get(run.get("name")) or run.get("event")!="push":
               raise SystemExit("Unexpected run identity")
           jobs=[]
           for page in range(1,6):
@@ -61,11 +64,23 @@ jobs:
           marker=f"[ERP CI] Run {report['run_id']} attempt {report['attempt']}"
           # Check both open and closed issues. Never modify or reopen manually
           # closed reports; one report per failed attempt.
-          existing=json.loads(gh("issue","list","--repo",repo,"--state","all","--search",f'"{marker}" in:title',"--json","title","number","--limit","100"))
-          if any(issue["title"]==marker for issue in existing):
+          pages=json.loads(gh("api","--paginate","--slurp",f"repos/{repo}/issues?state=all&per_page=100"))
+          existing=[issue for page in pages for issue in page if isinstance(issue,dict)]
+          if any(issue.get("title")==marker and issue.get("user",{}).get("login")=="github-actions[bot]" and "pull_request" not in issue for issue in existing):
               print("Already reported")
               sys.exit(0)
           body=issue_body(report,repo)
           owner=repo.split("/",1)[0]
           subprocess.run(["gh","issue","create","--repo",repo,"--title",marker,"--body",body,"--assignee",owner],check=True,timeout=45)
+          # Only opt in after cost/plan and privacy review. Do not send failures
+          # from the repair automation itself; avoid recursive repair events.
+          if os.environ.get("QA_SEER_ENABLED")=="true" and report["workflow"]!="qa_repair":
+              from m50_qa_seer_bridge import send
+              try:
+                  send(report,os.environ.get("QA_SENTRY_DSN",""))
+              except Exception:
+                  raise SystemExit("QA Sentry delivery unavailable; GitHub incident retained.")
+              print("QA Sentry event accepted; Seer eligibility and PR not confirmed.")
+          else:
+              print("QA Sentry bridge disabled; GitHub incident retained.")
           PY

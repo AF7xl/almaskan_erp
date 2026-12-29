@@ -1,6 +1,9 @@
+import 'incident_monitor.dart';
+import 'operation_recovery.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'customer_journey.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'expense_export.dart';
@@ -61,13 +64,16 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     final fromDate=start,toDate=end;
     setState((){loading=true;ready=false;message=null;});
     try{
-      final data=await Future.wait([rows('erp_expenses',fromDate:fromDate,toDate:toDate),rows('erp_projects'),rows('erp_project_material_costs',fromDate:fromDate,toDate:toDate)]);
+      final company=widget.companyId,user=client.auth.currentUser?.id;
+      final data=await recoverRead(()=>Future.wait([rows('erp_expenses',fromDate:fromDate,toDate:toDate),rows('erp_projects'),rows('erp_project_material_costs',fromDate:fromDate,toDate:toDate)]),operation:ErpOperation.expenseLoad,stillActive:()=>mounted&&generation==loadGeneration&&company==widget.companyId&&user==client.auth.currentUser?.id);
       if(!mounted||generation!=loadGeneration)return;
       setState((){
         expenses=data[0];projects=data[1];splits=data[2];loading=false;failed=false;ready=true;
         expenses.sort((a,b)=>b['expense_date'].toString().compareTo(a['expense_date'].toString()));
       });
-    }catch(_){if(mounted&&generation==loadGeneration)setState((){loading=false;failed=true;message='Could not load expenses.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.expenseLoad, failure, stack);
+      if(mounted&&generation==loadGeneration)setState((){loading=false;failed=true;message='Could not load expenses.';});}
   }
   List<ExpenseRow> get visible=>widget.projectId==null?expenses.where((r)=>r['kind']==kind&&(showCancelled||r['is_void']!=true)).toList():splits.where((r)=>r['project_id']==widget.projectId).toList();
   int sum(String key)=>visible.fold(0,(s,r)=>s+_f(r[key]));
@@ -108,7 +114,9 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
     try{
       await saveLiveExpenses(context,expenses.where((r)=>r['is_void']!=true).toList(),splits,widget.companyId,start,end,projectId:widget.projectId);
 
-    }catch(_){if(mounted)setState((){failed=true;message='Excel export failed.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportExport, failure, stack);
+      if(mounted)setState((){failed=true;message='Excel export failed.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> cancelExpense(ExpenseRow row) async{
@@ -223,7 +231,7 @@ class _ExpensesWorkspaceState extends State<ExpensesWorkspace>{
   }
   @override
   Widget build(BuildContext context){
-    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(loading)return const WorkspaceLoadingPanel(title:'Loading expenses');
     if(!ready)return EditorPanel(title:'Expenses unavailable',child:Column(children:[Text(message??'Could not load expenses.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final query=search.text.trim().toLowerCase();
     final filtered=visible.where((r)=>(!unallocatedOnly||admin||projectMode||_f(r['unallocated_net_fils'])>0)&&rowText(r).join(' ').toLowerCase().contains(query)).toList();
@@ -355,8 +363,12 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
         }
       }
       if(mounted){actionFeedback(context,'Expense saved successfully.');Navigator.pop(context,true);}
-    }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
-    catch(_){if(mounted)setState(()=>error='We couldn’t confirm your expense was saved. Try again or refresh the list.');}
+    }on PostgrestException catch(e, stack){
+      reportFailure(ErpOperation.expenseSave, e, stack);
+      if(mounted)setState(()=>error=e.message);}
+    catch(failure, stack){
+      reportFailure(ErpOperation.expenseSave, failure, stack);
+      if(mounted)setState(()=>error='We couldn’t confirm your expense was saved. Try again or refresh the list.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget field(TextEditingController c,String label,{bool numeric=false,int maxLines=1,Key? key})=>TextField(key:key,controller:c,enabled:!busy,maxLines:maxLines,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState((){}));
@@ -426,7 +438,7 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
       if(c.maxWidth<680){return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[label,const SizedBox(height:12),input,const SizedBox(height:8),actions]);}
       return Row(children:[Expanded(child:label),const SizedBox(width:12),SizedBox(width:180,child:input),const SizedBox(width:10),actions]);
     })),
-    if(widget.projects.any((p)=>!allocations.containsKey(p['id'])))InputDecorator(decoration:const InputDecoration(labelText:'Add project'),child:DropdownButtonHideUnderline(child:DropdownButton<String>(
+    if(widget.projects.any((p)=>!allocations.containsKey(p['id'])))InputDecorator(decoration:const InputDecoration(labelText:'Add project'),child:DropdownButtonHideUnderline(child:DropdownButton<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,
       value:null,isDense:true,isExpanded:true,hint:const Text('Select a project'),items:[
         for(final p in widget.projects.where((p)=>!allocations.containsKey(p['id'])))DropdownMenuItem(value:p['id'] as String,child:Text(projectName(p['id'] as String),overflow:TextOverflow.ellipsis)),
       ],onChanged:busy?null:(value){if(value!=null)setState(()=>allocations[value]=TextEditingController(text:'0.00'));},
@@ -462,3 +474,4 @@ class _ExpenseEditorState extends State<ExpenseEditor>{
     ]),summary:summary(),
   ));
 }
+

@@ -24,8 +24,11 @@ void main() {
       final original=base64Decode(entry.value);
       expect(stillImageDimensions(original,entry.key),(4,3));
       expect(await validPrivateFileContent(original,entry.key,maxBytes:companyAssetMaxBytes),isTrue);
-      final normalized=await normalizeCompanyAsset(original,entry.key);
-      expect(validFileHeader(normalized,'png'),isTrue);
+      final normalized=await normalizeCompanyAsset(original,entry.key).catchError((Object error) {
+        throw StateError('Normalization of ${entry.key} failed: $error');
+      });
+      expect(validFileHeader(normalized,'png'),isTrue,reason:entry.key);
+      expect(stillImageDimensions(normalized,'png'),(4,3),reason:entry.key);
       expect(normalized.length,lessThanOrEqualTo(companyAssetMaxBytes));
       expect(await validPrivateFileContent(normalized,'png',maxBytes:companyAssetMaxBytes),isTrue);
       final codec=await ui.instantiateImageCodec(normalized);

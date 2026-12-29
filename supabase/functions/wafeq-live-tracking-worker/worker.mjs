@@ -50,7 +50,8 @@ async function creditXml(fetcher,doc,headers,approvedHost){
   return {xml,sha};
  }catch{return null;}
 }
-export function createTrackingHandler({enabled,secret,key,claim,active,finish,recovery=null,credit=null,xmlDownloadHost="",fetcher=fetch,now=()=>Date.now()}){
+export function createTrackingHandler({enabled,secret,key,claim,active,finish,recovery=null,credit=null,xmlDownloadHost="",fetcher=fetch,now=()=>Date.now(),incident=()=>{}}){
+ const fail=(kind,reason,status)=>{try{incident(kind,reason);}catch{/* Telemetry cannot change worker outcomes. */}return json({status},503);};
  return async req=>{
    if(req.method!=="POST")return json({status:"method_not_allowed"},405);
    if(!enabled||typeof secret!=="string"||!/^[A-Za-z0-9_-]{43,128}$/.test(secret)||typeof key!=="string"||!/^pk_live_[A-Za-z0-9_-]+$/.test(key))return json({status:"locked"},503);
@@ -91,8 +92,8 @@ export function createTrackingHandler({enabled,secret,key,claim,active,finish,re
          evidence=await creditXml(fetcher,doc,headers,xmlDownloadHost);
        }
        const saved=await credit.finish(j,receipt,document,Math.max(receipt.retry??0,document.retry??0),evidence);
-       return ["observed","unconfirmed","lease_lost","authorization_changed"].includes(saved?.status)?json({status:saved.status}):json({status:"completion_unconfirmed"},503);
-     }catch{return json({status:"worker_unavailable"},503);}
+       return ["observed","unconfirmed","lease_lost","authorization_changed"].includes(saved?.status)?json({status:saved.status}):fail(kind,"completion_unconfirmed","completion_unconfirmed");
+     }catch{return fail(kind,"storage_unavailable","worker_unavailable");}
    }
    if(kind==="recovery"){
      if(!recovery)return json({status:"locked"},503);
@@ -116,8 +117,8 @@ export function createTrackingHandler({enabled,secret,key,claim,active,finish,re
          document=await get("/invoices/"+encodeURIComponent(b.document_id),headers);
        }
        const saved=await recovery.finish(j,receipt,document,Math.max(receipt.retry??0,document.retry??0));
-       return ["accepted","already_accepted","unconfirmed","lease_lost","authorization_changed"].includes(saved?.status)?json({status:saved.status}):json({status:"completion_unconfirmed"},503);
-     }catch{return json({status:"worker_unavailable"},503);}
+       return ["accepted","already_accepted","unconfirmed","lease_lost","authorization_changed"].includes(saved?.status)?json({status:saved.status}):fail(kind,"completion_unconfirmed","completion_unconfirmed");
+     }catch{return fail(kind,"storage_unavailable","worker_unavailable");}
    }
    try{
      const job=await claim();
@@ -134,8 +135,8 @@ export function createTrackingHandler({enabled,secret,key,claim,active,finish,re
      // SQL independently validates identity and totals and atomically appends
      // observation + schedules retry. No provider data returned to caller.
      const saved=await finish(job,http,raw,retry);
-     if(!["observed","unconfirmed","lease_lost","authorization_changed"].includes(saved?.status))return json({status:"completion_unconfirmed"},503);
+     if(!["observed","unconfirmed","lease_lost","authorization_changed"].includes(saved?.status))return fail(kind,"completion_unconfirmed","completion_unconfirmed");
      return json({status:saved.status});
-   }catch{return json({status:"worker_unavailable"},503);}
+   }catch{return fail(kind,"storage_unavailable","worker_unavailable");}
  };
 }

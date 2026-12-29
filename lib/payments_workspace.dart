@@ -1,7 +1,10 @@
+import 'incident_monitor.dart';
+import 'operation_recovery.dart';
 import 'record_actions.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'customer_journey.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'payment_pdf.dart';
@@ -72,7 +75,8 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     if(!mounted)return;
     setState((){loading=true;ready=false;});
     try{
-      final data=await Future.wait([for(final t in ['erp_customers','erp_projects','erp_invoice_balances','erp_receipt_balances','erp_receipt_batches','erp_receipt_corrections'])_rows(t,widget.companyId)]);
+      final company=widget.companyId,user=client.auth.currentUser?.id;
+      final data=await recoverRead(()=>Future.wait([for(final t in ['erp_customers','erp_projects','erp_invoice_balances','erp_receipt_balances','erp_receipt_batches','erp_receipt_corrections'])_rows(t,company)]),operation:ErpOperation.paymentLoad,stillActive:()=>mounted&&widget.companyId==company&&client.auth.currentUser?.id==user);
       final removed=await loadRemovedRecords(widget.companyId,'erp_invoices');
       final alloc=<PaymentRow>[];
       for(final b in data[4]){
@@ -92,7 +96,9 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
         receipts.sort((a,b)=>b['received_date'].toString().compareTo(a['received_date'].toString()));
         loading=false;ready=true;
       });
-    }catch(_){if(mounted)setState((){loading=false;failed=true;message='Could not load finance records.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.paymentLoad, failure, stack);
+      if(mounted)setState((){loading=false;failed=true;message='Could not load finance records.';});}
   }
   String name(String? id){
     for(final c in customers){if(c['id']==id)return c['name'] as String;}
@@ -122,7 +128,9 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
     try{
       final initial=allocations.where((a)=>a['receipt_id']==receipt['id']&&a['batch_id']==receipt['id']&&a['event_kind']=='allocation').toList();
       await saveReceiptVoucher(context,receipt,initial);
-    }catch(_){if(mounted)setState((){failed=true;message='Could not export voucher.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportExport, failure, stack);
+      if(mounted)setState((){failed=true;message='Could not export voucher.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> correctReceipt(PaymentRow r,String kind) async{
@@ -187,7 +195,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
   });
   @override
   Widget build(BuildContext context){
-    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(loading)return const WorkspaceLoadingPanel(title:'Loading payments and receivables');
     if(!ready)return EditorPanel(title:'Finance unavailable',child:Column(children:[Text(message??'Could not load finance records.'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final inv=shownInvoices,rec=shownReceipts;
     final removedOutstanding=inv.where((r)=>r['_removed']==true).fold<int>(0,(s,r)=>s+_f(r['outstanding_fils']));
@@ -199,7 +207,7 @@ class _PaymentsWorkspaceState extends State<PaymentsWorkspace>{
       if(!widget.statementOnly)...[
         EditorPanel(title:'Payments & balances',description:'Current balances across the selected customer or project. All amounts include applicable credits and reversals.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:12,runSpacing:12,children:[
-            if(widget.customerId==null)SizedBox(width:260,child:DropdownButtonFormField<String>(
+            if(widget.customerId==null)SizedBox(width:260,child:DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,
               value:filter??'',isExpanded:true,decoration:const InputDecoration(labelText:'Customer'),
               items:[const DropdownMenuItem(value:'',child:Text('All customers')),for(final c in customers)DropdownMenuItem(value:c['id'] as String,child:Text(c['name'] as String,overflow:TextOverflow.ellipsis))],
               onChanged:busy?null:(v)=>setState(()=>filter=v==''?null:v),
@@ -323,8 +331,12 @@ class _ReceiptEditorState extends State<ReceiptEditor>{
         if(exists==null){await client.from(table).insert(payload).select('id').single();}
       }
       if(mounted)Navigator.pop(context,true);
-    }on PostgrestException catch(e){if(mounted)setState(()=>error=e.message);}
-    catch(_){if(mounted)setState(()=>error='We couldn’t confirm your payment was saved. Try again, or close and refresh to check it.');}
+    }on PostgrestException catch(e, stack){
+      reportFailure(ErpOperation.paymentSave, e, stack);
+      if(mounted)setState(()=>error=e.message);}
+    catch(failure, stack){
+      reportFailure(ErpOperation.paymentSave, failure, stack);
+      if(mounted)setState(()=>error='We couldn’t confirm your payment was saved. Try again, or close and refresh to check it.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget field(TextEditingController c,String label,{bool numeric=false,int maxLines=1,Key? key})=>TextField(key:key,controller:c,enabled:!busy,maxLines:maxLines,keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label),onChanged:(_)=>setState((){}));
@@ -348,12 +360,12 @@ class _ReceiptEditorState extends State<ReceiptEditor>{
     setState(()=>c.text=decimal(n));
   }
   Widget details()=>EditorPanel(title:creditMode?'Existing receipt':'Payment details',description:creditMode?'Allocate available credit from the original receipt.':'Enter the actual payment received from the customer.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    DropdownButtonFormField<String>(value:customer,isExpanded:true,decoration:const InputDecoration(labelText:'Customer'),items:[for(final c in widget.customers)DropdownMenuItem(value:c['id'] as String,child:Text(c['name'] as String,overflow:TextOverflow.ellipsis))],onChanged:busy||creditMode||widget.customerId!=null?null:(v)=>setState(()=>customer=v)),
+    DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:customer,isExpanded:true,decoration:const InputDecoration(labelText:'Customer'),items:[for(final c in widget.customers)DropdownMenuItem(value:c['id'] as String,child:Text(c['name'] as String,overflow:TextOverflow.ellipsis))],onChanged:busy||creditMode||widget.customerId!=null?null:(v)=>setState(()=>customer=v)),
     if(!creditMode)...[
       const SizedBox(height:18),field(amount,'Amount received AED',numeric:true,key:const ValueKey('receipt-amount')),
       const SizedBox(height:16),
       Wrap(spacing:12,runSpacing:12,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        SizedBox(width:260,child:DropdownButtonFormField<String>(value:method,isExpanded:true,decoration:const InputDecoration(labelText:'Payment method'),items:paymentMethods.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:busy?null:(v)=>setState(()=>method=v!))),
+        SizedBox(width:260,child:DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:method,isExpanded:true,decoration:const InputDecoration(labelText:'Payment method'),items:paymentMethods.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:busy?null:(v)=>setState(()=>method=v!))),
         OutlinedButton.icon(onPressed:busy?null:()async{
           final d=await showDatePicker(context:context,initialDate:DateTime.parse(receivedDate),firstDate:DateTime(2000),lastDate:_today());
           if(d!=null&&mounted)setState(()=>receivedDate=_date(d));
@@ -434,7 +446,9 @@ class _StatementPanelState extends State<StatementPanel>{
       }
       final rows=outstandingStatementRows(balances,widget.projects,customerId:selectedCustomer,projectId:selectedProject);
       if(mounted)setState((){statement=rows;statementDate=_date(_today());});
-    }catch(_){if(mounted)setState(()=>error='Could not generate statement.');}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportLoad, failure, stack);
+      if(mounted)setState(()=>error='Could not generate statement.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> pdf() async{
@@ -448,7 +462,9 @@ class _StatementPanelState extends State<StatementPanel>{
       final paths=await client.rpc('erp_current_document_assets',params:{'p_company':widget.companyId});
       if(!mounted)return;
       await saveStatementPdf(context,{...company,'document_assets':paths},c,p,statementDate!,statement!);
-    }catch(_){if(mounted)setState(()=>error='PDF export failed.');}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportExport, failure, stack);
+      if(mounted)setState(()=>error='PDF export failed.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget ledger(List<StatementRow> rows){
@@ -473,8 +489,8 @@ class _StatementPanelState extends State<StatementPanel>{
       LayoutBuilder(builder:(context,c){
         final width=c.maxWidth>=660?(c.maxWidth-16)/2:c.maxWidth;
         return Wrap(spacing:16,runSpacing:16,children:[
-          SizedBox(width:width,child:DropdownButtonFormField<String>(value:customer,isExpanded:true,decoration:const InputDecoration(labelText:'Customer'),items:[for(final c in widget.customers)DropdownMenuItem(value:c['id'] as String,child:Text(c['name'] as String,overflow:TextOverflow.ellipsis))],onChanged:busy||widget.customerId!=null?null:(v)=>changed((){customer=v;project=null;}))),
-          SizedBox(width:width,child:DropdownButtonFormField<String>(value:project??'',isExpanded:true,decoration:const InputDecoration(labelText:'Project'),items:[const DropdownMenuItem(value:'',child:Text('All customer projects')),for(final p in matchingProjects)DropdownMenuItem(value:p['id'] as String,child:Text(p['name'] as String,overflow:TextOverflow.ellipsis))],onChanged:busy||widget.projectId!=null?null:(v)=>changed(()=>project=v==''?null:v))),
+          SizedBox(width:width,child:DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:customer,isExpanded:true,decoration:const InputDecoration(labelText:'Customer'),items:[for(final c in widget.customers)DropdownMenuItem(value:c['id'] as String,child:Text(c['name'] as String,overflow:TextOverflow.ellipsis))],onChanged:busy||widget.customerId!=null?null:(v)=>changed((){customer=v;project=null;}))),
+          SizedBox(width:width,child:DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:project??'',isExpanded:true,decoration:const InputDecoration(labelText:'Project'),items:[const DropdownMenuItem(value:'',child:Text('All customer projects')),for(final p in matchingProjects)DropdownMenuItem(value:p['id'] as String,child:Text(p['name'] as String,overflow:TextOverflow.ellipsis))],onChanged:busy||widget.projectId!=null?null:(v)=>changed(()=>project=v==''?null:v))),
         ]);
       }),
       const SizedBox(height:16),
@@ -485,3 +501,4 @@ class _StatementPanelState extends State<StatementPanel>{
     if(statement!=null)...[const SizedBox(height:20),ledger(statement!)],
   ]);
 }
+

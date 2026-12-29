@@ -10,7 +10,11 @@ import 'invite_password_setup.dart';
 import 'subscription_page.dart';
 import 'project_viewer_page.dart';
 import 'operations_page.dart';
+import 'founder_page.dart';
 import 'registration_pages.dart';
+import 'marketing_handoff.dart';
+import 'customer_journey.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -23,6 +27,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   late final StreamSubscription<AuthState> subscription;
   Map<String, dynamic>? member;
   List<Map<String, dynamic>> companies = [];
+  List<Map<String,dynamic>> companyCatalog=[];
+  int? preferredCompanyId;
+  int? get returnedCompanyId=>!billingReturnHandled&&billingReturn!=null?int.tryParse(Uri.base.queryParameters['company']??''):null;
   bool loading = true;
   String? error;
   int request = 0;
@@ -34,13 +41,22 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   static const commercialRegistration=bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION');
   String? registrationState;
   bool reviewQueue=false;
+  String? founderSection;
+  static const founderPreview=bool.fromEnvironment('ERP_FOUNDER_PREVIEW');
   static const operatorConsole=bool.fromEnvironment('ERP_OPERATOR_CONSOLE');
   bool signingOut = false;
+  bool trialEntryAvailable=false;
+  String? get billingReturn=>Uri.base.queryParametersAll['billing']?.length==1?Uri.base.queryParameters['billing']:null;
+  bool billingReturnHandled=false;
+  bool get requestedSubscription=>!billingReturnHandled&&wantsSubscriptionEntry(Uri.base,registrationEnabled:commercialRegistration,operatorConsole:operatorConsole);
+  String? get requestedPlan=>Uri.base.queryParametersAll['plan']?.length==1?customerPlan(Uri.base.queryParameters['plan']):null;
   bool needsMfa=false;
   Map<String,String> mfaFactors={};
   @override
   void initState() {
     super.initState();
+    trialEntryAvailable=client.auth.currentSession==null&&wantsTrialEntry(Uri.base,
+      registrationEnabled:commercialRegistration,operatorConsole:operatorConsole);
     WidgetsBinding.instance.addObserver(this);
     subscription = client.auth.onAuthStateChange.listen((state) {
       // Password setup stays on the same restricted screen after saving.
@@ -55,7 +71,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       onError: (Object e) {
         if (!mounted) return;
         request++;
-        setState(() { member = null; companies = []; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; registrationState=null; reviewQueue=false; setupUserId = null; loading = false; error = 'Your session has ended. Please try again or sign in.'; });
+        setState(() { member = null; companies = []; companyCatalog=[]; preferredCompanyId=null; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; registrationState=null; reviewQueue=false; founderSection=null; setupUserId = null; loading = false; error = 'Your session has ended. Please try again or sign in.'; });
       });
     refresh();
   }
@@ -66,9 +82,10 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     preserve=preserve&&user?.id==verifiedUserId;
     if (!mounted) return;
     if (!preserve || user == null) {
+      if(verifiedUserId!=null&&verifiedUserId!=user?.id){preferredCompanyId=null;companyCatalog=[];}
       setState(() { verifiedUserId=null; setupUserId=null; subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null; member = null; companies = []; needsMfa=false; mfaFactors={}; error = null; loading = user != null; });
     }
-    if (user == null) return;
+    if (user == null) {companyCatalog=[];preferredCompanyId=null;return;}
     try {
       // Check fresh verified factors before exposing the workspace.
       final fresh=(await client.auth.getUser()).user;
@@ -97,16 +114,29 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         return;
       }
       Map<String,dynamic>? billing;
+      List<Map<String,dynamic>> catalog=[];
+      if(commercialRegistration){
+        final result=await client.rpc('erp_my_company_catalog');
+        if(!mounted||generation!=request||client.auth.currentUser?.id!=user.id)return;
+        if(result is List)catalog=result.map((r)=>Map<String,dynamic>.from(r as Map)).toList();
+      }
       if (const bool.fromEnvironment('ERP_SUBSCRIPTION_UI', defaultValue: true)) {
         final result=await client.rpc('erp_my_subscription');
         if (result != null) {
           billing=Map<String,dynamic>.from(result as Map);
         }
+        final entitled=catalog.where((c)=>c['can_access']==true).toList();
+        final chosen=catalog.where((c)=>c['id']==(returnedCompanyId??preferredCompanyId)).firstOrNull
+          ??entitled.firstOrNull??catalog.firstOrNull;
+        if(chosen!=null){
+          final value=chosen['subscription'];
+          billing=value is Map?Map<String,dynamic>.from(value):null;
+        }
         if (!mounted || generation!=request || client.auth.currentUser?.id!=user.id) return;
-        if (billing!=null && !{'trial','active','grace'}.contains(billing['state'])) {
+        if (billing!=null && !{'trial','active','grace','complimentary'}.contains(billing['state'])&&!catalog.any((c)=>c['can_access']==true)) {
           setState(() {
             member=null; companies=[]; verifiedUserId=null; setupUserId=null;
-            subscriptionStatus=billing; viewerWorkspace=null; operationsOverview=null; needsMfa=false; mfaFactors={};
+            subscriptionStatus=billing; companyCatalog=catalog; viewerWorkspace=null; operationsOverview=null; needsMfa=false; mfaFactors={};
             error=null; loading=false;
           });
           return;
@@ -131,7 +161,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           companies.length == companyProfiles.length &&
           companies.every((c) => companyProfiles.any((p) => p['id'] == c['id']));
       if (unchanged) {
-        setState(() => subscriptionStatus=billing);
+        setState(() {subscriptionStatus=billing;companyCatalog=catalog;});
         return;
       }
       String? applicantState;
@@ -145,6 +175,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         member = valid && companyProfiles.isNotEmpty ? profile : null;
         verifiedUserId=member==null?null:user.id;
         companies = companyProfiles;
+        companyCatalog=catalog;
         subscriptionStatus=billing;
         viewerWorkspace=viewer;
         setupUserId=viewer==null && profile==null && fresh?.emailConfirmedAt!=null &&
@@ -166,7 +197,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   Future<void> signOut() async {
     if(signingOut)return;
     request++;
-    setState((){signingOut=true;verifiedUserId=null;setupUserId=null;subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null;member=null;companies=[];needsMfa=false;mfaFactors={};error=null;loading=true;});
+    setState((){signingOut=true;founderSection=null;reviewQueue=false;verifiedUserId=null;setupUserId=null;subscriptionStatus=null; viewerWorkspace=null; operationsOverview=null;member=null;companies=[];companyCatalog=[];preferredCompanyId=null;needsMfa=false;mfaFactors={};error=null;loading=true;});
     try {
       await client.auth.signOut();
       if(!mounted)return;
@@ -185,8 +216,12 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   }
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (client.auth.currentSession == null && error == null) return const LoginPage();
+    if (loading) return const JourneyLoading();
+    if (client.auth.currentSession == null && error == null) {
+      final startTrial=trialEntryAvailable;
+      trialEntryAvailable=false;
+      return LoginPage(initialSignup:startTrial,initialPlan:customerPlan(Uri.base.queryParametersAll['plan']?.length==1?Uri.base.queryParameters['plan']:null),initialSubscribe:Uri.base.queryParameters['preference']=='subscribe');
+    }
     if(needsMfa){return MfaChallenge(key:ValueKey(client.auth.currentUser?.id),factors:mfaFactors,signOut:signOut,verify:(factor,code)async{
       final identity=client.auth.currentUser?.id;
       if(identity==null||!mfaFactors.containsKey(factor))throw StateError('Session changed');
@@ -195,6 +230,34 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       await refresh();
     });}
     if (operatorConsole && operationsOverview!=null && error==null) {
+      if(founderPreview && founderSection!=null){
+        final identity=verifiedUserId;
+        void guard(){
+          if(identity==null||identity!=client.auth.currentUser?.id||identity!=verifiedUserId||signingOut||operationsOverview==null)throw StateError('Operator session changed');
+        }
+        final asOf=DateTime.tryParse(operationsOverview!['as_of']?.toString()??'');
+        if(asOf!=null){
+          return FounderPage(key:ValueKey('$identity:$founderSection'),section:founderSection!,today:asOf,
+            back:(){setState(()=>founderSection=null);refresh();},
+            load:(month)async{
+              guard();
+              final result=await client.rpc('erp_founder_snapshot',params:{'p_month':month});
+              guard();
+              return Map<String,dynamic>.from(result as Map);
+            },
+            command:(action,payload)async{
+              guard();
+              final random=Random.secure();
+              final bytes=List<int>.generate(16,(_)=>random.nextInt(256));
+              bytes[6]=(bytes[6]&15)|64;
+              bytes[8]=(bytes[8]&63)|128;
+              final hex=bytes.map((b)=>b.toRadixString(16).padLeft(2,'0')).join();
+              final id='${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
+              await client.rpc('erp_founder_command',params:{'p_request':id,'p_action':action,'p_payload':payload});
+              guard();
+            });
+        }
+      }
       if(commercialRegistration && reviewQueue){
         final identity=verifiedUserId;
         void guard(){
@@ -213,6 +276,18 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           });
       }
       return OperationsPage(overview:operationsOverview!,onRefresh:()=>refresh(),
+        onRuntimeIncidents:(environment) async {
+          final identity=verifiedUserId;
+          void guard(){
+            if(identity==null||identity!=client.auth.currentUser?.id||identity!=verifiedUserId||signingOut||operationsOverview==null)throw StateError('Operator session changed');
+          }
+          guard();
+          final result=await client.functions.invoke('founder-incidents',body:{'environment':environment});
+          guard();
+          if(result.status!=200||result.data is! Map)throw StateError('Monitoring unavailable');
+          return Map<String,dynamic>.from(result.data as Map);
+        },
+        onFounder:founderPreview? (section)=>setState(()=>founderSection=section):null,
         onRegistration:commercialRegistration?()=>setState(()=>reviewQueue=true):null,
         onSignOut:signOut,onCommand:(company,action,revision,reason,reference) async {
           final identity=client.auth.currentUser?.id;
@@ -237,7 +312,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     final profile = member;
     final billing = subscriptionStatus;
     if (profile == null && billing != null && error == null) {
-      return SubscriptionPage(status: billing, onRefresh: () => refresh(), onSignOut: signOut);
+      return SubscriptionPage(status: billing, onRefresh: () => refresh(), onSignOut: signOut,
+        paymentResult:billingReturnHandled?null:billingReturn,preferredPlan:requestedPlan,checkoutFirst:requestedSubscription,
+        companyChoices:companyCatalog,onCompanyChoice:(id){setState((){preferredCompanyId=id;billingReturnHandled=true;});refresh();});
     }
     final viewer = viewerWorkspace;
     if (profile == null && viewer != null && error == null) {
@@ -279,19 +356,99 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         ],
       ))));
     }
-    return LiveWorkspace(
+    final workspace = LiveWorkspace(
       key: ValueKey('${client.auth.currentUser?.id}:${companies.map((c) => c['id']).join(',')}'),
       displayName: profile['display_name'] as String,
+      tourUserId: client.auth.currentUser?.id,
       companies: companies,
       subscriptionStatus: subscriptionStatus,
+      companyCatalog:companyCatalog,
+      initialCompanyId:returnedCompanyId??preferredCompanyId,
+      onCompanySelected:(id)=>preferredCompanyId=id,
+      onCreateCompany:commercialRegistration? (legal,short)async{
+        final identity=verifiedUserId;
+        if(identity==null||identity!=client.auth.currentUser?.id||signingOut)throw StateError('Session changed');
+        final result=await client.rpc('erp_add_owned_company',params:{'p_legal':legal,'p_short':short});
+        if(!mounted||identity!=client.auth.currentUser?.id||signingOut||result is! Map)throw StateError('Session changed');
+        final id=result['company_id'];
+        final rows=await client.rpc('erp_my_company_catalog');
+        if(!mounted||identity!=client.auth.currentUser?.id||signingOut||rows is! List)throw StateError('Session changed');
+        final row=rows.whereType<Map>().firstWhere((r)=>r['id']==id);
+        return Map<String,dynamic>.from(row);
+      }:null,
       onSignOut: signOut,
       onRefreshAccess: () => refresh(),
     );
+    if(!commercialRegistration) return workspace;
+    if(billing!=null&&!{'trial','active','grace','complimentary'}.contains(billing['state'])){
+      if(!billingReturnHandled&&billingReturn!=null){
+        return SubscriptionPage(status:billing,paymentResult:billingReturn,onRefresh:()=>refresh(),onSignOut:signOut,
+          onBackToWorkspace:(){setState((){billingReturnHandled=true;preferredCompanyId=companies.first['id'] as int;});refresh();});
+      }
+      return workspace;
+    }
+    if(billing==null){
+      if(!requestedSubscription)return workspace;
+      return Scaffold(appBar:AppBar(title:const Text('Subscription setup')),body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:520),child:Card(child:Padding(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const Icon(Icons.info_outline,size:40,color:ErpStyle.brand),const SizedBox(height:16),
+        Text('No subscription is linked to this account',style:Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height:8),const Text('Stripe checkout requires an approved company with an eligible subscription record. Contact support or check again after company approval.'),
+        const SizedBox(height:18),FilledButton(onPressed:()=>refresh(),child:const Text('Check again')),
+        TextButton(onPressed:()=>setState(()=>billingReturnHandled=true),child:const Text('Return to workspace')),
+        TextButton(onPressed:signOut,child:const Text('Sign out')),
+      ])))))));
+    }
+    final user=client.auth.currentUser!;
+    return _FirstWorkspaceGate(key:ValueKey('welcome:${user.id}:${companies.map((c)=>c['id']).join(',')}'),
+      storageKey:'infit.welcome.v1.${user.id}.${companies.first['id']}',
+      workspace:workspace,status:billing,preferredPlan:requestedSubscription?requestedPlan:customerPlan(user.userMetadata?['onboarding_plan']),
+      checkoutRequested:requestedSubscription,preferCheckout:requestedSubscription||user.userMetadata?['onboarding_preference']=='subscribe',
+      paymentResult:billingReturnHandled?null:billingReturn,onContinue:()=>billingReturnHandled=true,
+      onRefresh:()=>refresh(preserve:true),onSignOut:signOut);
+  }
+}
+
+// Local preference affects presentation only, never access.
+class _FirstWorkspaceGate extends StatefulWidget {
+  const _FirstWorkspaceGate({super.key,required this.storageKey,required this.workspace,required this.status,
+    required this.preferredPlan,required this.paymentResult,required this.checkoutRequested,required this.preferCheckout,required this.onContinue,required this.onRefresh,required this.onSignOut});
+  final String storageKey;
+  final Widget workspace;
+  final Map<String,dynamic> status;
+  final String? preferredPlan,paymentResult;
+  final bool checkoutRequested,preferCheckout;
+  final VoidCallback onContinue;
+  final Future<void> Function() onRefresh,onSignOut;
+  @override
+  State<_FirstWorkspaceGate> createState()=>_FirstWorkspaceGateState();
+}
+class _FirstWorkspaceGateState extends State<_FirstWorkspaceGate>{
+  bool? finished;
+  @override
+  void initState(){super.initState();read();}
+  Future<void> read()async{
+    bool seen=false;
+    try{seen=(await SharedPreferences.getInstance()).getBool(widget.storageKey)??false;}catch(_){}
+    if(mounted)setState(()=>finished=!shouldShowWorkspaceWelcome(seen:seen,checkoutRequested:widget.checkoutRequested,freeTrial:!widget.preferCheckout&&{'trial','complimentary'}.contains(widget.status['state']),paymentResult:widget.paymentResult));
+  }
+  Future<void> proceed()async{
+    widget.onContinue();
+    if(mounted)setState(()=>finished=true);
+    try{await (await SharedPreferences.getInstance()).setBool(widget.storageKey,true);}catch(_){}
+  }
+  @override
+  Widget build(BuildContext context){
+    if(finished==null)return const JourneyLoading(title:'Getting your company ready');
+    if(finished==true)return widget.workspace;
+    return SubscriptionPage(status:widget.status,onRefresh:widget.onRefresh,onSignOut:widget.onSignOut,
+      preferredPlan:widget.preferredPlan,welcome:true,checkoutFirst:widget.preferCheckout,onContinue:proceed,paymentResult:widget.paymentResult);
   }
 }
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key,this.initialSignup=false,this.initialPlan,this.initialSubscribe=false});
+  final bool initialSignup,initialSubscribe;
+  final String? initialPlan;
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
@@ -299,7 +456,19 @@ class _LoginPageState extends State<LoginPage> {
   final email = TextEditingController(), password = TextEditingController();
   final form = GlobalKey<FormState>();
   bool busy = false, hidden = true;
+  static const registrationEnabled=bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION')&&!bool.fromEnvironment('ERP_OPERATOR_CONSOLE');
+  late bool showSignup;
   String? message;
+  @override
+  void initState(){super.initState();showSignup=widget.initialSignup&&registrationEnabled;}
+  Future<void> register(String email,String password) async {
+    final client=Supabase.instance.client;
+    final result=await client.auth.signUp(email:email,password:password,data:{if(customerPlan(widget.initialPlan)!=null)'onboarding_plan':widget.initialPlan,'onboarding_preference':widget.initialSubscribe?'subscribe':'trial'});
+    if(result.session!=null){
+      await client.auth.signOut();
+      throw StateError('Email confirmation must be enabled');
+    }
+  }
   Future<void> login() async {
     if (busy || !(form.currentState?.validate() ?? false)) return;
     setState(() { busy = true; message = null; });
@@ -333,18 +502,15 @@ class _LoginPageState extends State<LoginPage> {
     FilledButton(onPressed:busy?null:login,child:Text(busy?'Signing in…':'Sign in')),
     if(busy)const Padding(padding:EdgeInsets.only(top:12),child:LinearProgressIndicator()),
     const SizedBox(height:20),
-    if(const bool.fromEnvironment('ERP_COMMERCIAL_REGISTRATION') && !const bool.fromEnvironment('ERP_OPERATOR_CONSOLE'))
-      TextButton(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>RegistrationSignup(signUp:(email,password)async{
-        final client=Supabase.instance.client;
-        final result=await client.auth.signUp(email:email,password:password);
-        if(result.session!=null){
-          await client.auth.signOut();
-          throw StateError('Email confirmation must be enabled');
-        }
-      }))),child:const Text('Create an account'))
+    if(registrationEnabled)
+      ...[
+        Text('New to InfitBooks? Set up your company in a few simple steps. No payment is collected during signup.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height:12),
+        OutlinedButton.icon(onPressed:busy?null:()=>setState(()=>showSignup=true),icon:const Icon(Icons.person_add_alt_1_outlined),label:const Text('Create an account')),
+      ]
     else Text('Need an account? Contact your company administrator.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
   ])));
-  Widget brandPanel()=>Container(color:ErpStyle.sidebar,padding:const EdgeInsets.all(48),child:Center(child:SingleChildScrollView(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Widget brandPanel()=>Container(decoration:const BoxDecoration(gradient:ErpStyle.banner),padding:const EdgeInsets.all(48),child:Center(child:SingleChildScrollView(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
     const InfitWordmark(dark:true,size:30),
     const SizedBox(height:18),const Text('From projects\nto payments.',style:TextStyle(color:Colors.white,fontSize:40,fontWeight:FontWeight.w800,height:1.15)),
     const SizedBox(height:18),const Text('Manage quotations, project billing, payments and expenses in your company workspace.',style:TextStyle(color:Color(0xFFDAE7E0),fontSize:17,height:1.5)),
@@ -352,9 +518,16 @@ class _LoginPageState extends State<LoginPage> {
     for(final item in [(Icons.folder_open_outlined,'Project documents'),(Icons.receipt_long_outlined,'Invoices & payments'),(Icons.lock_outline,'Company-specific access')])Padding(padding:const EdgeInsets.only(bottom:18),child:Row(children:[Icon(item.$1,color:const Color(0xFFDAE7E0)),const SizedBox(width:14),Expanded(child:Text(item.$2,style:const TextStyle(color:Colors.white,fontSize:15)))])),
   ])))));
   @override
-  Widget build(BuildContext context)=>Scaffold(body:LayoutBuilder(builder:(context,c){
+  Widget build(BuildContext context)=>showSignup&&registrationEnabled
+    ? RegistrationSignup(signUp:register,plan:widget.initialPlan,subscribe:widget.initialSubscribe,onBack:()=>setState(()=>showSignup=false))
+    : Scaffold(body:LayoutBuilder(builder:(context,c){
     final wide=c.maxWidth>=900;
-    final formArea=Center(child:SingleChildScrollView(padding:EdgeInsets.all(wide?40:24),child:loginForm(context)));
+    final formArea=Center(child:SingleChildScrollView(padding:EdgeInsets.all(wide?40:16),child:Container(
+      padding:EdgeInsets.all(wide?30:22),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),
+        border:Border.all(color:ErpStyle.line),boxShadow:const [BoxShadow(color:Color(0x10102B36),blurRadius:24,offset:Offset(0,8))]),
+      child:loginForm(context))));
     return wide?Row(children:[Expanded(child:brandPanel()),Expanded(child:formArea)]):formArea;
   }));
 }
+
+

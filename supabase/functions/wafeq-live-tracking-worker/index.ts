@@ -1,3 +1,5 @@
+import {createConfiguredEdgeReporter} from "../_shared/edge_incident.mjs";
+const reportEdgeIncident=createConfiguredEdgeReporter();
 import {createTrackingHandler} from "./worker.mjs";
 const base=Deno.env.get("SUPABASE_URL")??"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
 const enabled=Deno.env.get("WAFEQ_LIVE_TRACKING_ENABLED")==="true"&&base.startsWith("https://")&&!!service;
@@ -7,6 +9,7 @@ async function rpc(name:string,args:Record<string,unknown>){
  return await r.json();
 }
 Deno.serve(createTrackingHandler({
+ incident:(operation:string,reason:string)=>reportEdgeIncident("wafeq-live-tracking-worker",operation,reason),
  enabled,secret:Deno.env.get("WAFEQ_LIVE_TRACKING_WORKER_SECRET")??"",key:Deno.env.get("WAFEQ_LIVE_API_KEY")??"",xmlDownloadHost:(Deno.env.get("WAFEQ_LIVE_XML_DOWNLOAD_HOST")??"").trim().toLowerCase(),
  claim:()=>rpc("erp_live_claim_next_tracking",{}),
  active:(j:any)=>rpc("erp_live_tracking_lease_active",{p_company:j.company_id,p_submission:j.submission_id,p_lease:j.lease_token}),

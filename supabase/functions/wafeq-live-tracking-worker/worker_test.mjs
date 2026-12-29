@@ -67,3 +67,29 @@ test("unapproved XML redirect or unsafe XML never becomes evidence",async()=>{
   assert.equal(r.status,200);
  }
 });
+
+test("authenticated worker failures emit only fixed incident categories",async()=>{
+ const incidents=[];
+ const x=setup({claim:async()=>{throw Error("private company secret");},incident:(...fields)=>incidents.push(fields)});
+ assert.equal((await x.h(request("bad"))).status,401);
+ assert.equal(incidents.length,0);
+ assert.deepEqual(await (await x.h(request())).json(),{status:"worker_unavailable"});
+ assert.deepEqual(incidents,[["tracking","storage_unavailable"]]);
+ const y=setup({finish:async()=>null,incident:(...fields)=>incidents.push(fields)});
+ assert.deepEqual(await (await y.h(request())).json(),{status:"completion_unconfirmed"});
+ assert.deepEqual(incidents[1],["tracking","completion_unconfirmed"]);
+ const z=setup({claim:async()=>null,incident:()=>{throw Error("must not notify");}});
+ assert.deepEqual(await (await z.h(request())).json(),{status:"idle"});
+ const w=setup({claim:async()=>{throw Error("storage");},incident:()=>{throw Error("telemetry error");}});
+ assert.deepEqual(await (await w.h(request())).json(),{status:"worker_unavailable"});
+});
+test("recovery and credit failure categories use fixed worker kinds",async()=>{
+ const incidents=[];
+ const {h}=setup({recovery:{claim:async()=>{throw Error("failure");}},
+  credit:{claim:async()=>{throw Error("failure");}},incident:(...fields)=>incidents.push(fields)});
+ for(const kind of ["recovery","credit"]){
+  const req=new Request("https://example.com",{method:"POST",headers:{"x-erp-tracking-secret":secret,"x-erp-worker-kind":kind},body:"{}"});
+  assert.equal((await h(req)).status,503);
+ }
+ assert.deepEqual(incidents,[["recovery","storage_unavailable"],["credit","storage_unavailable"]]);
+});

@@ -1,4 +1,7 @@
+import 'incident_monitor.dart';
+import 'operation_recovery.dart';
 import 'package:flutter/material.dart';
+import 'customer_journey.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'quote_math.dart';
 import 'report_export.dart';
@@ -115,9 +118,12 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     final run=++generation;
     setState((){loading=true;error=null;data=null;});
     try{
-      final r=await widget.loader(widget.companyId,start,end);
+      final company=widget.companyId,from=start,to=end;
+      final r=await recoverRead(()=>widget.loader(company,from,to),operation:ErpOperation.reportLoad,stillActive:()=>mounted&&run==generation&&widget.companyId==company);
       if(mounted&&run==generation)setState((){data=r;loading=false;});
-    }catch(_){if(mounted&&run==generation)setState((){loading=false;error='Could not load the financial report. Refresh to retry.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportLoad, failure, stack);
+      if(mounted&&run==generation)setState((){loading=false;error='Could not load the financial report. Refresh to retry.';});}
   }
   Future<void> selectRange(String preset) async{
     final now=_today();
@@ -149,7 +155,9 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
     if(data==null||exporting)return;
     setState(()=>exporting=true);
     try{await saveFinancialWorkbook(context,data!,widget.companyName);}
-    catch(_){if(mounted)setState(()=>error='Excel export failed.');}
+    catch(failure, stack){
+      reportFailure(ErpOperation.reportExport, failure, stack);
+      if(mounted)setState(()=>error='Excel export failed.');}
     finally{if(mounted)setState(()=>exporting=false);}
   }
   Widget rangeSelector()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -166,15 +174,19 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
   });
   Widget summaryCards(List<(String,String,IconData)> figures)=>LayoutBuilder(builder:(context,c){
     final columns=c.maxWidth>=750?figures.length:c.maxWidth>=440?2:1;
+    const tones=[ErpStyle.navy,ErpStyle.brand,Color(0xFF9A651B)];
+    const surfaces=[ErpStyle.cool,ErpStyle.mint,Color(0xFFFAEED9)];
     return Wrap(spacing:12,runSpacing:12,children:[
-      for(final item in figures)SizedBox(width:(c.maxWidth-(columns-1)*12)/columns,child:Container(
-        padding:const EdgeInsets.all(18),
-        decoration:BoxDecoration(color:Colors.white,border:Border.all(color:ErpStyle.line),borderRadius:BorderRadius.circular(ErpStyle.radius)),
+      for(var i=0;i<figures.length;i++)SizedBox(width:(c.maxWidth-(columns-1)*12)/columns,child:Container(
+        padding:const EdgeInsets.all(16),
+        decoration:BoxDecoration(color:surfaces[i%surfaces.length],borderRadius:BorderRadius.circular(ErpStyle.radius)),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Container(width:36,height:36,decoration:BoxDecoration(color:const Color(0xFFE5F1DF),borderRadius:BorderRadius.circular(10)),child:Icon(item.$3,color:ErpStyle.brand,size:21)),
+          Container(width:40,height:40,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(11)),
+            child:Icon(figures[i].$3,color:tones[i%tones.length],size:21)),
           const SizedBox(height:14),
-          Text(item.$1,style:Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height:8),FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(item.$2,style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800,color:ErpStyle.ink))),
+          Text(figures[i].$1,style:Theme.of(context).textTheme.bodySmall?.copyWith(color:ErpStyle.ink,fontWeight:FontWeight.w600)),
+          const SizedBox(height:7),FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+            child:Text(figures[i].$2,style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800,color:ErpStyle.ink))),
         ]),
       )),
     ]);
@@ -333,7 +345,7 @@ class _FinancialWorkspaceState extends State<FinancialWorkspace>{
   @override
   Widget build(BuildContext context){
     final r=data;
-    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(loading)return const WorkspaceLoadingPanel(title:'Loading financial overview');
     if(r==null)return EditorPanel(title:'Report unavailable',child:Column(children:[Text(error??'Could not load report.'),const SizedBox(height:12),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     final current=reportSection(r,'current'),period=reportSection(r,'period');
     final projects=reportRows(r,'projects'),customers=reportRows(r,'customers');

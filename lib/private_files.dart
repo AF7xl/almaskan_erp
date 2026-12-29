@@ -1,7 +1,9 @@
+import 'incident_monitor.dart';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
+import 'package:image/image.dart' as img;
 import 'pdf_export_dialog.dart';
 import 'record_actions.dart';
 import 'package:flutter/material.dart';
@@ -239,17 +241,42 @@ Future<Uint8List> normalizeCompanyAsset(Uint8List bytes,String extension) async{
   ui.Image? image;
   try{
     image=await _decodeStillImage(bytes,ext);
-    final encoded=await image.toByteData(format:ui.ImageByteFormat.png);
-    if(encoded==null||encoded.lengthInBytes==0){
-      throw const FormatException('We couldn’t prepare this image. Choose another image.');
+    // Some web codecs return the original encoded bytes (e.g. JPEG/WebP)
+    // even when asked for PNG. Keep the native decoder's validation, then
+    // use an explicit PNG encoder if the requested encoding is unavailable.
+    Uint8List? png;
+    try {
+      final encoded=await image.toByteData(format:ui.ImageByteFormat.png);
+      if(encoded!=null) {
+        final candidate=encoded.buffer.asUint8List(encoded.offsetInBytes,encoded.lengthInBytes);
+        if(validFileHeader(candidate,'png')) {
+          png=candidate;
+        }
+      }
+    } catch (_) {
+      // Fall back to the same bounded, format-specific conversion.
     }
-    if(encoded.lengthInBytes>companyAssetMaxBytes){
+    image.dispose();
+    image=null;
+    if(png==null) {
+      final dimensions=stillImageDimensions(bytes,ext);
+      final decoded=switch(ext) {
+        'png'=>img.decodePng(bytes),
+        'jpg'||'jpeg'=>img.decodeJpg(bytes),
+        'webp'=>img.decodeWebP(bytes),
+        _=>null,
+      };
+      if(decoded==null||decoded.numFrames!=1||
+          (decoded.width,decoded.height)!=dimensions) {
+        throw const FormatException('We couldn’t prepare this image. Choose another image.');
+      }
+      png=img.encodePng(decoded);
+    }
+    if(png.lengthInBytes>companyAssetMaxBytes){
       throw const FormatException('The image exceeds 2 MB after conversion to PNG. Resize it and try again.');
     }
-    final png=encoded.buffer.asUint8List(encoded.offsetInBytes,encoded.lengthInBytes);
-    if(!validFileHeader(png,'png')){
-      throw const FormatException('We couldn’t prepare this image. Choose another image.');
-    }
+    // Ensure the advertised storage format is a valid bounded still PNG.
+    stillImageDimensions(png,'png');
     return png;
   }on FormatException{
     rethrow;
@@ -362,7 +389,8 @@ class _PrivateFilesPanelState extends State<PrivateFilesPanel> {
       await load();
     }on FormatException catch(e){
       if(mounted)setState((){failed=true;message=e.message;});
-    }catch(_){
+    }catch(failure,stack){
+      reportFailure(ErpOperation.fileUpload,failure,stack);
       if(mounted){setState((){failed=true;message='Upload could not be confirmed. Refresh before trying again.';});await load();}
     }finally{if(mounted)setState(()=>busy=false);}
   }

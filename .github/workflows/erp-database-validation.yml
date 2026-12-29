@@ -1,48 +1,17 @@
 name: ERP local database validation
 on:
   push:
-    branches: [main]
+    branches: [main, feature/m35-launch-readiness, qa/m65-release-integration]
+  pull_request:
+    branches: [main, feature/einvoicing-mode-workspaces]
     paths:
       - 'supabase/**'
-      - 'scripts/local_erp_test.py'
-      - 'scripts/test_live_submission_sql.sql'
-      - 'scripts/audit_locked_release.sql'
-      - 'scripts/m18_security_health.sql'
-      - 'scripts/m18_mfa_recovery_candidate.sql'
-      - 'scripts/m18_health_gate.py'
-      - 'scripts/m18_quarantine_worker.py'
-      - 'scripts/test_m18_quarantine_worker.py'
-      - 'scripts/m18_project_quarantine_candidate.sql'
-      - 'scripts/m18_project_quarantine_http_test.py'
-      - 'scripts/m18_file_inspection.py'
-      - 'scripts/m17_session_register_http_test.py'
-      - 'scripts/m17_synthetic_restore_drill.sh'
-      - 'scripts/m17_worker_roles_candidate.sql'
-      - 'scripts/sme_estimation_http_test.py'
-      - 'scripts/m21_controlled_onboarding_candidate.sql'
-      - 'scripts/m21_onboarding_http_test.py'
-      - 'scripts/m21_team_lifecycle_candidate.sql'
-      - 'scripts/m22_subscription_foundation_candidate.sql'
-      - 'scripts/m22_subscription_foundation_test.sql'
-      - 'scripts/m22_entitlement_candidate.sql'
-      - 'scripts/m22_entitlement_http_test.py'
-      - 'scripts/m22_billing_hold_candidate.sql'
-      - 'scripts/m21_project_viewer_candidate.sql'
-      - 'scripts/m21_project_viewer_http_test.py'
-      - 'scripts/m22_stripe_to_erp_local.sql'
-      - 'scripts/m22_stripe_to_erp_local.py'
-      - 'scripts/m22_stripe_sandbox.py'
-      - 'scripts/m22_stripe_bridge_http_test.py'
-      - 'scripts/m23_operations_overview_candidate.sql'
-      - 'scripts/m23_operations_http_test.py'
-      - 'scripts/m26_registration_candidate.sql'
-      - 'scripts/m26_registration_http_test.py'
-      - 'scripts/m26_rehearse_customer_local.py'
-      - '.github/workflows/erp-database-validation.yml'
+      - 'scripts/**'
+      - '.github/workflows/**'
   workflow_dispatch:
 concurrency:
-  group: erp-db-${{ github.ref }}
-  cancel-in-progress: true
+  group: erp-db-disposable-${{ github.repository }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -92,7 +61,7 @@ jobs:
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m21_project_viewer_http_test.py
       - name: Stage test-only Stripe bridge in disposable database
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m22_stripe_to_erp_local.sql
-      - name: Verify signed Stripe fixture activates isolated ERP exactly once
+      - name: Verify signed Stripe and durable receipt activate isolated ERP exactly once
         run: |
           python3 -m venv "$RUNNER_TEMP/stripe-bridge"
           "$RUNNER_TEMP/stripe-bridge/bin/pip" install stripe==17.1.0
@@ -102,7 +71,7 @@ jobs:
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m23_operations_http_test.py
       - name: Stage commercial registration candidate in disposable database only
         run: docker exec -i supabase_db_almaskan_erp_local psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/m26_registration_candidate.sql
-      - name: Verify controlled registration MFA review and separate trial
+      - name: Verify registration, MFA review, trial and same-customer paid rehearsal
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m26_registration_http_test.py
       - name: Verify fresh local full ERP customer rehearsal without credential output
         run: npx --yes supabase@2.118.0 status -o json | python3 scripts/m26_rehearse_customer_local.py --verify-only

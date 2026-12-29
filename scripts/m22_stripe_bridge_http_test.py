@@ -202,3 +202,45 @@ assert sql("select erp_private.saas_entitlement(:'company'::integer,:'day'::date
 assert sql("select erp_private.saas_entitlement(:'company'::integer,:'day'::date)->>'access_ends_before';",{"company":aid,"day":end.isoformat()})==next_end.isoformat()
 conn.close()
 print("M22_STRIPE_CURRENT_FORMAT_SIGNED_RENEWAL_ATOMIC_ACTIVATION_PASS")
+
+# M28: the signed durable inbox drains through the real local SQL binding and
+# ledger. Provider retrieval is mocked; no actual Stripe network request.
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from m28_stripe_event_worker import accept,open_queue,process,lookup_local
+third_year=next_end.year+(next_end.month==12)
+third_month=next_end.month%12+1
+third_end=next_end.replace(year=third_year,month=third_month,
+ day=min(next_end.day,calendar.monthrange(third_year,third_month)[1]))
+invoice["id"]="in_third"
+line["invoice"]="in_third"
+line["period"]={"start":stamp(next_end),"end":stamp(third_end)}
+invoice_payment["invoice"]="in_third"
+invoice_payment["payment"]["payment_intent"]="pi_third"
+intent["id"]="pi_third"
+intent["latest_charge"]="ch_third"
+charge["id"]="ch_third"
+charge["payment_intent"]="pi_third"
+receipt={"id":"evt_m28third","object":"event","livemode":False,
+ "type":"invoice.paid","data":{"object":copy.deepcopy(invoice)}}
+raw=json.dumps(receipt).encode()
+ts=int(time.time())
+secret="whsec_synthetic_m28bridge"
+sig=hmac.new(secret.encode(),str(ts).encode()+b"."+raw,hashlib.sha256).hexdigest()
+with TemporaryDirectory() as directory:
+    path=Path(directory)/"receipts.db"
+    queue=open_queue(path)
+    assert accept(queue,stripe,raw,f"t={ts},v1={sig}",secret)=="queued"
+    queue.close()
+    queue=open_queue(path)
+    result=process(queue,api,lambda eid:receipt,lambda c:lookup_local(cfg,c),
+                  lambda eid,ev:post_local(cfg,eid,ev))
+    assert result["posted"]==1 and result["review"]==0,result
+    assert accept(queue,stripe,raw,f"t={ts},v1={sig}",secret)=="duplicate"
+    assert process(queue,api,lambda eid:receipt,lambda c:lookup_local(cfg,c),
+                  lambda eid,ev:post_local(cfg,eid,ev))["posted"]==0
+    queue.close()
+assert sql("select count(*) from erp_private.saas_subscription_periods where company_id=:'company'::integer;",{"company":aid})=="3"
+assert status(bt)["state"]=="unsubscribed"
+assert sql("select erp_private.saas_entitlement(:'company'::integer,:'day'::date)->>'access_ends_before';",{"company":aid,"day":next_end.isoformat()})==third_end.isoformat()
+print("M28_SIGNED_DURABLE_RECEIPT_REAL_LOCAL_LEDGER_PASS")

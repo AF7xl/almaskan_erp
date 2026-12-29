@@ -1,0 +1,7 @@
+# M55 staging UX follow-up
+
+- Free-trial marketing entry goes directly to registration. Paid plan selection has its own entry. Approved trial/complimentary users can open the workspace immediately; verification, company approval, entitlement and MFA checks are unchanged.
+- Active subscription displays confirmed server price and access end. Existing subscription changes are support-assisted; a second checkout is not opened to upgrade.
+- Company chooser uses the current signed-in identity and authorized company list. Add company explains administrator linking and refreshes authorization. Self-service creation of additional separately billed companies needs a new tenancy/billing design (existing Stripe checkout resolves the approved registration owner, not an arbitrary selected company).
+- Wafeq sandbox authorization request uses the documented Sandbox OAuth address and PKCE. On a hosted Supabase project the server derives its callback from SUPABASE_URL, with path /functions/v1/wafeq-sandbox-connect. Register that exact HTTPS URL under Sandbox Developer Settings, with the matching sandbox OAuth client. Avoid sharing OAuth URLs, client secrets, or codes. A local callback is not sufficient for staging. A new provider approval must be tested by an authorized user before claiming this defect repaired.
+- No hosted settings, billing, provider authorization, production deployment or entitlement changes are made by this UX patch.

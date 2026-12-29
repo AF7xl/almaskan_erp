@@ -8,6 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   supabase_flutter: 2.9.1
+  shared_preferences: 2.5.3
   file_picker: 10.3.10
   excel: ^4.0.6
   file_saver: ^0.3.1
@@ -15,6 +16,8 @@ dependencies:
   web: 1.1.1
   url_launcher: 6.3.2
   http: 1.6.0
+  sentry: 9.30.2
+  image: 4.3.0
 dev_dependencies:
   archive: 3.6.1
   xml: 6.5.0

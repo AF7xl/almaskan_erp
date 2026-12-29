@@ -25,6 +25,8 @@ void main() {
     )));
     await tester.pumpAndSettle();
     expect(find.text('Al Maskan company'),findsOneWidget);
+    expect(find.byType(ErpPageBanner),findsOneWidget);
+    expect(ErpStyle.sidebar,const Color(0xFF102B36));
     expect(find.text('Workforce'),findsNothing);
     expect(find.text('Attendance'),findsNothing);
     expect(find.text('Suppliers'),findsNothing);

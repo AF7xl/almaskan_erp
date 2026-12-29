@@ -1,5 +1,7 @@
+import 'incident_monitor.dart';
 import 'record_actions.dart';
 import 'package:flutter/material.dart';
+import 'customer_journey.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'private_files.dart';
 import 'service_catalog.dart';
@@ -87,7 +89,8 @@ class _CompanySettingsState extends State<CompanySettings> {
       for(final entry in fields.entries){entry.value.text=expectedBase[entry.key] as String;}
       setState((){loading=false;ready=true;failed=false;});
       await loadSequences();
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.settingsLoad, failure, stack);
       if(mounted) setState((){loading=false;failed=true;message='Could not load settings. Retry.';});
     }
   }
@@ -107,7 +110,9 @@ class _CompanySettingsState extends State<CompanySettings> {
         numbers[key]!.text=row['next_number'].toString();
       }
       setState(()=>sequenceLoading=false);
-    }catch(_){if(mounted&&run==sequenceGeneration)setState((){sequenceLoading=false;sequenceError='Could not load numbering. Retry.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.settingsLoad, failure, stack);
+      if(mounted&&run==sequenceGeneration)setState((){sequenceLoading=false;sequenceError='Could not load numbering. Retry.';});}
   }
   Future<void> saveProfile({bool defaultsOnly=false}) async {
     if(busy || !ready || !(form.currentState?.validate()??false)) return;
@@ -125,7 +130,8 @@ class _CompanySettingsState extends State<CompanySettings> {
       widget.onSaved(result);
       setState((){failed=false;message=defaultsOnly?'Document defaults saved.':'Company details saved.';if(defaultsOnly)servicesRefresh++;});
       actionFeedback(context,defaultsOnly?'Document defaults saved successfully.':'Company details saved successfully.');
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.settingsSave, failure, stack);
       if(mounted)setState((){failed=true;message='We couldn’t confirm your changes. Refresh your company details, check the information and try again.';});
     }finally{if(mounted)setState(()=>busy=false);}
   }
@@ -152,7 +158,8 @@ class _CompanySettingsState extends State<CompanySettings> {
         failed=false;message='${numberKinds[kind]} numbering saved.';
       });
       actionFeedback(context,'${numberKinds[kind]} numbering saved successfully.');
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.settingsSave, failure, stack);
       if(mounted)setState((){failed=true;message='Could not save numbering. Reload settings; a number may already have been issued.';});
     }finally{if(mounted)setState(()=>busy=false);}
   }
@@ -251,7 +258,7 @@ class _CompanySettingsState extends State<CompanySettings> {
     ]));
   }
   Widget numbering()=>EditorPanel(title:'Document numbering',description:'Separate sequences per company and year. Invoice and tax invoice share one sequence. Drafts do not reserve document numbers.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Align(alignment:Alignment.centerLeft,child:SizedBox(width:220,child:InputDecorator(decoration:const InputDecoration(labelText:'Document year'),child:DropdownButtonHideUnderline(child:DropdownButton<int>(value:year,isExpanded:true,isDense:true,
+    Align(alignment:Alignment.centerLeft,child:SizedBox(width:220,child:InputDecorator(decoration:const InputDecoration(labelText:'Document year'),child:DropdownButtonHideUnderline(child:DropdownButton<int>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:year,isExpanded:true,isDense:true,
       items:[for(var y=2000;y<=2099;y++)DropdownMenuItem(value:y,child:Text('$y'))],
       onChanged:busy||sequenceLoading?null:(v){if(v!=null){setState(()=>year=v);loadSequences();}},
     ))))),
@@ -267,7 +274,7 @@ class _CompanySettingsState extends State<CompanySettings> {
   ]));
   @override
   Widget build(BuildContext context){
-    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(loading)return const WorkspaceLoadingPanel(title:'Loading company settings');
     if(!ready)return EditorPanel(title:'Settings unavailable',child:Column(children:[Text(message??'Settings unavailable'),OutlinedButton(onPressed:load,child:const Text('Retry'))]));
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       EditorPanel(title:'Company settings',description:'Changes apply only to the active company.',child:Wrap(spacing:10,runSpacing:8,children:[
@@ -284,3 +291,4 @@ class _CompanySettingsState extends State<CompanySettings> {
     ]);
   }
 }
+

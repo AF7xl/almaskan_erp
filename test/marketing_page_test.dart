@@ -12,8 +12,16 @@ void main(){
     await tester.pumpWidget(const ErpDemoApp());
     await tester.pumpAndSettle();
     expect(find.textContaining('From projects'),findsWidgets);
+    expect(find.textContaining('Run your business.'),findsOneWidget);
+    final hero=tester.widget<Container>(find.byKey(const ValueKey('marketing-hero-v2')));
+    final gradient=(hero.decoration as BoxDecoration).gradient as LinearGradient;
+    expect(gradient.colors.first,const Color(0xFF102B36));
+    expect(find.text('COMPLETE PLAN'),findsOneWidget);
     expect(find.text('Try interactive demo'),findsNothing);
     expect(find.text('Open the demo'),findsNothing);
+    expect(find.text('View every feature in detail'),findsNothing);
+    expect(find.text('Spend less time on paperwork'),findsOneWidget);
+    expect(find.text('Stay on top of cash flow'),findsOneWidget);
     await tester.tap(find.text('Features'));
     await tester.pumpAndSettle();
     final billing=find.byKey(const ValueKey('module-2'));
@@ -28,7 +36,7 @@ void main(){
     expect(find.textContaining('not an accredited service provider'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
-  testWidgets('Narrow website only offers Standard free trial and safe login gating',(tester)async{
+  testWidgets('Narrow website starts trial directly and keeps paid selection separate',(tester)async{
     tester.view.physicalSize=const Size(390,844);
     tester.view.devicePixelRatio=1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -39,12 +47,21 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.text('STANDARD PLAN'),findsOneWidget);
     expect(find.text('Free trial'),findsOneWidget);
-    final trial=find.text('Start free trial').at(1);
+    final trial=find.text('Start free trial').at(2);
     await tester.ensureVisible(trial);
     await tester.tap(trial);
     await tester.pumpAndSettle();
+    expect(find.text('Find the right plan for your business'),findsNothing);
     expect(find.text('Start your free trial'),findsOneWidget);
     expect(find.textContaining('No personal details or payments are collected'),findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('View subscription plans'));
+    await tester.tap(find.text('View subscription plans'));
+    await tester.pumpAndSettle();
+    expect(find.text('Find the right plan for your business'),findsOneWidget);
+    expect(find.text('Standard'),findsOneWidget);
+    expect(find.text('Complete'),findsOneWidget);
     expect(find.byType(TextField),findsNothing);
     expect(tester.takeException(),isNull);
   });
@@ -60,3 +77,4 @@ void main(){
     expect(tester.takeException(),isNull);
   });
 }
+

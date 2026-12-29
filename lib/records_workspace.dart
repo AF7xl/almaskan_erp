@@ -1,5 +1,7 @@
+import 'incident_monitor.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'customer_journey.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'private_files.dart';
 import 'quotations_workspace.dart';
@@ -100,7 +102,8 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
       for(final rows in lists){rows.sort((a,b)=>(a['name'] as String).toLowerCase().compareTo((b['name'] as String).toLowerCase()));}
       setState((){customers=lists[0];projects=lists[1];contacts=lists[2];loading=false;});
       await loadBalances(run);
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.recordLoad, failure, stack);
       if(mounted&&run==generation)setState((){loading=false;error='We couldn’t load your records. Please try again.';});
     }
   }
@@ -114,7 +117,9 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
         customerFinance={for(final c in reportRows(r,'customers'))c['id'].toString():c};
         financialLoading=false;
       });
-    }catch(_){if(mounted&&run==generation)setState((){financialLoading=false;financialFailed=true;});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.reportLoad, failure, stack);
+      if(mounted&&run==generation)setState((){financialLoading=false;financialFailed=true;});}
   }
   String customerName(Object? id){
     for(final c in customers){if(c['id']==id)return c['name'] as String;}
@@ -366,7 +371,7 @@ class _RecordsWorkspaceState extends State<RecordsWorkspace> {
   }
   @override
   Widget build(BuildContext context){
-    if(loading)return const Center(child:Padding(padding:EdgeInsets.all(24),child:CircularProgressIndicator()));
+    if(loading)return const WorkspaceLoadingPanel(title:'Loading company records');
     if(error!=null)return Column(children:[Text(error!),OutlinedButton(onPressed:load,child:const Text('Retry'))]);
     final project=widget.projectsMode;
     final row=selected;
@@ -481,7 +486,9 @@ class _RecordEditorState extends State<RecordEditor> {
       type=row['customer_type'] as String;
       business.populate(party);
       setState((){profileLoading=false;profileReady=true;});
-    }catch(_){if(mounted)setState((){profileLoading=false;error='Unable to load customer business details. Retry.';});}
+    }catch(failure, stack){
+      reportFailure(ErpOperation.recordLoad, failure, stack);
+      if(mounted)setState((){profileLoading=false;error='Unable to load customer business details. Retry.';});}
   }
   @override
   void dispose(){for(final c in controllers.values){c.dispose();}business.dispose();super.dispose();}
@@ -505,7 +512,8 @@ class _RecordEditorState extends State<RecordEditor> {
         }
       }
       if(mounted)Navigator.pop(context,true);
-    }catch(_){
+    }catch(failure, stack){
+      reportFailure(ErpOperation.recordSave, failure, stack);
       if(mounted)setState(()=>error='We couldn’t confirm your changes. Try saving again, or close and refresh to check the record.');
     }finally{if(mounted)setState(()=>busy=false);}
   }
@@ -518,12 +526,12 @@ class _RecordEditorState extends State<RecordEditor> {
       if(profileLoading)const LinearProgressIndicator()
       else if(!profileReady)OutlinedButton(onPressed:loadBusiness,child:const Text('Retry profile')),
       if(isCustomer)const Text('1. Business identity & primary contact',style:TextStyle(fontWeight:FontWeight.w700)),
-      if(isProject&&widget.row==null) DropdownButtonFormField<String>(
+      if(isProject&&widget.row==null) DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,
         value:customer, isExpanded:true, decoration:const InputDecoration(labelText:'Customer'),
         items:widget.customers.map((c)=>DropdownMenuItem<String>(value:c['id'] as String,child:Text(c['name'] as String,overflow:TextOverflow.ellipsis))).toList(),
         onChanged:busy?null:(v)=>setState(()=>customer=v),validator:(v)=>v==null?'Select customer':null,
       ),
-      if(!isProject&&!isContact)DropdownButtonFormField<String>(
+      if(!isProject&&!isContact)DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,
         value:type,isExpanded:true,decoration:const InputDecoration(labelText:'Customer type'),
         items:const [DropdownMenuItem(value:'company',child:Text('Company')),DropdownMenuItem(value:'individual',child:Text('Individual'))],
         onChanged:busy?null:(v)=>setState(()=>type=v!),
@@ -548,7 +556,7 @@ class _RecordEditorState extends State<RecordEditor> {
       ],
       if(isProject)...[
         const SizedBox(height:12),
-        DropdownButtonFormField<String>(value:status,isExpanded:true,decoration:const InputDecoration(labelText:'Status'),
+        DropdownButtonFormField<String>(borderRadius:const BorderRadius.all(Radius.circular(12)),dropdownColor:Colors.white,menuMaxHeight:360,value:status,isExpanded:true,decoration:const InputDecoration(labelText:'Status'),
           items:projectStatuses.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:busy?null:(v)=>setState(()=>status=v!)),
         if(widget.row==null)const Padding(padding:EdgeInsets.only(top:8),child:Text('Project number is assigned automatically when saved.')),
       ],
@@ -560,3 +568,4 @@ class _RecordEditorState extends State<RecordEditor> {
     ],
   ));
 }
+

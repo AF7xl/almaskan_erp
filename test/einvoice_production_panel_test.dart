@@ -8,7 +8,7 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:EInvoiceProductionPanel(companyId:1,draftId:id,invoiceNumber:'CI-001',totalFils:10500,call:(company,action,fields) async=>{'status':'blocked','reason':'production_release_locked','send_enabled':false}))));
     await tester.tap(find.text('Check submission readiness'));await tester.pumpAndSettle();
     expect(find.text('Confirm & Submit E-Invoice'),findsNothing);
-    expect(find.textContaining('Production sending is not enabled'),findsOneWidget);
+    expect(find.textContaining('Live sending is locked'),findsOneWidget);
   });
   testWidgets('explicit confirmation binds validated fingerprint; uncertainty never auto retries',(tester) async{
     final calls=<String>[];
