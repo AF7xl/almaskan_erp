@@ -146,3 +146,36 @@ python scripts/m63_owner_live_rehearsal.py --wrangler /absolute/path/to/wrangler
 Use the absolute path returned by the local shell; on Windows prefer WSL with Wrangler installed locally. The script prompts without echo for the Pages token, service token ID and service token secret. Confirm only after verifying the isolated policy and exclusive ownership of all deployments. The script pins the account, project, Access team and known original deployment, checks anonymous denial and authenticated baseline bytes, seeds manifest-bearing synthetic fixtures, tests genuine API upload and rollback of an unhealthy and healthy candidate, and restores the original exact deployment. Unknown active identity prevents any guessed rollback. The test deliberately does not call the production acceptance transaction with fabricated CI evidence. The fixture is not an ERP release. Revoke credentials after the command completes or fails, and remove the dedicated temporary policy from the maintenance application. Return only the sanitized result JSON. No production activation, merge or unattended writer is authorized.
 
 Local fake-provider acceptance passed 13 tests (including original restoration, premature public exposure rejection and unknown-deployment fail-closed). The authenticated index check now uses the canonical root route because Pages redirects HTML paths. The external live run is still required before closing provider verification.
+
+## Windows owner transport follow-up (2026-12-29)
+
+Owner's direct PowerShell/.NET request returned HTTP 200 on the canonical root,
+canonical health endpoint, and original immutable deployment root after renewal
+of the temporary service token. The preceding Python authenticated preflight
+still failed; the exact cause (input or HTTP client) has not been established.
+The new opt-in `scripts/m63_windows_live.ps1` launcher uses the same Windows
+Read-Host and HttpClient mechanism. It preserves the original account/project,
+owner lock, anonymous denial, authenticated SHA-256, identity and rollback
+checks by calling the existing rehearsal. Only hosted GETs use .NET; the Pages
+API and pinned Wrangler transport are unchanged. The local launcher explicitly
+requires the owner's verification phrase; credentials travel in memory over
+anonymous child-process stdin pipes (not argv, files, GitHub or environment).
+Anonymous child requests receive no credentials. The worker uses the Windows
+system HTTP configuration, normal certificate validation, no redirects or
+cookies, bounded response hashing, and an exact dedicated origin/path list.
+The original interactive Python runner remains unchanged.
+
+Run from the clean owner maintenance checkout, not the ERP working tree:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\m63_windows_live.ps1
+```
+
+RemoteSigned is process-only here, not a persistent Windows security change;
+organization policies remain in force. If blocked, do not bypass the policy.
+The launcher uses the existing pinned Wrangler install and generates a unique
+report filename. On failure, inspect the report; do not retry an uncertain
+mutation. Revoke both temporary credentials and detach only the dedicated
+Service Auth policy after testing. The Python transport contract is covered by
+mocked tests; this new Windows launcher has not yet run in the owner's Windows
+environment. HTTP 200 from the independent check is not live release evidence.
