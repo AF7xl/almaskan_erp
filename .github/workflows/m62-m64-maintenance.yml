@@ -1,7 +1,7 @@
 name: M62 M64 novel repair and isolated release
 on:
   push:
-    branches: [qa/m62-m64-autonomous-maintenance]
+    branches: [qa/m62-m64-autonomous-maintenance, qa/m65-release-integration]
   workflow_dispatch:
   pull_request_target:
     branches: [main]
@@ -55,7 +55,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   acceptance:
-    if: github.repository == 'AF7xl/almaskan_erp' && github.ref == 'refs/heads/qa/m62-m64-autonomous-maintenance' && github.event_name != 'pull_request_target'
+    if: github.repository == 'AF7xl/almaskan_erp' && (github.ref == 'refs/heads/qa/m62-m64-autonomous-maintenance' || github.ref == 'refs/heads/qa/m65-release-integration') && github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

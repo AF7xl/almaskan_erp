@@ -1,7 +1,7 @@
 name: ERP local database validation
 on:
   push:
-    branches: [main, feature/m35-launch-readiness]
+    branches: [main, feature/m35-launch-readiness, qa/m65-release-integration]
   pull_request:
     branches: [main, feature/einvoicing-mode-workspaces]
     paths:

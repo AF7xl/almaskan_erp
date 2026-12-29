@@ -1,7 +1,7 @@
 name: M52 integrated registration and ledger acceptance
 on:
   push:
-    branches: [qa/m52-integrated-journey, qa/m56-connection-billing]
+    branches: [qa/m52-integrated-journey, qa/m56-connection-billing, qa/m65-release-integration]
   workflow_dispatch:
 permissions:
   contents: read

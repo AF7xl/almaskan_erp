@@ -1,7 +1,7 @@
 name: ERP validation
 on:
   push:
-    branches: [main, feature/m35-launch-readiness]
+    branches: [main, feature/m35-launch-readiness, qa/m65-release-integration]
   pull_request:
     branches: [main, feature/einvoicing-mode-workspaces]
   workflow_dispatch:
@@ -24,6 +24,14 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/m24_repair_review.py --base "$BASE_SHA" --head "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Integrated maintenance contract tests
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_m58_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m59_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m61_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m62_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m63_*.py'
+          python3 -B -m unittest discover -s scripts -p 'test_m64_*.py'
       - name: M35 offline ASP pricing contract tests
         run: python3 -B -m unittest discover -s scripts -p 'test_m35_*.py'
       - name: M25 hosting package contract tests
@@ -67,6 +75,8 @@ jobs:
         run: flutter analyze
       - name: Test
         run: flutter test
+      - name: Browser BOQ entry and validation regression (Chrome)
+        run: flutter test --platform chrome test/estimate_math_test.dart
       - name: Browser image upload regression (Chrome)
         run: flutter test --platform chrome test/private_files_test.dart
       - name: PDF design rendering and content acceptance
