@@ -179,3 +179,26 @@ mutation. Revoke both temporary credentials and detach only the dedicated
 Service Auth policy after testing. The Python transport contract is covered by
 mocked tests; this new Windows launcher has not yet run in the owner's Windows
 environment. HTTP 200 from the independent check is not live release evidence.
+
+## Hosted readiness follow-up (2026-12-29)
+
+The Windows run confirmed original preflight and uploaded a synthetic seed but
+stopped before recording seed health. The owner's subsequent read-only check
+confirmed anonymous denial on all five paths of immutable seed
+`621f134e-edbc-448f-bd0c-f7634e92979f`, matching authenticated manifest and
+file hashes, the healthy marker, and matching authenticated roots of restored
+original `4a050c85-f061-4eb4-8697-380a17b28408` and canonical origin.
+This proves the seed and restored original were healthy at inspection, not
+the reason for the earlier exception. A hosted readiness delay is plausible.
+
+Owner-only hosted readiness checks now allow up to three read-only retries
+(3, 5 and 10 second waits) for authenticated transient HTTP 404/502/503/504
+or mismatched bytes while the known deployment is still active. Every attempt
+checks anonymous denial across all expected origins; authorization failure,
+unknown identity or public access is not retried. No upload or rollback is
+retried. The original preflight remains strict. Restoration must match the
+original hashes. The semantic check requires the actual expected marker bytes
+and status 200, so an HTTP failure cannot count as a deliberately unhealthy
+candidate. Result JSON records the rehearsal stage and restoration evidence.
+The full live candidate/rollback cycle remains unverified until a fresh
+owner-authorized isolated rehearsal passes. No production activation.
