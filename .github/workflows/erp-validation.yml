@@ -83,7 +83,7 @@ jobs:
           p=Path("pubspec.yaml")
           s=p.read_text()
           assert s.count("dev_dependencies:")==1 and "integration_test:" not in s
-          p.write_text(s.replace("dev_dependencies:", "dev_dependencies:\\n  integration_test:\\n    sdk: flutter"))
+          p.write_text(s.replace("dev_dependencies:", chr(10).join(("dev_dependencies:", "  integration_test:", "    sdk: flutter"))))
           PY
           flutter pub get
           flutter analyze
