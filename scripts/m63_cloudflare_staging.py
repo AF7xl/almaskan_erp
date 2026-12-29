@@ -155,7 +155,7 @@ class CloudflareStaging:
                 if not denied(status,location,self.team): return False
             for path in PATHS:
                 expected=release.digest if path=="erp-release.json" else manifest["files"][path]
-                status,_,actual=self.t.fetch(origin,"/"+path,True)
+                status,_,actual=self.t.fetch(origin,"/" if path=="index.html" else "/"+path,True)
                 if status!=200 or actual!=expected: return False
         # Detect concurrent or delayed deployment before returning.
         return self.current()==release and self.deployment()[0]["id"]==d["id"]
@@ -176,3 +176,4 @@ class CloudflareStaging:
         result=self.t.api("POST",f"/deployments/{self.baseline_id}/rollback")
         require(isinstance(result,dict) and result.get("id")==self.baseline_id,"Rollback response not confirmed")
         require(self.current()==self.base,"Rollback not independently verified")
+
