@@ -53,7 +53,8 @@ class FakeProvider:
             return (200,None,None) if self.public else (302,"https://"+TEAM+"/cdn-cgi/access/login/abc",None)
         if self.bad_candidate and self.active==self.candidate and path=="/main.dart.js":
             return 200,None,"0"*64
-        return 200,None,hashlib.sha256((self.bundles[self.active]/path.lstrip("/")).read_bytes()).hexdigest()
+        if path=="/index.html": return 302,"/",None
+        return 200,None,hashlib.sha256((self.bundles[self.active]/("index.html" if path=="/" else path.lstrip("/"))).read_bytes()).hexdigest()
 
 class Tests(unittest.TestCase):
     def setUp(self):
@@ -132,3 +133,4 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(self.provider.actions),2)
 
 if __name__=="__main__": unittest.main()
+
