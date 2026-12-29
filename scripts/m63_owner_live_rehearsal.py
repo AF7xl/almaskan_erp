@@ -63,9 +63,10 @@ def original_state(t):
             and d.get("latest_stage", {}).get("name")=="deploy"
             and d.get("latest_stage", {}).get("status")=="success",
             "Unknown active deployment")
-    aliases=d.get("aliases")
+    require("aliases" in d, "Active alias inventory missing")
+    aliases=[] if d["aliases"] is None else d["aliases"]
     require(ALIAS.fullmatch(d.get("url", "")) and isinstance(aliases, list)
-            and all(x==ORIGIN or ALIAS.fullmatch(x) for x in aliases),
+            and all(isinstance(x,str) and (x==ORIGIN or ALIAS.fullmatch(x)) for x in aliases),
             "Unknown active URL")
     return d, sorted(set([ORIGIN,d["url"],*aliases]))
 
