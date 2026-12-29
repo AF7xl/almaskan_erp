@@ -8,10 +8,11 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import warnings
 
 from m25_prepare_web_release import prepare
-from m63_cloudflare_staging import CloudflareStaging, Transport, PROJECT, BRANCH, ORIGIN, ALIAS, UUID
+from m63_cloudflare_staging import CloudflareStaging, Transport, PROJECT, BRANCH, ORIGIN, ALIAS, UUID, HostedPropagationPending, hosted_failure
 from m63_release_transaction import Release, require
 from m30_private_staging_check import denied
 
@@ -70,7 +71,19 @@ def original_state(t):
             "Unknown active URL")
     return d, sorted(set([ORIGIN,d["url"],*aliases]))
 
-def original_probe(t, expected=None):
+def wait_hosted(check):
+    # Retry read-only readiness only; never retry uploads, rollbacks, unknown
+    # identities, anonymous access failures or authorization failures.
+    delays=(3, 5, 10)
+    for attempt in range(len(delays)+1):
+        try:
+            return check()
+        except HostedPropagationPending:
+            if attempt==len(delays): raise
+            print("Hosted readiness pending; rechecking in", delays[attempt], "seconds", flush=True)
+            time.sleep(delays[attempt])
+
+def original_probe(t, expected=None, *, settle=False):
     d, origins=original_state(t)
     require(d["id"]==ORIGINAL, "Original fixture not active; do not write")
     hashes={}
@@ -78,21 +91,36 @@ def original_probe(t, expected=None):
         for path in ("/", "/index.html", "/erp-release.json", "/main.dart.js", "/flutter_bootstrap.js"):
             status, loc, _=t.fetch(origin,path,False)
             require(denied(status,loc,TEAM), "Anonymous access not denied")
+    for origin in origins:
         status, _, digest=t.fetch(origin,"/",True)
-        require(status==200 and digest, "Original authenticated fixture inaccessible")
+        if status!=200 or not digest:
+            require(original_state(t)[0]["id"]==ORIGINAL,"Original changed during probe")
+            hosted_failure(origin,"/",status,digest,expected.get(origin) if expected else None,settle)
+            raise ValueError("Original authenticated fixture inaccessible")
         hashes[origin]=digest
-    require(len(set(hashes.values()))==1 and (expected is None or hashes==expected),
-            "Original fixture bytes differ")
     require(original_state(t)[0]["id"]==ORIGINAL,"Original changed during probe")
+    if len(set(hashes.values()))!=1 or (expected is not None and hashes!=expected):
+        if settle and expected is not None and hashes.keys()==expected.keys():
+            raise HostedPropagationPending("Restored fixture bytes not ready")
+        raise ValueError("Original fixture bytes differ")
     return hashes
 
 def semantic_health(t, adapter, release):
-    require(adapter.probe(release), "Hosted byte-integrity/access probes failed")
+    require(wait_hosted(lambda: adapter.probe(release,settle=True)), "Hosted byte-integrity/access probes failed")
     _, _, origins=adapter.deployment()
-    target=sha(b"window.maintenanceLabHealthy=true;\n")
-    return all(t.fetch(origin,"/main.dart.js",True)==(200,None,target) for origin in origins)
+    healthy=sha(b"window.maintenanceLabHealthy=true;\n")
+    unhealthy=sha(b"window.maintenanceLabHealthy=false;\n")
+    expected=sha((Path(adapter.bundles[release])/"main.dart.js").read_bytes())
+    require(expected in (healthy,unhealthy),"Unexpected local semantic marker")
+    for origin in origins:
+        # Do not confuse an HTTP failure with the deliberately unhealthy marker.
+        require(t.fetch(origin,"/main.dart.js",True)==(200,None,expected),
+                "Semantic marker inaccessible or differs from verified fixture")
+    require(adapter.current()==release,"Deployment changed during semantic probe")
+    return expected==healthy
 
 def rehearse(t, root, report):
+    report["stage"]="original_preflight"
     original_hashes=original_probe(t)
     report["original_preflight"]=True
     base, base_folder=fixture(root,"healthy-seed",True)
@@ -103,6 +131,7 @@ def rehearse(t, root, report):
     live_owned=None
     try:
         require(original_state(t)[0]["id"]==ORIGINAL,"Original changed before seed")
+        report["stage"]="seed_upload"
         t.upload(base_folder,base)
         d,_=original_state(t)
         meta=d.get("deployment_trigger",{}).get("metadata",{})
@@ -116,16 +145,20 @@ def rehearse(t, root, report):
         for candidate, folder, expected_healthy, name in (
               (bad,bad_folder,False,"failed_health"),(good,good_folder,True,"healthy_promotion")):
             adapter=CloudflareStaging(t,base,candidate,{base:base_folder,candidate:folder},base_id,TEAM,held_lock)
+            report["stage"]="seed_verify"
             require(semantic_health(t,adapter,base),"Seed health failed")
             report["seed_verified"]=True
+            report["stage"]=name+"_upload"
             adapter.publish(candidate)
             require(adapter.candidate_id is not None,"Candidate deployment unknown")
             live_owned=adapter.candidate_id
             known.add(live_owned)
             report[name+"_deployment"]=live_owned
+            report["stage"]=name+"_verify"
             actual=semantic_health(t,adapter,candidate)
             require(actual is expected_healthy,"Unexpected semantic health result")
             report[name]=True
+            report["stage"]=name+"_rollback"
             adapter.rollback(base)
             live_owned=base_id
             require(semantic_health(t,adapter,base),"Seed rollback verification failed")
@@ -138,8 +171,10 @@ def rehearse(t, root, report):
             require(d["id"]==live_owned and d["id"] in known,"Unknown active ID; manual recovery required")
             result=t.api("POST",f"/deployments/{ORIGINAL}/rollback")
             require(isinstance(result,dict) and result.get("id")==ORIGINAL,"Original rollback unconfirmed")
-        original_probe(t,original_hashes)
+        report["original_restore_started"]=True
+        wait_hosted(lambda: original_probe(t,original_hashes,settle=True))
         report["original_restored"]=True
+    report["stage"]="complete"
     return report
 
 def main():
