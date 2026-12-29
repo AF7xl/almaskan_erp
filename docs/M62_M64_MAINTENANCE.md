@@ -130,3 +130,19 @@ than leave an unrestricted long-lived token on the QA branch.
 
 Live Sentry generation and live automated Pages adapter execution remain
 unverified; no merge or production activation is authorized by these tests.
+
+## 2026-12-29: owner-run isolated live provider rehearsal
+
+Live Sentry intake, AI-generated draft PR and independent exact-commit regression passed (see PR #24 conversation). Unattended production repair remains disabled.
+
+Cloudflare maintenance application inventory confirms its exact canonical and wildcard aliases and shared human-login policy. **Do not edit that shared policy.** Create a separate temporary Access service token and a dedicated Service Auth policy attached only to the maintenance application. Use the shortest available lifetime, and revoke the token after testing. The account-level Pages Write/Edit token must be temporary, limited to the existing account, and revoked afterwards. Do not store either token in GitHub, chat, commands, files or Sentry. No paid plan is required by this script. The existing GitHub test environment lacks a required reviewer gate, so an owner-local interactive run is the credential boundary.
+
+On the owner's trusted local machine, in a clean checkout of this exact reviewed QA branch, with a reviewed official Wrangler executable installed, run:
+
+```
+python scripts/m63_owner_live_rehearsal.py --wrangler /absolute/path/to/wrangler
+````
+
+Use the absolute path returned by the local shell; on Windows prefer WSL with Wrangler installed locally. The script prompts without echo for the Pages token, service token ID and service token secret. Confirm only after verifying the isolated policy and exclusive ownership of all deployments. The script pins the account, project, Access team and known original deployment, checks anonymous denial and authenticated baseline bytes, seeds manifest-bearing synthetic fixtures, tests genuine API upload and rollback of an unhealthy and healthy candidate, and restores the original exact deployment. Unknown active identity prevents any guessed rollback. The test deliberately does not call the production acceptance transaction with fabricated CI evidence. The fixture is not an ERP release. Revoke credentials after the command completes or fails, and remove the dedicated temporary policy from the maintenance application. Return only the sanitized result JSON. No production activation, merge or unattended writer is authorized.
+
+Local fake-provider acceptance passed 13 tests (including original restoration, premature public exposure rejection and unknown-deployment fail-closed). The authenticated index check now uses the canonical root route because Pages redirects HTML paths. The external live run is still required before closing provider verification.
