@@ -26,6 +26,7 @@ class FakeProvider:
         self.project_branch=BRANCH
         self.project_name=PROJECT
         self.deployment_branch=BRANCH
+        self.aliases=[ORIGIN]
 
     def api(self,method,suffix=""):
         if method=="POST":
@@ -40,7 +41,7 @@ class FakeProvider:
             "canonical_deployment":{"id":ID_A if self.active==self.base else ID_B,
                 "environment":"production","project_name":PROJECT,"uses_functions":False,
                 "latest_stage":{"name":"deploy","status":"success"},
-                "aliases":[ORIGIN],"url":"https://"+("aaa" if self.active==self.base else "bbb")+"."+PROJECT+".pages.dev",
+                "aliases":self.aliases,"url":"https://"+("aaa" if self.active==self.base else "bbb")+"."+PROJECT+".pages.dev",
                 "deployment_trigger":{"metadata":{"branch":self.deployment_branch,"commit_dirty":False,
                    "commit_hash":"f"*40 if self.foreign else revision}}}}
 
@@ -78,6 +79,17 @@ class Tests(unittest.TestCase):
     def test_upload_and_authenticated_probe(self):
         self.assertEqual(self.run_release(),"promoted")
         self.assertEqual(self.provider.actions,[("upload",self.b)])
+
+    def test_nullable_alias_inventory_passes(self):
+        self.provider.aliases=None
+        self.assertEqual(self.run_release(),"promoted")
+
+    def test_invalid_alias_inventory_blocks(self):
+        for aliases in (["https://foreign.pages.dev"], [None], "not-a-list"):
+            with self.subTest(aliases=aliases):
+                self.provider.aliases=aliases
+                with self.assertRaises(ValueError): self.run_release()
+                self.assertEqual(self.provider.actions,[])
 
     def test_bad_candidate_rollback_api(self):
         self.provider.bad_candidate=True
