@@ -91,6 +91,8 @@ jobs:
           git diff --exit-code -- pubspec.yaml pubspec.lock
       - name: Test
         run: flutter test
+      - name: Approved staging subscription cancellation and resume (synthetic)
+        run: flutter test --dart-define=ERP_STAGING_SIGNUP_APPROVED=true --dart-define=ERP_ENV=staging test/m56_subscription_management_test.dart
       - name: Browser BOQ entry and validation regression (Chrome)
         run: flutter test --platform chrome test/estimate_math_test.dart
       - name: Browser image upload regression (Chrome)
