@@ -202,3 +202,43 @@ and status 200, so an HTTP failure cannot count as a deliberately unhealthy
 candidate. Result JSON records the rehearsal stage and restoration evidence.
 The full live candidate/rollback cycle remains unverified until a fresh
 owner-authorized isolated rehearsal passes. No production activation.
+
+## Live provider verification result — PASS (2026-12-29)
+
+Owner-reported result file: `m63-live-windows-608afa5705a541f487b91a39ef6d04b2.json`.
+Rehearsal code commit: `7e4801c87cbb6aa5bfef2dfd5a872c2a4f66dd13`.
+The owner supplied the complete sanitized report; this entry records that
+evidence, not an independently executed cloud test. Scope:
+`synthetic_live_provider_only`, transport `windows_dotnet`, project
+`infitbooks-maintenance-staging`, `pass: true`, `stage: complete`,
+`production_activation: false`.
+
+| Check | Result |
+| --- | --- |
+| Original preflight | PASS |
+| Manifest-bearing seed | PASS: a9c311e6-9e47-4195-ad35-9bc0871ecd56 |
+| Deliberately unhealthy candidate | PASS: 536bf743-8c00-4ed8-af54-2116b32f1976 |
+| Unhealthy candidate rollback to seed | PASS |
+| Healthy candidate promotion | PASS: 33ab89a9-0e1e-4447-b640-c4edcccb2f63 |
+| Healthy candidate rollback to seed | PASS |
+| Original restoration and exact root hashes | PASS: 4a050c85-f061-4eb4-8697-380a17b28408 |
+
+Two authenticated canonical-host 200/hash mismatches were observed during
+this run. The bounded readiness retries resolved them and all final checks
+passed. This confirms transient hosted byte readiness in this rehearsal;
+it does not retrospectively prove the precise cause of every previous failure.
+The 29 updated M63 local tests passed before the owner run.
+
+Development acceptance: M62 synthetic live AI proposal and independent
+regression retesting previously passed; M63 synthetic hosted deployment
+and automatic exact-target rollback now passed; M64 trusted acceptance
+and local end-to-end rehearsal previously passed, and the isolated live
+provider rehearsal is now complete. The remaining production activation
+gates are separate: review and merge the dependent QA changes, confirm
+current trusted CI/release evidence, provide a protected staging-only
+single-writer credential boundary, and obtain founder release approval.
+No automatic repair of arbitrary defects, unattended production deployment
+or customer-data release is claimed. Temporary Pages and Access credentials
+must be revoked and only the dedicated temporary Service Auth policy detached.
+Credential cleanup is awaiting owner confirmation; no repeat live run is needed
+for this evidence.
