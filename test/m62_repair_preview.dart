@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../lib/erp_theme.dart';
+import 'package:almaskan_erp/erp_theme.dart';
 
 void main() => runApp(MaterialApp(
   theme: buildErpTheme(),

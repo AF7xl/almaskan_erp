@@ -71,8 +71,24 @@ jobs:
           flutter --version
           flutter pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock
-      - name: Analyze
-        run: flutter analyze
+      - name: Analyze complete source and browser integration tests
+        run: |
+          set -euo pipefail
+          # Browser test workflows already add this Flutter SDK-only test
+          # dependency in disposable checkouts. Do not alter release locking.
+          git worktree add --detach "$RUNNER_TEMP/infitbooks-full-analysis" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/infitbooks-full-analysis"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("pubspec.yaml")
+          s=p.read_text()
+          assert s.count("dev_dependencies:")==1 and "integration_test:" not in s
+          p.write_text(s.replace("dev_dependencies:", "dev_dependencies:\\n  integration_test:\\n    sdk: flutter"))
+          PY
+          flutter pub get
+          flutter analyze
+          cd "$GITHUB_WORKSPACE"
+          git diff --exit-code -- pubspec.yaml pubspec.lock
       - name: Test
         run: flutter test
       - name: Browser BOQ entry and validation regression (Chrome)
