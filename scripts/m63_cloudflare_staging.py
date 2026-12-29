@@ -135,8 +135,11 @@ class CloudflareStaging:
                 "Active deployment is not successful")
         url=d.get("url","")
         require(ALIAS.fullmatch(url),"Deployment alias not allowed")
-        aliases=d.get("aliases")
-        require(isinstance(aliases,list) and all(x==ORIGIN or ALIAS.fullmatch(x) for x in aliases),"Unexpected deployment alias")
+        require("aliases" in d, "Deployment alias inventory missing")
+        # Cloudflare's API explicitly permits null when no aliases are listed.
+        # The canonical and immutable deployment origins are still mandatory.
+        aliases=[] if d["aliases"] is None else d["aliases"]
+        require(isinstance(aliases,list) and all(isinstance(x,str) and (x==ORIGIN or ALIAS.fullmatch(x)) for x in aliases),"Unexpected deployment alias")
         return d,meta.get("commit_hash"),sorted(set([ORIGIN,url,*aliases]))
 
     def current(self):
