@@ -1,7 +1,7 @@
 name: ERP validation
 on:
   push:
-    branches: [main, feature/m35-launch-readiness, qa/m65-release-integration]
+    branches: [main, feature/m35-launch-readiness, qa/m65-release-integration, qa/m66-700-commercial-lines]
   pull_request:
     branches: [main, feature/einvoicing-mode-workspaces]
   workflow_dispatch:
