@@ -10,3 +10,8 @@ Future<String?> savePdfDestination(String filename,Uint8List bytes,{String exten
   final result=await _save(filename.toJS,bytes.toJS,extension.toJS,mimeType.toJS).toDart;
   return result?.toDart;
 }
+
+@JS('erpDownloadFile')
+external JSString _download(JSString name,JSUint8Array bytes,JSString mimeType);
+bool get canDownloadFile=>true;
+Future<String?> downloadFile(String filename,Uint8List bytes,{required String mimeType}) async=>_download(filename.toJS,bytes.toJS,mimeType.toJS).toDart;
