@@ -144,8 +144,10 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       if(mounted)setState((){failed=true;message='Could not open invoice conversion.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  bool canRecordLpo(QuoteRow row)=>!removed.contains(row['id']) &&
+    ((row['status']=='issued'&&latest(row)) || effective(row));
   Future<void> editLpo(QuoteRow row) async{
-    if(busy)return;
+    if(busy||!canRecordLpo(row))return;
     final id=row['id'] as String;
     final number=await showDialog<String>(context:context,builder:(_)=>VariationLpoEditor(initialValue:lpos[id]??''));
     if(number==null||!mounted)return;
@@ -203,7 +205,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       childrenPadding:const EdgeInsets.all(20),
       children:[
         if(widget.kind=='variation'&&(row['status']=='issued'||row['status']=='approved'))
-          ListTile(contentPadding:EdgeInsets.zero,title:Text((lpos[row['id']]??'').trim().isEmpty?'LPO not received':'LPO: ${lpos[row['id']]}'),trailing:OutlinedButton(onPressed:busy?null:()=>editLpo(row),child:const Text('Record LPO'))),
+          ListTile(contentPadding:EdgeInsets.zero,title:Text((lpos[row['id']]??'').trim().isEmpty?'LPO not received':'LPO: ${lpos[row['id']]}'),trailing:OutlinedButton(onPressed:busy||!canRecordLpo(row)?null:()=>editLpo(row),child:const Text('Record LPO'))),
         Align(alignment:Alignment.centerRight,child:Text('Discount AED ${quoteMoney((row['discount_fils'] as num).toInt())} · VAT AED ${quoteMoney((row['vat_fils'] as num).toInt())}')),
         const SizedBox(height:8),
         if(removed.contains(row['id']))const Text('Removed from active register · accounting history retained'),
@@ -352,7 +354,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   @override
   void dispose(){for(final c in fields.values){c.dispose();}for(final l in lines){l.dispose();}discount.dispose();super.dispose();}
   bool validate(){
-    if(totals==null||totals!.net<=0||fields['subject']!.text.trim().isEmpty||fields['subject']!.text.trim().length>250||lines.any((l)=>l.desc.text.trim().isEmpty||l.desc.text.trim().length>1500)){
+    if(lines.isEmpty||lines.length>commercialLineLimit||totals==null||totals!.net<=0||fields['subject']!.text.trim().isEmpty||fields['subject']!.text.trim().length>250||lines.any((l)=>l.desc.text.trim().isEmpty||l.desc.text.trim().length>1500)){
       setState(()=>error='Enter a subject, valid quantities, rates, descriptions and discount.');return false;
     }
     return true;
@@ -410,6 +412,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
     });
   }
   void insertLine(int i,{DocumentSectionHeading? after})=>setState((){
+    if(lines.length>=commercialLineLimit)return;
     sectionHeaders.insertItem(i,after:after);lines.insert(i,_Line());
   });
   Future<void> addHeading(int i,{DocumentSectionHeading? after}) async{
@@ -421,16 +424,16 @@ class _QuoteEditorState extends State<QuoteEditor>{
     if(value!=null&&mounted)setState(()=>h.text=value);
   }
   Widget insertControls(int i)=>InsertDocumentRowActions(
-    onRow:busy||lines.length>=200?null:()=>insertLine(i),
+    onRow:busy||lines.length>=commercialLineLimit?null:()=>insertLine(i),
     onHeader:busy||sectionHeaders.headings.length>=200?null:()=>addHeading(i),
   );
   Widget headingRow(DocumentSectionHeading h)=>DocumentHeadingRow(key:ObjectKey(h),heading:h,
     onEdit:busy?null:()=>editHeading(h),onRemove:busy?null:()=>setState(()=>sectionHeaders.headings.remove(h)),
-    onRow:busy||lines.length>=200?null:()=>insertLine(h.before,after:h),
+    onRow:busy||lines.length>=commercialLineLimit?null:()=>insertLine(h.before,after:h),
     onHeader:busy||sectionHeaders.headings.length>=200?null:()=>addHeading(h.before,after:h),
   );
   void addLine()=>insertLine(lines.length,after:sectionHeaders.at(lines.length).lastOrNull);
-  void duplicateLine(int i)=>setState((){sectionHeaders.insertItem(i+1);lines.insert(i+1,_Line(lines[i].payload));});
+  void duplicateLine(int i)=>setState((){if(lines.length>=commercialLineLimit)return;sectionHeaders.insertItem(i+1);lines.insert(i+1,_Line(lines[i].payload));});
   void removeLine(int i){
     final removed=lines[i];
     setState((){sectionHeaders.removeItem(i);lines.removeAt(i);});
@@ -468,7 +471,7 @@ class _QuoteEditorState extends State<QuoteEditor>{
   late final customUnits=<String>{...widget.extraUnits,...widget.services.map((s)=>s['unit'].toString())};
   Widget unitField(_Line line)=>DocumentUnitField(value:line.unit,units:{...customUnits,...lines.map((l)=>l.unit)},onChanged:busy?null:(v)=>setState((){customUnits.add(v);line.unit=v;}));
   Widget lineActions(int i)=>Row(mainAxisSize:MainAxisSize.min,children:[
-    IconButton(tooltip:'Duplicate item ${i+1}',onPressed:busy||lines.length>=200?null:()=>duplicateLine(i),icon:const Icon(Icons.copy_outlined,size:19)),
+    IconButton(tooltip:'Duplicate item ${i+1}',onPressed:busy||lines.length>=commercialLineLimit?null:()=>duplicateLine(i),icon:const Icon(Icons.copy_outlined,size:19)),
     IconButton(tooltip:'Remove item ${i+1}',onPressed:busy||lines.length==1?null:()=>removeLine(i),icon:const Icon(Icons.delete_outline,size:20)),
   ]);
   Widget amount(_Line line)=>Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
@@ -515,8 +518,8 @@ class _QuoteEditorState extends State<QuoteEditor>{
       ],
       const SizedBox(height:16),
       Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,spacing:8,runSpacing:8,children:[
-        OutlinedButton.icon(onPressed:busy||lines.length>=200?null:addLine,icon:const Icon(Icons.add),label:const Text('Add item')),
-        Text('${lines.length} / 200 items',style:Theme.of(context).textTheme.bodySmall),
+        OutlinedButton.icon(onPressed:busy||lines.length>=commercialLineLimit?null:addLine,icon:const Icon(Icons.add),label:const Text('Add item')),
+        Text('${lines.length} / $commercialLineLimit items',style:Theme.of(context).textTheme.bodySmall),
       ]),
     ]);
   }));

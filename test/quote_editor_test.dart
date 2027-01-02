@@ -32,7 +32,7 @@ void main(){
     await tester.enterText(qty,'100');await tester.pumpAndSettle();
     expect(find.text('AED 6,300.00'),findsOneWidget);
     await tester.tap(find.byTooltip('Duplicate item 1'));await tester.pumpAndSettle();
-    expect(find.text('2 / 200 items'),findsOneWidget);
+    expect(find.text('2 / 700 items'),findsOneWidget);
     await tester.ensureVisible(find.byTooltip('Remove item 2'));
     await tester.tap(find.byTooltip('Remove item 2'));await tester.pumpAndSettle();
     await tester.tap(find.text('Preview'));await tester.pumpAndSettle();

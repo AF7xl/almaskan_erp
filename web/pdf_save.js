@@ -24,6 +24,10 @@ window.erpSavePdf = async (name, bytes, extension = 'pdf', mime = 'application/p
     }
     return handle.name;
   }
+  return window.erpDownloadFile(name, bytes, mime);
+};
+// Separate explicit user action when a browser picker is unavailable or blocked.
+window.erpDownloadFile = (name, bytes, mime) => {
   const blob = new Blob([bytes], {type: mime});
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');

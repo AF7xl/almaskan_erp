@@ -50,29 +50,31 @@ String suggestedExportFilename(String raw,String extension){
   return exportFilename(clean,extension)??'Document.$extension';
 }
 Future<void> showPdfExport(BuildContext context,String name,Uint8List bytes,{PdfDestinationSaver? saver,bool? folderPicker}) =>showFileExport(context,name,bytes,extension:'pdf',mimeType:'application/pdf',saver:saver,folderPicker:folderPicker);
-Future<void> showFileExport(BuildContext context,String name,Uint8List bytes,{required String extension,required String mimeType,PdfDestinationSaver? saver,bool? folderPicker}) async{
+Future<void> showFileExport(BuildContext context,String name,Uint8List bytes,{required String extension,required String mimeType,PdfDestinationSaver? saver,bool? folderPicker,PdfDestinationSaver? downloadSaver}) async{
   if(!context.mounted)return;
   final canChoose=folderPicker??destination.canChoosePdfDestination;
-  final result=await showDialog<String>(context:context,barrierDismissible:false,builder:(_)=>_PdfExportDialog(
-    name:suggestedExportFilename(name,extension),bytes:bytes,saver:saver??((n,b)=>destination.savePdfDestination(n,b,extension:extension,mimeType:mimeType)),canChoose:canChoose,extension:extension,
+  final fallback=downloadSaver??(saver==null&&destination.canDownloadFile?((String n,Uint8List b)=>destination.downloadFile(n,b,mimeType:mimeType)):null);
+  final result=await showDialog<({String name,bool downloaded})>(context:context,barrierDismissible:false,builder:(_)=>_PdfExportDialog(
+    name:suggestedExportFilename(name,extension),bytes:bytes,saver:saver??((n,b)=>destination.savePdfDestination(n,b,extension:extension,mimeType:mimeType)),canChoose:canChoose,extension:extension,downloadSaver:fallback,
   ));
   if(!context.mounted)return;
   final label=extension=='xlsx'?'Excel':extension=='pdf'?'PDF':'File';
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
     behavior:SnackBarBehavior.floating,
     content:Row(children:[
-      Icon(result==null?Icons.info_outline:canChoose?Icons.check_circle_outline:Icons.download_outlined,color:Colors.white),
+      Icon(result==null?Icons.info_outline:result.downloaded?Icons.download_outlined:Icons.check_circle_outline,color:Colors.white),
       const SizedBox(width:10),
-      Expanded(child:Text(result==null?'$label export cancelled.':canChoose?'$label exported successfully: $result':'Download requested: $result. Check your browser downloads.')),
+      Expanded(child:Text(result==null?'$label export cancelled.':result.downloaded?'Download requested: ${result.name}. Check your browser downloads.':'$label exported successfully: ${result.name}')),
     ]),
     duration:const Duration(seconds:5),
   ));
 }
 class _PdfExportDialog extends StatefulWidget{
-  const _PdfExportDialog({required this.name,required this.bytes,required this.saver,required this.canChoose,required this.extension});
+  const _PdfExportDialog({required this.name,required this.bytes,required this.saver,required this.canChoose,required this.extension,required this.downloadSaver});
   final String name,extension;
   final Uint8List bytes;
   final PdfDestinationSaver saver;
+  final PdfDestinationSaver? downloadSaver;
   final bool canChoose;
   @override
   State<_PdfExportDialog> createState()=>_PdfExportDialogState();
@@ -83,18 +85,18 @@ class _PdfExportDialogState extends State<_PdfExportDialog>{
   String? error;
   @override
   void dispose(){name.dispose();super.dispose();}
-  Future<void> save() async{
+  Future<void> save({bool download=false}) async{
     if(busy)return;
     final filename=exportFilename(name.text,widget.extension);
     if(filename==null){setState(()=>error='Enter a valid file name without folder separators.');return;}
     setState((){busy=true;error=null;});
     try{
       // No asynchronous work before opening the native/browser picker.
-      final result=await widget.saver(filename,widget.bytes);
+      final result=await (download?widget.downloadSaver!:widget.saver)(filename,widget.bytes);
       if(!mounted)return;
-      if(result!=null){Navigator.pop(context,result);}
+      if(result!=null){Navigator.pop(context,(name:result,downloaded:download||!widget.canChoose));}
       else {setState(()=>error='No destination selected. Choose a folder or cancel.');}
-    }catch(_){if(mounted)setState(()=>error='${widget.extension=='pdf'?'PDF':'File'} could not be saved. Choose a permitted folder and try again.');}
+    }catch(_){if(mounted)setState(()=>error='${widget.extension=='pdf'?'PDF':'File'} could not be saved. ${widget.downloadSaver!=null?'Try Download instead or choose a permitted folder.':'Choose a permitted folder and try again.'}');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   @override
@@ -111,7 +113,8 @@ class _PdfExportDialogState extends State<_PdfExportDialog>{
     ])),
     actions:[
       TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Cancel')),
-      FilledButton.icon(onPressed:busy?null:save,icon:const Icon(Icons.save_alt),label:Text(busy?'Saving…':widget.canChoose?'Save As':'Download ${widget.extension=='pdf'?'PDF':'file'}')),
+      if(widget.canChoose&&widget.downloadSaver!=null) OutlinedButton(onPressed:busy?null:()=>save(download:true),child:const Text('Download instead')),
+      FilledButton.icon(onPressed:busy?null:()=>save(),icon:const Icon(Icons.save_alt),label:Text(busy?'Saving…':widget.canChoose?'Save As':'Download ${widget.extension=='pdf'?'PDF':'file'}')),
     ],
   ));
 }

@@ -729,7 +729,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
   int? get vat=>vats?.fold<int>(0,(s,c)=>s+c);
   bool validate(){
     final n=net;
-    if(n==null||n<=0||n>1000000000000||subject.text.trim().isEmpty||subject.text.trim().length>250){
+    if((!tax&&(lines.isEmpty||lines.length>commercialLineLimit))||n==null||n<=0||n>1000000000000||subject.text.trim().isEmpty||subject.text.trim().length>250){
       setState(()=>error='Check the amounts, required descriptions and remaining quotation value.');return false;
     }
     return true;
@@ -821,6 +821,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
     ]));
   }
   void insertLine(int i,{DocumentSectionHeading? after})=>setState((){
+    if(lines.length>=commercialLineLimit)return;
     sectionHeaders.insertItem(i,after:after);lines.insert(i,_SimpleInvoiceLine(null,null,0));
   });
   Future<void> addHeading(int i,{DocumentSectionHeading? after}) async{
@@ -832,12 +833,12 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
     if(value!=null&&mounted)setState(()=>h.text=value);
   }
   Widget insertControls(int i)=>InsertDocumentRowActions(
-    onRow:busy||linked||lines.length>=200?null:()=>insertLine(i),
+    onRow:busy||linked||lines.length>=commercialLineLimit?null:()=>insertLine(i),
     onHeader:busy||sectionHeaders.headings.length>=200?null:()=>addHeading(i),
   );
   Widget headingRow(DocumentSectionHeading h)=>DocumentHeadingRow(key:ObjectKey(h),heading:h,
     onEdit:busy?null:()=>editHeading(h),onRemove:busy?null:()=>setState(()=>sectionHeaders.headings.remove(h)),
-    onRow:busy||linked||lines.length>=200?null:()=>insertLine(h.before,after:h),
+    onRow:busy||linked||lines.length>=commercialLineLimit?null:()=>insertLine(h.before,after:h),
     onHeader:busy||sectionHeaders.headings.length>=200?null:()=>addHeading(h.before,after:h),
   );
   Widget items()=>EditorPanel(title:linked?'Convert quotation to invoice':'Invoice line items',description:linked?'Copy the original quotation or switch to item-wise percentage billing. Edits never change the quotation.':'Enter descriptions, quantities, units and rates as in a quotation.',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -854,7 +855,7 @@ class _SimpleInvoiceEditorState extends State<SimpleInvoiceEditor>{
       for(final h in sectionHeaders.at(i))headingRow(h),
       if(i<lines.length)...[line(i),insertControls(i+1)],
     ],
-    if(!linked)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy||lines.length>=200?null:()=>insertLine(lines.length,after:sectionHeaders.at(lines.length).lastOrNull),icon:const Icon(Icons.add),label:const Text('Add item'))),
+    if(!linked)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:busy||lines.length>=commercialLineLimit?null:()=>insertLine(lines.length,after:sectionHeaders.at(lines.length).lastOrNull),icon:const Icon(Icons.add),label:const Text('Add item'))),
   ]));
   Widget summary()=>EditorPanel(title:'Invoice summary',description:'AED',child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     info('Taxable amount',net==null?'—':'AED ${quoteMoney(net!)}'),const SizedBox(height:16),

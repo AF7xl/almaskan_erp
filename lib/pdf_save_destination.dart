@@ -8,3 +8,6 @@ Future<String?> savePdfDestination(String filename,Uint8List bytes,{String exten
   );
   return path;
 }
+
+bool get canDownloadFile=>false;
+Future<String?> downloadFile(String filename,Uint8List bytes,{required String mimeType}) async=>throw UnsupportedError('Browser download unavailable');

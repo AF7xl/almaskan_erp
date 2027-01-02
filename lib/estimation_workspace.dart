@@ -95,7 +95,7 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
   }
 
   Future<void> convert(EstimateRow row) async {
-    if (busy || loading || !ready) return;
+    if (busy || loading || !ready || estimates.any((r) => r['previous_id'] == row['id'])) return;
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Create quotation draft?'),
       content: const Text('Only descriptions, quantities, units and proposed selling rates will be copied. The estimate remains unchanged. Review the draft under Quotations before issuing it.'),
@@ -159,7 +159,7 @@ class _EstimationWorkspaceState extends State<EstimationWorkspace> {
             Wrap(spacing: 8, runSpacing: 8, children: [
               OutlinedButton(onPressed: busy || loading || !ready || superseded.contains(row['id']) ? null : () => edit(row), child: const Text('Create revision')),
               if (links.containsKey(row['id'])) const Chip(label: Text('Quotation linked'))
-              else FilledButton(onPressed: busy || loading || !ready || (row['selling_fils'] as int) <= 0 ? null : () => convert(row), child: const Text('Create quotation draft')),
+              else FilledButton(onPressed: busy || loading || !ready || superseded.contains(row['id']) || (row['selling_fils'] as int) <= 0 ? null : () => convert(row), child: const Text('Create quotation draft')),
             ]),
           ]))),
         ],
