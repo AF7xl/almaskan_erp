@@ -70,4 +70,21 @@ void main(){
     expect(find.text('PDF export cancelled.'),findsOneWidget);
     expect(find.textContaining('exported successfully'),findsNothing);
   });
+  testWidgets('blocked Save As permits explicit download without claiming saved file',(tester) async{
+    var downloads=0;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(context)=>TextButton(
+      onPressed:()=>showFileExport(context,'QA report',Uint8List.fromList([1,2,3]),
+        extension:'xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        folderPicker:true,saver:(n,b) async=>throw StateError('picker unavailable'),
+        downloadSaver:(n,b) async{downloads++;expect(n,'QA report.xlsx');expect(b,[1,2,3]);return n;}),
+      child:const Text('Export'),
+    )))));
+    await tester.tap(find.text('Export'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Save As'));await tester.pumpAndSettle();
+    expect(downloads,0);
+    expect(find.textContaining('Try Download instead'),findsOneWidget);
+    await tester.tap(find.text('Download instead'));await tester.pumpAndSettle();
+    expect(downloads,1);
+    expect(find.text('Download requested: QA report.xlsx. Check your browser downloads.'),findsOneWidget);
+  });
 }
