@@ -144,8 +144,10 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       if(mounted)setState((){failed=true;message='Could not open invoice conversion.';});}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  bool canRecordLpo(QuoteRow row)=>!removed.contains(row['id']) &&
+    ((row['status']=='issued'&&latest(row)) || effective(row));
   Future<void> editLpo(QuoteRow row) async{
-    if(busy)return;
+    if(busy||!canRecordLpo(row))return;
     final id=row['id'] as String;
     final number=await showDialog<String>(context:context,builder:(_)=>VariationLpoEditor(initialValue:lpos[id]??''));
     if(number==null||!mounted)return;
@@ -203,7 +205,7 @@ class _QuotationsWorkspaceState extends State<QuotationsWorkspace>{
       childrenPadding:const EdgeInsets.all(20),
       children:[
         if(widget.kind=='variation'&&(row['status']=='issued'||row['status']=='approved'))
-          ListTile(contentPadding:EdgeInsets.zero,title:Text((lpos[row['id']]??'').trim().isEmpty?'LPO not received':'LPO: ${lpos[row['id']]}'),trailing:OutlinedButton(onPressed:busy?null:()=>editLpo(row),child:const Text('Record LPO'))),
+          ListTile(contentPadding:EdgeInsets.zero,title:Text((lpos[row['id']]??'').trim().isEmpty?'LPO not received':'LPO: ${lpos[row['id']]}'),trailing:OutlinedButton(onPressed:busy||!canRecordLpo(row)?null:()=>editLpo(row),child:const Text('Record LPO'))),
         Align(alignment:Alignment.centerRight,child:Text('Discount AED ${quoteMoney((row['discount_fils'] as num).toInt())} · VAT AED ${quoteMoney((row['vat_fils'] as num).toInt())}')),
         const SizedBox(height:8),
         if(removed.contains(row['id']))const Text('Removed from active register · accounting history retained'),
