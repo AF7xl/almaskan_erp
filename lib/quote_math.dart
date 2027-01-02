@@ -1,3 +1,6 @@
+// Shared capacity for quotation, variation and standard invoice editors.
+const int commercialLineLimit = 700;
+
 int? decimalScaled(String text,int scale){
   final s=text.trim();
   if(!RegExp(r'^\d{1,10}(?:\.\d{1,3})?$').hasMatch(s))return null;
@@ -20,6 +23,7 @@ class QuoteTotals{
   int get total=>net+vat;
 }
 QuoteTotals? calculateQuote(List<int> amounts,String kind,String value){
+  if(amounts.length>commercialLineLimit)return null;
   final sum=amounts.fold<int>(0,(a,b)=>a+b);
   if(sum>1000000000000)return null;
   final v=kind=='none'?0:decimalScaled(value,2);
